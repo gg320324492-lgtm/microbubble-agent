@@ -34,13 +34,6 @@
       />
     </main>
 
-    <!-- 后台处理进度 -->
-    <ProcessingDialog
-      v-if="showProgress"
-      :meeting-id="meetingId"
-      @close="onProgressClose"
-    />
-
     <!-- 使用帮助（桌面端用 el-dialog 而非移动端底部 sheet） -->
     <el-dialog
       v-model="showHelp"
@@ -100,7 +93,6 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, QuestionFilled } from '@element-plus/icons-vue'
 import axios from 'axios'
 import AudioRecorder from '@/components/AudioRecorder.vue'
-import ProcessingDialog from '@/components/ProcessingDialog.vue'
 import { useRecordingState } from '@/composables/useRecordingState'
 import { useMeetingRecordingStart } from '@/composables/useMeetingRecordingStart'
 import { validateRecordingSession } from '@/composables/useRecordingSessionGuard'
@@ -122,7 +114,6 @@ const recorderRef = ref(null)
 const meetingId = ref(null)
 // 2026-11-29: 依赖 meetingId 的 ref 已声明之后再调用，否则 TDZ ReferenceError
 const { prepareRecording, onRecordingStartFailed: onRecordingStartFailedHelper } = useMeetingRecordingStart(meetingId)
-const showProgress = ref(false)
 const showHelp = ref(false)
 
 const pageTitle = computed(() => {
@@ -144,36 +135,29 @@ async function onAudioReady(blob) {
     ElMessage.error('会议未创建，无法上传')
     return
   }
-  // 立即弹进度，不阻塞 UI
-  showProgress.value = true
+  const mid = meetingId.value
+  // 2026-11-29: 结束听会立即进入后台处理，不再用前端等待弹窗。
+  // 先抓一次实时分片统计快照，再切页面；上传与 stop 作为后台任务继续跑。
+  const liveStats = recorderRef.value?.getLiveUploadStats?.() || {}
+  stopRecording()
+  ElMessage.success('会议已进入后续处理')
+  router.replace(`/meetings/${mid}`)
+
   try {
-    // 2026-09-15 P0 (听会 09-14 事故): 同 MobileMeetingRoom —— 不再无条件一次性
-    // 上传整段录音，改为按"实时分片是否完整 + 体积"自动选 merge / 切片 / 一次性。
-    const liveStats = () => recorderRef.value?.getLiveUploadStats?.() || {}
+    // 2026-09-15 P0 (听会 09-14 事故): 按"实时分片是否完整 + 体积"自动选 merge / 切片 / 一次性。
     await finalizeMeetingAudioUpload({
-      meetingId: meetingId.value,
+      meetingId: mid,
       blob,
-      liveStats,
+      liveStats: () => liveStats,
       onNotice: (msg) => ElMessage({ message: msg, type: 'warning', duration: 6000 }),
     })
-    await axios.post(`/api/v1/meetings/${meetingId.value}/stop-recording`)
-    // finalize + stop-recording 全成功后才停 heartbeat；不提前打断 finalizing 保护窗口
-    stopHeartbeatForMeeting(meetingId.value)
+    await axios.post(`/api/v1/meetings/${mid}/stop-recording`)
   } catch (err) {
+    console.error('[MeetingRoomView] 后台上传失败:', err)
     ElMessage.error('上传失败: ' + describeUploadError(err))
-    showProgress.value = false
-    // finalize + stop-recording 失败后也必须停心跳，避免孤儿心跳一直发
-    stopHeartbeatForMeeting(meetingId.value)
-  }
-}
-
-function onProgressClose() {
-  showProgress.value = false
-  stopRecording()
-  if (meetingId.value) {
-    router.replace(`/meetings/${meetingId.value}`)
-  } else {
-    router.replace('/meetings')
+  } finally {
+    // finalize + stop-recording 全结束（成功或失败）后才停心跳
+    stopHeartbeatForMeeting(mid)
   }
 }
 

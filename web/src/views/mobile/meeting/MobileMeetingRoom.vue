@@ -27,13 +27,6 @@
       />
     </main>
 
-    <!-- 后台处理进度（移动端底部 sheet，2026-06-25 从 ProcessingDialog 切换到 ProcessingSheet） -->
-    <ProcessingSheet
-      v-if="showProgress"
-      :meeting-id="meetingId"
-      @close="onProgressClose"
-    />
-
     <!-- 帮助 Sheet -->
     <Teleport to="body">
       <Transition name="help-sheet">
@@ -103,7 +96,6 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
 import AudioRecorder from '@/components/AudioRecorder.vue'
-import ProcessingSheet from '@/components/mobile/ProcessingSheet.vue'
 import PageHeader from '@/components/mobile/PageHeader.vue'
 import { useRecordingState } from '@/composables/useRecordingState'
 import { useMeetingRecordingStart } from '@/composables/useMeetingRecordingStart'
@@ -125,7 +117,6 @@ const recorderRef = ref(null)
 const meetingId = ref(null)
 // 2026-11-29: 依赖 meetingId 的 ref 已声明之后再调用，否则 TDZ ReferenceError
 const { prepareRecording, onRecordingStartFailed: onRecordingStartFailedHelper } = useMeetingRecordingStart(meetingId)
-const showProgress = ref(false)
 const showHelp = ref(false)
 
 const pageTitle = computed(() => {
@@ -147,42 +138,27 @@ async function onAudioReady(blob) {
     ElMessage.error('会议未创建，无法上传')
     return
   }
-  // 立即弹进度，不阻塞 UI
-  showProgress.value = true
+  const mid = meetingId.value
+  // 2026-11-29: 结束听会立即进入后台处理，不再显示前端等待 sheet。
+  const liveStats = recorderRef.value?.getLiveUploadStats?.() || {}
+  stopRecording()
+  ElMessage.success('会议已进入后续处理')
+  router.replace(`/meetings/${mid}`)
+
   try {
-    // 2026-09-15 P0 (听会 09-14 事故): 不再无条件走一次性 upload-audio。
-    // iOS Safari 不触发 MediaRecorder 的 timeslice → 实时分片数恒为 0，
-    // 旧代码会把整场 1h40m 录音(162MB)塞进一个 POST，被 nginx 50m 上限 RST 掉，
-    // 用户只看到 "Network Error" 且录音全丢。
-    // 现在统一交给 finalizeMeetingAudioUpload 按"实时分片是否完整 + 体积"
-    // 自动选择 merge-chunks / 字节切片重传 / 一次性上传三条路径。
-    const liveStats = () => recorderRef.value?.getLiveUploadStats?.() || {}
+    // 2026-09-15 P0 (听会 09-14 事故): 按"实时分片是否完整 + 体积"自动选 merge / 切片 / 一次性。
     await finalizeMeetingAudioUpload({
-      meetingId: meetingId.value,
+      meetingId: mid,
       blob,
-      liveStats,
+      liveStats: () => liveStats,
       onNotice: (msg) => ElMessage({ message: msg, type: 'warning', duration: 6000 }),
     })
-    await axios.post(`/api/v1/meetings/${meetingId.value}/stop-recording`)
-    // finalize + stop-recording 全成功后才停 heartbeat；不提前打断 finalizing 保护窗口
-    stopHeartbeatForMeeting(meetingId.value)
+    await axios.post(`/api/v1/meetings/${mid}/stop-recording`)
   } catch (err) {
+    console.error('[MobileMeetingRoom] 后台上传失败:', err)
     ElMessage.error('上传失败: ' + describeUploadError(err))
-    // 上传失败时关闭进度弹窗，让用户可以重试
-    showProgress.value = false
-    // finalize + stop-recording 失败后也必须停心跳，避免孤儿心跳一直发
-    stopHeartbeatForMeeting(meetingId.value)
-  }
-}
-
-function onProgressClose() {
-  showProgress.value = false
-  stopRecording()
-  // 跳转到会议详情页，让用户继续看结果
-  if (meetingId.value) {
-    router.replace(`/meetings/${meetingId.value}`)
-  } else {
-    router.replace('/meetings')
+  } finally {
+    stopHeartbeatForMeeting(mid)
   }
 }
 

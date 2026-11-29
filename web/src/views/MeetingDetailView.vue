@@ -439,7 +439,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, Edit, Delete, Document, Plus, Loading, Clock, Location, Microphone, ChatLineRound, PieChart } from '@element-plus/icons-vue'
@@ -971,10 +971,27 @@ const minutesForm = ref({ summary: '', key_points: [], decisions: [] })
 
 // ===== 数据加载 =====
 
+let statusPollTimer = null
+
+function scheduleStatusPoll() {
+  if (statusPollTimer) {
+    clearTimeout(statusPollTimer)
+    statusPollTimer = null
+  }
+  const status = meeting.value?.status
+  if (!['recording', 'uploading', 'processing'].includes(status)) return
+  // 2026-11-29: 结束听会后立即跳到本页；后台还在 merge/stop，轮询到处理中/完成。
+  statusPollTimer = setTimeout(() => {
+    statusPollTimer = null
+    fetchMeeting()
+  }, 5000)
+}
+
 const fetchMeeting = async () => {
   try {
     const res = await axios.get(`/api/v1/meetings/${route.params.id}`)
     meeting.value = res.data
+    scheduleStatusPoll()
     // 异步触发润色: 后端已用 Redis 缓存 (key=polish:{meeting_id}:{text_hash}, TTL=24h),
     // 同一段文本二次请求直接命中缓存, 重复跑也无性能损耗. 用 requestIdleCallback 不阻塞渲染.
     const schedule = window.requestIdleCallback || ((cb) => setTimeout(cb, 800))
@@ -1153,6 +1170,13 @@ const statusType = (s) => ({
   cancelled: 'info',
   error: 'danger',
 }[s] || '')
+
+onUnmounted(() => {
+  if (statusPollTimer) {
+    clearTimeout(statusPollTimer)
+    statusPollTimer = null
+  }
+})
 
 onMounted(async () => {
   await memberStore.fetchMembers()
