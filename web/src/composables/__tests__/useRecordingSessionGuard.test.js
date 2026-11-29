@@ -33,6 +33,16 @@ describe('validateRecordingSession', () => {
     expect(result.reason).toBe('recording_heartbeat_dead')
   })
 
+  it('录音已进入 finalizing → 不再显示为正在录音', async () => {
+    axios.get
+      .mockResolvedValueOnce({ data: { status: 'recording' } })
+      .mockResolvedValueOnce({ data: { alive: true, phase: 'finalizing' } })
+
+    const result = await validateRecordingSession(293)
+    expect(result.allowed).toBe(false)
+    expect(result.reason).toBe('recording_heartbeat_not_active')
+  })
+
   it('心跳存活但会议已完成 → 拒绝恢复终态会议', async () => {
     axios.get
       .mockResolvedValueOnce({ data: { status: 'completed' } })

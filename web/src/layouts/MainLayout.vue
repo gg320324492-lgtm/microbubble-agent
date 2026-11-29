@@ -149,7 +149,7 @@
       <span class="recording-dot" />
       <span class="recording-text">正在听会</span>
       <span v-if="!network.online.value" class="recording-warning" title="网络已断开，录音暂存本地">⚠</span>
-      <span class="recording-title">{{ recordingMeetingTitle }}</span>
+      <span class="recording-title">{{ recordingIndicatorTitle || '会议' }}</span>
       <el-icon class="recording-arrow"><ArrowRight /></el-icon>
     </div>
   </Transition>
@@ -163,7 +163,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import axios from 'axios'
@@ -203,7 +203,7 @@ const userStore = useUserStore()
 const memberStore = useMemberStore()
 
 // 全局录音状态
-const { recordingMeetingId, recordingMeetingTitle, checkActiveRecording } = useRecordingState()
+const { recordingMeetingId, recordingMeetingTitle, checkActiveRecording, stopRecording } = useRecordingState()
 const network = useNetworkStatus()
 
 const goToRecording = () => {
@@ -223,6 +223,44 @@ const isChatRoute = computed(() => route.path.startsWith('/chat'))
 const showRecordingIndicator = computed(() =>
   Boolean(recordingMeetingId.value) && route.path !== '/meetings/room'
 )
+
+// 胶囊已经显示“正在听会”，标题再去掉重复前缀，只留 “ID 293” / 真实标题。
+const recordingIndicatorTitle = computed(() => {
+  const t = (recordingMeetingTitle.value || '').trim()
+  return t.replace(/^正在听会[（(]?/, '').replace(/[)）]$/, '').trim()
+})
+
+// 2026-11-29: 结束听会后心跳进入 finalizing，或会议已 processing 时，
+// 旧的全局胶囊可能残留。定时用真实状态+心跳复核，失效立即清掉。
+let recordingGuardTimer = null
+
+async function revalidateRecordingIndicator() {
+  const id = Number(recordingMeetingId.value)
+  if (!id) return
+  const { validateRecordingSession } = await import('@/composables/useRecordingSessionGuard')
+  const guard = await validateRecordingSession(id)
+  if (!guard.allowed && guard.reason !== 'validation_failed'
+      && Number(recordingMeetingId.value) === id) {
+    stopRecording()
+  }
+}
+
+watch(recordingMeetingId, (id) => {
+  if (recordingGuardTimer) {
+    clearInterval(recordingGuardTimer)
+    recordingGuardTimer = null
+  }
+  if (!id) return
+  revalidateRecordingIndicator()
+  recordingGuardTimer = setInterval(revalidateRecordingIndicator, 10000)
+}, { immediate: true })
+
+onUnmounted(() => {
+  if (recordingGuardTimer) {
+    clearInterval(recordingGuardTimer)
+    recordingGuardTimer = null
+  }
+})
 
 const sidebarWidth = computed(() => {
   if (isMobile.value) return '0px'

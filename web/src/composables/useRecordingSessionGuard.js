@@ -26,12 +26,17 @@ export async function validateRecordingSession(meetingId) {
     ])
     const status = detailRes.data?.status ?? null
     const heartbeatAlive = heartbeatRes.data?.alive === true
+    const phase = heartbeatRes.data?.phase ?? ''
 
     if (!RESUMABLE_STATUSES.includes(status)) {
       return { allowed: false, status, reason: 'meeting_not_recordable' }
     }
     if (!heartbeatAlive) {
       return { allowed: false, status, reason: 'recording_heartbeat_dead' }
+    }
+    // 用户点结束后心跳会进入 finalizing/uploading；此时不再算“正在录音”。
+    if (phase && phase !== 'recording') {
+      return { allowed: false, status, reason: 'recording_heartbeat_not_active' }
     }
     return { allowed: true, status, reason: 'ok' }
   } catch (err) {
