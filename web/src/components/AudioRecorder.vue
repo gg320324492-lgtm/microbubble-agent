@@ -22,9 +22,13 @@
       </div>
 
       <!-- 实时字幕（线上 ASR，仅展示，不写数据库） -->
-      <div v-if="liveText || liveRunning" class="live-transcript" role="status" aria-live="polite">
+      <div v-if="liveLines.length || liveRunning" class="live-transcript" role="status" aria-live="polite">
         <div class="live-transcript-label">实时字幕</div>
-        <div v-if="liveText" class="live-transcript-text">{{ liveText }}</div>
+        <div v-if="liveLines.length" ref="liveTranscriptEl" class="live-transcript-lines">
+          <div v-for="(line, idx) in liveLines" :key="`${idx}-${line.slice(0, 8)}`" class="live-transcript-line">
+            {{ line }}
+          </div>
+        </div>
         <div v-else class="live-transcript-wait">连接线上识别…</div>
       </div>
 
@@ -76,11 +80,12 @@ const {
 
 const { stopRecording: clearRecordingIndicator } = useRecordingState()
 const {
-  text: liveText,
+  lines: liveLines,
   running: liveRunning,
   start: startLiveTranscription,
   stop: stopLiveTranscription,
 } = useLiveTranscription()
+const liveTranscriptEl = ref(null)
 
 // 边录边传 chunked recorder（v2: lazy meetingId, meetingId 迟到不丢 chunks）
 // 修复 (2026-07-02): 之前 props.meetingId 在 setup() 时可能为 null,
@@ -137,6 +142,13 @@ watch([meetingIdRef, state], ([mid, st]) => {
     stopLiveTranscription()
   }
 }, { immediate: true })
+
+watch(() => liveLines.value.length, async () => {
+  await nextTick()
+  if (liveTranscriptEl.value) {
+    liveTranscriptEl.value.scrollTop = liveTranscriptEl.value.scrollHeight
+  }
+})
 
 onUnmounted(() => {
   stopLiveRetry()
@@ -525,17 +537,34 @@ defineExpose({
   color: var(--color-text-secondary, #666);
   font-size: 13px;
   line-height: 1.6;
-  max-height: 108px;
-  overflow-y: auto;
 }
 .live-transcript-label {
-  margin-bottom: 4px;
+  margin-bottom: 6px;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
   color: var(--color-primary);
 }
-.live-transcript-text { white-space: pre-wrap; word-break: break-word; }
+.live-transcript-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 96px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scroll-behavior: smooth;
+}
+.live-transcript-line {
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--color-border-light, #eee);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.live-transcript-line:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+  color: var(--color-text-primary, #2d2d2d);
+}
 .live-transcript-wait { color: var(--color-text-secondary, #999); }
 
 /* stopped */

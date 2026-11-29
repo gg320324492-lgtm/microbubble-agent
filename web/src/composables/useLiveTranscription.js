@@ -41,6 +41,7 @@ function toPcm16(samples) {
 
 export function useLiveTranscription() {
   const text = ref('')
+  const lines = ref([])
   const running = ref(false)
   const lastError = ref('')
 
@@ -59,6 +60,9 @@ export function useLiveTranscription() {
     if (!clean) return
     const next = (text.value ? text.value + clean : clean)
     text.value = next.slice(-MAX_DISPLAY_CHARS)
+    // 字幕按 5s 窗口分行；相同相邻文本不重复堆叠。
+    if (lines.value[lines.value.length - 1] === clean) return
+    lines.value = [...lines.value, clean].slice(-6)
   }
 
   async function flushBuffer() {
@@ -108,6 +112,7 @@ export function useLiveTranscription() {
     try {
       meetingId = mid
       text.value = ''
+      lines.value = []
       lastError.value = ''
       sessionToken += 1
       audioContext = new AudioContext()
@@ -156,5 +161,5 @@ export function useLiveTranscription() {
     }
   }
 
-  return { text, running, lastError, start, stop }
+  return { text, lines, running, lastError, start, stop }
 }
