@@ -532,6 +532,44 @@ async def get_recording_heartbeat(
     }
 
 
+@router.post("/meetings/{meeting_id}/live-transcribe")
+async def live_transcribe(
+    meeting_id: int,
+    request: Request,
+    current_user: Member = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """会议中实时字幕（最小版本）：前端每 5s 发 16kHz mono int16 PCM。
+
+    只调用线上 MiniMax asr-1.0，不落库、不参与最终 transcript；
+    结束后仍走原有的正式 ASR/声纹/纪要链路。
+    """
+    result = await db.execute(select(Meeting).where(Meeting.id == meeting_id))
+    meeting = result.scalar_one_or_none()
+    if not meeting:
+        raise HTTPException(status_code=404, detail="会议不存在")
+    if meeting.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="仅创建者可实时转写")
+    if meeting.status != "recording":
+        return {"text": "", "reason": "meeting_not_recording"}
+
+    pcm_bytes = await request.body()
+    if len(pcm_bytes) < 3200:  # < 0.1s @16k mono int16
+        return {"text": ""}
+    # 防止误传超长 body（>15s）；实时字幕只接受短窗
+    if len(pcm_bytes) > 2 * 16000 * 15:
+        raise HTTPException(status_code=413, detail="实时音频窗口过长")
+
+    from app.services.minimax_asr_service import transcribe_full_audio
+    try:
+        segments, meta = await transcribe_full_audio(pcm_bytes, sample_rate=16000)
+    except Exception as e:  # noqa: BLE001 — 在线 ASR 不可用时前端静默停止字幕
+        logger.warning(f"实时字幕 ASR 失败 (会议 {meeting_id}): {e}")
+        raise HTTPException(status_code=503, detail="在线 ASR 暂不可用")
+    text = "".join((seg.get("text") or "") for seg in segments).strip()
+    return {"text": text, "backend": meta.get("backend", "minimax-asr-1.0")}
+
+
 @router.post("/meetings/{meeting_id}/recording-heartbeat")
 async def recording_heartbeat(
     meeting_id: int,

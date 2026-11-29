@@ -361,6 +361,11 @@ function setCurrentMeetingId(id) {
   pendingMeetingIdForHeartbeat = id ? Number(id) : null
 }
 
+/** 当前麦克风 MediaStream（实时字幕需要与 MediaRecorder 共用同一路音频） */
+function getMediaStream() {
+  return mediaStream
+}
+
 /** 获取已录制的 blob（仅 stopped 后可用） */
 function getAudioBlob() {
   if (audioChunks.length === 0) return null
@@ -382,6 +387,7 @@ export function useGlobalRecorder() {
     reset,
     isActive,
     getAudioBlob,
+    getMediaStream,
     // 阶段 1 新增：chunk 回调钩子
     onChunk,
     // 2026-06-27 新增：刷新后接续录音支持

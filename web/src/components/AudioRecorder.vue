@@ -21,6 +21,13 @@
         <div v-for="(h, i) in barHeights" :key="i" class="vol-bar" :style="{ height: h + 'px' }" />
       </div>
 
+      <!-- 实时字幕（线上 ASR，仅展示，不写数据库） -->
+      <div v-if="liveText || liveRunning" class="live-transcript" role="status" aria-live="polite">
+        <div class="live-transcript-label">实时字幕</div>
+        <div v-if="liveText" class="live-transcript-text">{{ liveText }}</div>
+        <div v-else class="live-transcript-wait">连接线上识别…</div>
+      </div>
+
       <div class="recorder-controls">
         <button v-if="state === 'recording'" class="btn-pause" @click="handlePause">⏸ 暂停</button>
         <button v-else class="btn-resume" @click="handleResume">▶ 继续</button>
@@ -38,12 +45,13 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, nextTick, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useGlobalRecorder, getCurrentSessionId } from '@/composables/useGlobalRecorder'
 import { useRecordingState } from '@/composables/useRecordingState'
 import { useChunkedRecorder } from '@/composables/useChunkedRecorder'
+import { useLiveTranscription } from '@/composables/useLiveTranscription'
 import {
   ensureHeartbeat,
   setHeartbeatPhase,
@@ -67,6 +75,12 @@ const {
 } = useGlobalRecorder()
 
 const { stopRecording: clearRecordingIndicator } = useRecordingState()
+const {
+  text: liveText,
+  running: liveRunning,
+  start: startLiveTranscription,
+  stop: stopLiveTranscription,
+} = useLiveTranscription()
 
 // 边录边传 chunked recorder（v2: lazy meetingId, meetingId 迟到不丢 chunks）
 // 修复 (2026-07-02): 之前 props.meetingId 在 setup() 时可能为 null,
@@ -85,6 +99,19 @@ const titleRef = ref(props.meetingTitle)
 watch(() => props.meetingTitle, (t) => {
   titleRef.value = t
 }, { immediate: true })
+
+// 录音中启动线上实时字幕；暂停/结束即停止（字幕仅展示，不参与正式转录）。
+watch([meetingIdRef, state], ([mid, st]) => {
+  if (mid && st === 'recording') {
+    void startLiveTranscription(mid)
+  } else {
+    stopLiveTranscription()
+  }
+}, { immediate: true })
+
+onUnmounted(() => {
+  stopLiveTranscription()
+})
 
 const chunkedRecorder = useChunkedRecorder(meetingIdRef, { titleRef })
 const uploadedCount = computed(() => chunkedRecorder.uploadedCount.value)
@@ -454,6 +481,32 @@ defineExpose({
 .btn-pause:hover, .btn-resume:hover { background: var(--color-border-light); }
 .btn-stop { background: var(--color-danger); color: var(--el-color-white); }
 .btn-stop:hover { background: var(--color-danger); }
+
+/* live transcript */
+.live-transcript {
+  width: 100%;
+  max-width: 560px;
+  margin-top: 18px;
+  padding: 10px 14px;
+  text-align: left;
+  background: var(--color-bg-card, #fff);
+  border: 1px solid var(--color-border-light, #eee);
+  border-radius: 10px;
+  color: var(--color-text-secondary, #666);
+  font-size: 13px;
+  line-height: 1.6;
+  max-height: 108px;
+  overflow-y: auto;
+}
+.live-transcript-label {
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--color-primary);
+}
+.live-transcript-text { white-space: pre-wrap; word-break: break-word; }
+.live-transcript-wait { color: var(--color-text-secondary, #999); }
 
 /* stopped */
 .recorder-stopped { text-align: center; width: 100%; max-width: 600px; }
