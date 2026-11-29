@@ -42,10 +42,11 @@ const props = defineProps({
 const emit = defineEmits(['call-ended'])
 
 const { startRecording, stopRecording } = useRecordingState()
-const { prepareRecording, onRecordingStartFailed: onRecordingStartFailedHelper } = useMeetingRecordingStart(meetingId)
 
 const recorderRef = ref(null)
 const meetingId = ref(props.meetingId)
+// 2026-11-29: 依赖 meetingId 的 ref 已声明之后再调用，否则 TDZ ReferenceError
+const { prepareRecording, onRecordingStartFailed: onRecordingStartFailedHelper } = useMeetingRecordingStart(meetingId)
 const showProgress = ref(false)
 
 const pageTitle = computed(() => {

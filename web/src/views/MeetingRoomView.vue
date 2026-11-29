@@ -111,7 +111,6 @@ import { ensureHeartbeat, stopHeartbeatForMeeting } from '@/composables/useRecor
 const router = useRouter()
 const route = useRoute()
 const { startRecording, stopRecording, recordingMeetingId } = useRecordingState()
-const { prepareRecording, onRecordingStartFailed: onRecordingStartFailedHelper } = useMeetingRecordingStart(meetingId)
 const {
   start: startGlobalRecorder,
   isActive: isGlobalRecorderActive,
@@ -121,6 +120,8 @@ const {
 
 const recorderRef = ref(null)
 const meetingId = ref(null)
+// 2026-11-29: 依赖 meetingId 的 ref 已声明之后再调用，否则 TDZ ReferenceError
+const { prepareRecording, onRecordingStartFailed: onRecordingStartFailedHelper } = useMeetingRecordingStart(meetingId)
 const showProgress = ref(false)
 const showHelp = ref(false)
 
