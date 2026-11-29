@@ -142,7 +142,6 @@ async function onAudioReady(blob) {
   // 先抓一次实时分片统计快照，再切页面；上传与 stop 作为后台任务继续跑。
   const liveStats = () => recorderRef.value?.getLiveUploadStats?.() || {}
   stopRecording()
-  ElMessage.success('会议已进入后续处理')
 
   try {
     // 2026-09-15 P0 (听会 09-14 事故): 按"实时分片是否完整 + 体积"自动选 merge / 切片 / 一次性。

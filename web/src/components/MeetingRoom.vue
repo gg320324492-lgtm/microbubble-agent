@@ -63,7 +63,6 @@ async function onAudioReady(blob) {
 
   // 2026-11-29: 结束听会立即进入后台处理，不再显示前端等待弹窗。
   stopRecording()
-  ElMessage.success('会议已进入后续处理')
   emit('call-ended', mid)
 
   try {

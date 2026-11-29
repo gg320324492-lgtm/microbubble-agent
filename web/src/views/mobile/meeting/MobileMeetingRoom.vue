@@ -144,7 +144,6 @@ async function onAudioReady(blob) {
   // 2026-11-29: 结束听会立即进入后台处理，不再显示前端等待 sheet。
   const liveStats = () => recorderRef.value?.getLiveUploadStats?.() || {}
   stopRecording()
-  ElMessage.success('会议已进入后续处理')
 
   try {
     // 2026-09-15 P0 (听会 09-14 事故): 按"实时分片是否完整 + 体积"自动选 merge / 切片 / 一次性。
