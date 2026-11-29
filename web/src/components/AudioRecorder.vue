@@ -101,15 +101,45 @@ watch(() => props.meetingTitle, (t) => {
 }, { immediate: true })
 
 // 录音中启动线上实时字幕；暂停/结束即停止（字幕仅展示，不参与正式转录）。
+// 注意：useGlobalRecorder.start() 会先把 state 置为 recording，再 await getUserMedia，
+// 所以 watch 首次触发时 getMediaStream() 仍可能是 null。这里短暂重试到 stream 就绪。
+let liveStartAttempts = 0
+let liveRetryTimer = null
+
+function stopLiveRetry() {
+  if (liveRetryTimer) {
+    clearTimeout(liveRetryTimer)
+    liveRetryTimer = null
+  }
+}
+
+function scheduleLiveStart(mid) {
+  stopLiveRetry()
+  liveStartAttempts = 0
+  const target = Number(mid)
+  const tryStart = async () => {
+    liveRetryTimer = null
+    if (state.value !== 'recording' || Number(meetingIdRef.value) !== target) return
+    const ok = await startLiveTranscription(target)
+    if (!ok && liveStartAttempts < 20) {
+      liveStartAttempts += 1
+      liveRetryTimer = setTimeout(tryStart, 250)
+    }
+  }
+  void tryStart()
+}
+
 watch([meetingIdRef, state], ([mid, st]) => {
   if (mid && st === 'recording') {
-    void startLiveTranscription(mid)
+    scheduleLiveStart(mid)
   } else {
+    stopLiveRetry()
     stopLiveTranscription()
   }
 }, { immediate: true })
 
 onUnmounted(() => {
+  stopLiveRetry()
   stopLiveTranscription()
 })
 
