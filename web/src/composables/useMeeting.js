@@ -1,5 +1,6 @@
 import { ref, computed } from 'vue'
 import axios from 'axios'
+import { isMeetingFinalizing } from './useMeetingFinalizeState'
 
 export function useMeeting() {
   // 状态
@@ -29,7 +30,14 @@ export function useMeeting() {
       if (dateTo.value) queryParams.date_to = dateTo.value
 
       const res = await axios.get('/api/v1/meetings', { params: queryParams })
-      meetings.value = res.data.items || []
+      const items = res.data.items || []
+      // 2026-11-29: 点结束后 merge 可能要十几秒，后端仍为 recording；
+      // 本标签页已进入收尾的会议立即显示为“处理中”。
+      meetings.value = items.map((m) =>
+        m.status === 'recording' && isMeetingFinalizing(m.id)
+          ? { ...m, status: 'processing' }
+          : m
+      )
       total.value = res.data.pagination?.total || res.data.total || 0
     } finally {
       loading.value = false

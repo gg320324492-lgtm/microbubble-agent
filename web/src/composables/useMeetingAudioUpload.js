@@ -255,7 +255,7 @@ async function finalizeMeetingAudioUploadCore({
   // ---- 路径 A：实时分片完整（桌面 Chrome 的正常情况）----
   if (isComplete(stats)) {
     const res = await axios.post(
-      `/api/v1/meetings/${meetingId}/merge-chunks?mode=auto`,
+      `/api/v1/meetings/${meetingId}/merge-chunks?mode=auto&auto_stop=true`,
       {},
       { timeout: MERGE_TIMEOUT_MS }
     )
@@ -264,6 +264,7 @@ async function finalizeMeetingAudioUploadCore({
       chunks: stats.totalChunks,
       mergeMode: res?.data?.merge_mode,
       mediaDuration: stats.mediaDuration,
+      processingStarted: Boolean(res?.data?.processing_started),
     }
   }
 

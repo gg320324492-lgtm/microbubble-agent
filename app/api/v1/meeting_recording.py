@@ -330,11 +330,15 @@ async def merge_chunks_endpoint(
     # 同样用普通默认值：测试会直接调用本函数，Query 对象会让 source != "staging"
     # 的判断仍然成立，但传参语义不直观；这里手动校验。
     source: str = "live",
+    auto_stop: bool = False,
     current_user: Member = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """
     合并该会议的所有 chunk 成完整音频文件。
+
+    2026-11-29: 新增 auto_stop。前端点击结束后由服务端在合并成功时直接触发
+    stop-recording，避免页面关闭/跳转后 stop 请求没发出、会议卡在 recording。
 
     调用时机：用户点"结束听会"（在 stop-recording 之前调一次）。
     失败模式：若 MinIO 上无 chunk，返回 400（前端应 fallback 提示）。
@@ -478,12 +482,24 @@ async def merge_chunks_endpoint(
         except Exception as e:
             logger.warning(f"清理暂存分片失败 (会议 {meeting_id}): {e}")
 
+    processing_started = False
+    processing_result = None
+    if auto_stop and meeting.status == "recording":
+        # 复用 stop-recording 的状态迁移/Celery 触发逻辑；此时 audio_url 已就绪，
+        # 不会再走自动 merge。
+        processing_result = await stop_recording(
+            meeting_id=meeting_id, current_user=current_user, db=db
+        )
+        processing_started = True
+
     return {
         "audio_url": meeting.audio_url,
         "chunks_merged": len(staged_chunks) if source == "staging" else (meeting.last_chunk_index + 1),
         "merge_mode": effective_mode,
         "source": source,
         "chunks_preserved": preserve_chunks,
+        "processing_started": processing_started,
+        "processing": processing_result,
     }
 
 

@@ -26,6 +26,7 @@ import axios from 'axios'
 import AudioRecorder from '@/components/AudioRecorder.vue'
 import { useRecordingState } from '@/composables/useRecordingState'
 import { useMeetingRecordingStart } from '@/composables/useMeetingRecordingStart'
+import { markMeetingFinalizing, clearMeetingFinalizing } from '@/composables/useMeetingFinalizeState'
 
 const props = defineProps({
   meetingId: { type: Number, default: null },
@@ -58,6 +59,7 @@ function onRecordingStop() {
 async function onAudioReady(blob) {
   if (!meetingId.value) return
   const mid = meetingId.value
+  markMeetingFinalizing(mid)
 
   // 2026-11-29: 结束听会立即进入后台处理，不再显示前端等待弹窗。
   stopRecording()
@@ -71,6 +73,8 @@ async function onAudioReady(blob) {
     await axios.post(`/api/v1/meetings/${mid}/stop-recording`)
   } catch (err) {
     ElMessage.error('上传失败: ' + (err.response?.data?.detail || err.message))
+  } finally {
+    clearMeetingFinalizing(mid)
   }
 }
 </script>

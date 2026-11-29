@@ -99,6 +99,7 @@ import AudioRecorder from '@/components/AudioRecorder.vue'
 import PageHeader from '@/components/mobile/PageHeader.vue'
 import { useRecordingState } from '@/composables/useRecordingState'
 import { useMeetingRecordingStart } from '@/composables/useMeetingRecordingStart'
+import { markMeetingFinalizing, clearMeetingFinalizing } from '@/composables/useMeetingFinalizeState'
 import { validateRecordingSession } from '@/composables/useRecordingSessionGuard'
 import { useGlobalRecorder, getCurrentSessionId } from '@/composables/useGlobalRecorder'
 import { finalizeMeetingAudioUpload, describeUploadError } from '@/composables/useMeetingAudioUpload'
@@ -139,6 +140,7 @@ async function onAudioReady(blob) {
     return
   }
   const mid = meetingId.value
+  markMeetingFinalizing(mid)
   // 2026-11-29: 结束听会立即进入后台处理，不再显示前端等待 sheet。
   const liveStats = () => recorderRef.value?.getLiveUploadStats?.() || {}
   stopRecording()
@@ -146,17 +148,22 @@ async function onAudioReady(blob) {
 
   try {
     // 2026-09-15 P0 (听会 09-14 事故): 按"实时分片是否完整 + 体积"自动选 merge / 切片 / 一次性。
-    await finalizeMeetingAudioUpload({
+    const finalized = await finalizeMeetingAudioUpload({
       meetingId: mid,
       blob,
       liveStats,
       onNotice: (msg) => ElMessage({ message: msg, type: 'warning', duration: 6000 }),
     })
-    await axios.post(`/api/v1/meetings/${mid}/stop-recording`)
+    // 实时分片路径由 merge 的 auto_stop 在服务端直接触发后台处理；
+    // 一次性/切片路径仍需单独 stop。
+    if (!finalized?.processingStarted) {
+      await axios.post(`/api/v1/meetings/${mid}/stop-recording`)
+    }
   } catch (err) {
     console.error('[MobileMeetingRoom] 后台上传失败:', err)
     ElMessage.error('上传失败: ' + describeUploadError(err))
   } finally {
+    clearMeetingFinalizing(mid)
     stopHeartbeatForMeeting(mid)
   }
 }
