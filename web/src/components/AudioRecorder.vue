@@ -10,14 +10,6 @@
 
     <!-- 状态：recording — 录音中 -->
     <div v-else-if="state === 'recording' || state === 'paused'" class="recorder-active">
-      <UploadStatusBadge
-        v-if="meetingId"
-        :online="network.online.value"
-        :uploaded-count="uploadedCount"
-        :total-count="totalChunks"
-        :pending-count="pendingCount"
-        :state="state"
-      />
       <div class="recorder-status">
         <span class="rec-dot" :class="{ paused: state === 'paused' }" />
         {{ state === 'paused' ? '已暂停' : '录音中' }}
@@ -51,7 +43,6 @@ import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useGlobalRecorder, getCurrentSessionId } from '@/composables/useGlobalRecorder'
 import { useRecordingState } from '@/composables/useRecordingState'
-import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import { useChunkedRecorder } from '@/composables/useChunkedRecorder'
 import {
   ensureHeartbeat,
@@ -59,7 +50,6 @@ import {
   stopHeartbeat as stopModuleHeartbeat,
   beat as beatModule,
 } from '@/composables/useRecordingHeartbeat'
-import UploadStatusBadge from '@/components/UploadStatusBadge.vue'
 
 const props = defineProps({
   meetingId: { type: Number, default: null },
@@ -77,7 +67,6 @@ const {
 } = useGlobalRecorder()
 
 const { stopRecording: clearRecordingIndicator } = useRecordingState()
-const network = useNetworkStatus()
 
 // 边录边传 chunked recorder（v2: lazy meetingId, meetingId 迟到不丢 chunks）
 // 修复 (2026-07-02): 之前 props.meetingId 在 setup() 时可能为 null,
