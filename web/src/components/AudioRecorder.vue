@@ -375,6 +375,9 @@ async function doStop() {
   // 真正的 stopHeartbeat 由父组件 finalize 成功/失败后调用（见 onFinalizeComplete）。
   setHeartbeatPhase('finalizing')
   const blob = await stop()
+  // 2026-11-29: MediaRecorder 的最后一片 dataavailable 可能还在 IDB/upload 队列里。
+  // 不等队列排空就 emit audio-ready，后端会看到 totalChunks 已 +1、最后一片还没到。
+  await chunkedRecorder.stop()
   emit('recording-stop')
   // 清除全局录音指示器（胶囊）
   clearRecordingIndicator()

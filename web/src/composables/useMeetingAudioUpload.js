@@ -213,11 +213,7 @@ async function finalizeMeetingAudioUploadCore({
   }
   // pendingCount 曾因上传成功后未自减而永久 >0，不能拿它当收敛的必要条件，
   // 否则 15s 内明明已传完也被误判“未完成”，白白整段重传。
-  // 2026-11-29: MediaRecorder 停止瞬间会先增加 totalChunks，再上传最后一片；
-  // 若最后 1 片没赶上，后端 last_chunk_index 会是 total-2。允许最后 1 片缺失，
-  // 直接合并已有分片，避免停止后永远卡在 recording/upload-status 轮询。
-  const isComplete = (s) => s.totalChunks > 0
-    && s.uploadedCount >= Math.max(1, s.totalChunks - 1)
+  const isComplete = (s) => s.totalChunks > 0 && s.uploadedCount >= s.totalChunks
 
   // 2026-11-29: 页面跳转后组件里的 liveStats 快照不再更新，必须允许以服务端
   // /upload-status 为准，否则会误判“分片没传完”并走 upload-audio 被 400 拒绝。
