@@ -36,21 +36,11 @@
       </div>
     </div>
 
-    <!-- 状态：stopped — 回放 -->
+    <!-- 状态：stopped — 已进入后台处理，不再显示前端回放/等待 -->
     <div v-else-if="state === 'stopped'" class="recorder-stopped">
-      <div class="recorder-done">听会结束</div>
-      <div class="recorder-duration">时长: {{ formattedTime }}</div>
-
-      <!-- 波形渲染 -->
-      <canvas ref="waveformCanvas" class="waveform-canvas" @click="seekWaveform" />
-
-      <!-- 播放控制 -->
-      <div class="playback-controls">
-        <button class="btn-play" @click="togglePlayback">
-          {{ isPlaying ? '⏸' : '▶' }}
-        </button>
-        <span class="playback-time">{{ formatTime(currentPlayTime) }} / {{ formattedTime }}</span>
-      </div>
+      <div class="recorder-done">会议已进入后续处理</div>
+      <div class="recorder-duration">可以关闭此页面</div>
+      <p class="recorder-hint">录音已安全保存，转写与纪要在后台继续生成。</p>
     </div>
   </div>
 </template>

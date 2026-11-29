@@ -138,17 +138,16 @@ async function onAudioReady(blob) {
   const mid = meetingId.value
   // 2026-11-29: 结束听会立即进入后台处理，不再用前端等待弹窗。
   // 先抓一次实时分片统计快照，再切页面；上传与 stop 作为后台任务继续跑。
-  const liveStats = recorderRef.value?.getLiveUploadStats?.() || {}
+  const liveStats = () => recorderRef.value?.getLiveUploadStats?.() || {}
   stopRecording()
   ElMessage.success('会议已进入后续处理')
-  router.replace(`/meetings/${mid}`)
 
   try {
     // 2026-09-15 P0 (听会 09-14 事故): 按"实时分片是否完整 + 体积"自动选 merge / 切片 / 一次性。
     await finalizeMeetingAudioUpload({
       meetingId: mid,
       blob,
-      liveStats: () => liveStats,
+      liveStats,
       onNotice: (msg) => ElMessage({ message: msg, type: 'warning', duration: 6000 }),
     })
     await axios.post(`/api/v1/meetings/${mid}/stop-recording`)
