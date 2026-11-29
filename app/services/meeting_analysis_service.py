@@ -440,6 +440,29 @@ class MeetingAnalysisService:
             kept.append(s)
         return "".join(kept).strip("；。 \n")
 
+    # 2026-11-29 会议 283 事故：MiniMax 有时只返回 ThinkingBlock，
+    # 而 extract_text_from_response 会回退取 thinking —— 于是一段"我要怎么写摘要"
+    # 的英文思考被当成摘要正文写进 DB。此类 meta 文本必须拒绝并回退到分块拼接。
+    _INVALID_SUMMARY_MARKERS = (
+        "We need",
+        "The user",
+        "integrated summary body",
+        "3-6 sentences",
+        "no markdown",
+        "分块摘要：",
+        "请把它们整合",
+        "只输出整合后的摘要正文",
+    )
+
+    @classmethod
+    def _is_invalid_summary(cls, text: str) -> bool:
+        if not text or len(text.strip()) < 20:
+            return True
+        if any(marker in text for marker in cls._INVALID_SUMMARY_MARKERS):
+            return True
+        cjk = sum(1 for ch in text if "一" <= ch <= "鿿")
+        return (cjk / max(1, len(text))) < 0.15
+
     async def _consolidate_summaries(self, summaries: List[str]) -> str:
         """把多个分块摘要整合成一段连贯摘要（项目标准：3-6 句）。
 
@@ -471,6 +494,12 @@ class MeetingAnalysisService:
             )
             text = extract_text_from_response(response).strip()
             text = re.sub(r"^(摘要[:：]\s*)", "", text).strip()
+            if self._is_invalid_summary(text):
+                logger.warning(
+                    "摘要二次汇总返回 meta/非中文文本，回退分块拼接: %s",
+                    text[:120],
+                )
+                return self._combine_summaries_sync(cleaned)
             if text:
                 logger.info(f"摘要二次汇总成功: {len(summaries)} 块 → {len(text)} 字")
                 return text
