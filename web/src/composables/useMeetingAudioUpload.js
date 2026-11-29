@@ -215,7 +215,31 @@ async function finalizeMeetingAudioUploadCore({
   // 否则 15s 内明明已传完也被误判“未完成”，白白整段重传。
   const isComplete = (s) => s.totalChunks > 0 && s.uploadedCount >= s.totalChunks
 
+  // 2026-11-29: 页面跳转后组件里的 liveStats 快照不再更新，必须允许以服务端
+  // /upload-status 为准，否则会误判“分片没传完”并走 upload-audio 被 400 拒绝。
+  const readServerStats = async (fallback) => {
+    try {
+      const res = await axios.get(`/api/v1/meetings/${meetingId}/upload-status`, { timeout: 15000 })
+      const last = Number(res.data?.last_chunk_index)
+      const total = Number(res.data?.total_chunks)
+      if (!Number.isFinite(total) || total <= 0) return null
+      return {
+        uploadedCount: last >= 0 ? last + 1 : 0,
+        totalChunks: total,
+        pendingCount: Math.max(0, total - (last >= 0 ? last + 1 : 0)),
+        mediaDuration: toFiniteNumber(res.data?.media_duration_seconds) ?? fallback.mediaDuration,
+      }
+    } catch (err) {
+      console.warn('[audioUpload] 读取服务端 upload-status 失败:', err?.message)
+      return null
+    }
+  }
+
   let stats = readStats()
+  if (stats.totalChunks > 0 && stats.uploadedCount < stats.totalChunks) {
+    const serverStats = await readServerStats(stats)
+    if (serverStats) stats = serverStats
+  }
 
   // 停止瞬间可能仍有分片在飞行中（桌面 Chrome 每 1s 一片）。
   // 给它最多 SETTLE_TIMEOUT_MS 收敛，避免因为"差几片没传完"就白白重传整段录音。
@@ -223,7 +247,7 @@ async function finalizeMeetingAudioUploadCore({
     const deadline = Date.now() + SETTLE_TIMEOUT_MS
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 1000))
-      stats = readStats()
+      stats = (await readServerStats(stats)) || readStats()
       if (isComplete(stats)) break
     }
   }

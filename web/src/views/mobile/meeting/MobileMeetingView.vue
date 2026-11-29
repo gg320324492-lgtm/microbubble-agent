@@ -220,7 +220,7 @@
  * 移动端快速筛选：今日/本周/本月/全部
  */
 
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import axios from 'axios'
@@ -287,6 +287,27 @@ function applyDateFilter(filter) {
   }
   currentPage.value = 1
   fetchMeetings()
+}
+
+// 2026-11-29: 录音/后台处理中的会议自动刷新，避免结束后仍显示“录制中”。
+let listRefreshTimer = null
+
+function scheduleListRefresh() {
+  if (listRefreshTimer) {
+    clearTimeout(listRefreshTimer)
+    listRefreshTimer = null
+  }
+  const hasActive = (meetings.value || []).some((m) =>
+    ['recording', 'uploading', 'processing'].includes(m.status)
+  )
+  if (!hasActive) return
+  listRefreshTimer = setTimeout(async () => {
+    listRefreshTimer = null
+    try {
+      await fetchMeetings()
+    } catch { /* 静默，下一轮再试 */ }
+    scheduleListRefresh()
+  }, 5000)
 }
 
 // 格式化 —— 2026-11-10 时区收口: 统一走 parseDbDate (替换 dayjs+add(8))
@@ -375,7 +396,7 @@ function onReset() {
 }
 
 onMounted(() => {
-  fetchMeetings()
+  fetchMeetings().then(scheduleListRefresh)
   // 处理 /meetings?resume={id} 跳转（MainLayout 录音指示器点击调用）
   // 之前漏了 → 移动端点击指示器没反应（同路由 query 变化不重渲）
   // 跳到 /meetings/room 后，MobileMeetingRoom.onMounted 会自动从 useRecordingState
@@ -383,6 +404,13 @@ onMounted(() => {
   const resumeId = route.query.resume
   if (resumeId) {
     router.replace('/meetings/room')
+  }
+})
+
+onUnmounted(() => {
+  if (listRefreshTimer) {
+    clearTimeout(listRefreshTimer)
+    listRefreshTimer = null
   }
 })
 </script>

@@ -353,6 +353,28 @@ async function confirmDelete(id) {
   }
 }
 
+// 2026-11-29: 录音/后台处理中的会议需要自动刷新列表状态，
+// 否则结束听会后仍会显示“录制中”。
+let listRefreshTimer = null
+
+function scheduleListRefresh() {
+  if (listRefreshTimer) {
+    clearTimeout(listRefreshTimer)
+    listRefreshTimer = null
+  }
+  const hasActive = (meetings.value || []).some((m) =>
+    ['recording', 'uploading', 'processing'].includes(m.status)
+  )
+  if (!hasActive) return
+  listRefreshTimer = setTimeout(async () => {
+    listRefreshTimer = null
+    try {
+      await fetchMeetings()
+    } catch { /* 静默，下一轮再试 */ }
+    scheduleListRefresh()
+  }, 5000)
+}
+
 // 保留旧函数名作为 alias, 以防其他代码引用 (向后兼容)
 const deleteMeeting = confirmDelete
 
@@ -419,7 +441,7 @@ const formatHour = (date) => { const d = parseDbDate(date); return d ? dayjs(d).
 // v77 P2.6-F.2 Step 2: formatDate 删（纪要 dialog 搬到 MeetingMinutesDialog 内部有自己的 formatDate）
 
 onMounted(() => {
-  fetchMeetings()
+  fetchMeetings().then(scheduleListRefresh)
   fetchMembers()
 
   // 2026-07-03 修复: 删除 popover 外部点击关闭
@@ -437,7 +459,13 @@ onMounted(() => {
     }
   }
   document.addEventListener('click', handleDocClick)
-  onUnmounted(() => document.removeEventListener('click', handleDocClick))
+  onUnmounted(() => {
+    document.removeEventListener('click', handleDocClick)
+    if (listRefreshTimer) {
+      clearTimeout(listRefreshTimer)
+      listRefreshTimer = null
+    }
+  })
 
   // 支持从全局录音指示器跳转回来：2026-06-18 改为跳到 /meetings/room 全屏页
   // （与 MobileMeetingView:325-328 镜像），不要再"清理 query 后留 /meetings"
