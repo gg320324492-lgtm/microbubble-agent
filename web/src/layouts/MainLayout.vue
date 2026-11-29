@@ -139,7 +139,7 @@
   <!-- 全局浮动录音指示器 — 有会议正在录音时显示 -->
   <Transition name="recording-banner">
     <div
-      v-if="recordingMeetingId"
+      v-if="showRecordingIndicator"
       class="recording-indicator"
       :class="{ 'is-offline': !network.online.value }"
       role="status"
@@ -218,6 +218,11 @@ const showMobileMenu = ref(false)
 
 // /chat 路由不显示 TabBar（标准 mobile UX：聊天专注模式 + 避免覆盖 MobileInputBar）
 const isChatRoute = computed(() => route.path.startsWith('/chat'))
+
+// 2026-11-29: 胶囊只在离开录音房间页时显示；在房间里已经有完整的录音 UI。
+const showRecordingIndicator = computed(() =>
+  Boolean(recordingMeetingId.value) && route.path !== '/meetings/room'
+)
 
 const sidebarWidth = computed(() => {
   if (isMobile.value) return '0px'
