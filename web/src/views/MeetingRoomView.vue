@@ -5,9 +5,6 @@
       <el-page-header :icon="ArrowLeft" @back="handleBack">
         <template #content>
           <span class="room-title">{{ pageTitle }}</span>
-          <span v-if="recordingMeetingId && meetingId" class="resume-badge">
-            正在听会（ID {{ meetingId }}）
-          </span>
         </template>
       </el-page-header>
       <div class="header-actions">
@@ -325,18 +322,6 @@ onMounted(async () => {
   font-weight: 600;
   color: var(--color-text-primary, #2D2D2D);
   margin-left: 8px;
-}
-
-.resume-badge {
-  display: inline-block;
-  margin-left: 12px;
-  padding: 2px 10px;
-  background: linear-gradient(135deg, var(--color-primary), var(--color-primary-light));
-  /* stylelint-disable-next-line color-named */
-  color: var(--color-bg-card);
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 12px;
 }
 
 .header-actions {
