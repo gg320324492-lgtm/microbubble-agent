@@ -685,6 +685,48 @@ location /api/v1/ws/voice-live {
 **已验证**：7 例单测（含证伪实验）+ 浏览器实测（移动端 390×812，提示框橙色可见、
 底部无「开始说话」、点击「仍要使用」后提示消失并正常启动）。
 
+#### 🔴 打断能力：上游**没有**取消机制，只能本地丢弃（2026-11-30 实测）
+
+这是本功能最反直觉的一条，**规划文档 §1.2 与官方文档都是错的**（它们描述的是
+另一代 `response.*` API）。
+
+**实测证据（三轮探测，脚本在 `scripts/research/qwen_cancel_probe*.py`）**：
+
+| 探测项 | 结果 |
+|---|---|
+| 14 个取消事件名（`response.cancel` / `session.response.cancel` / `session.interrupt` / `session.output_audio.clear` …） | **全部** `unsupported_event: Invalid client event` |
+| `server_vad` 下播报中推用户语音（模拟插话） | 上游**不中止**，继续推满 12+ 帧音频 |
+| `turn_detection: {"type":"duplex"}` | `UNSUPPORTED: Frontend provider does not support the requested turn mode` |
+| `turn_detection` 加 `interrupt_response` / `allow_interruptions` | `UNSUPPORTED: Unsupported turn detection field` |
+| **一轮结束时是否有结束事件** | **没有**。一轮内只有 `input_transcript.delta` / `output_transcript.delta` / `usage.updated` / `output_audio.delta`，**从不发 `response.done`** |
+
+**端到端复核**（`/tmp/e2e_interrupt.py`，直连上游）：收到第 5 帧后"打断"，
+**上游仍继续推了 10 帧** ⇒ 本地丢弃不是可选项，是唯一手段。
+
+**⇒ 两个必须处理的后果**：
+
+1. **`qwen_live_client.py` 的 `"response.done": "done"` 是死映射** —— 上游从不发它，
+   所以 `events()` 永远不会因它退出。会话实际只由 90s 超时 / 用户停止 / 连接断开结束。
+   ⚠️ 这也意味着**上游支持多轮**（实测第 2 轮有 44 帧音频），而当前实现并没有利用。
+2. **打断后的"解除抑制"不能靠事件，只能靠静默超时** —— 因为没有任何"本轮结束"信号。
+   实现用 `RELEASE_SILENCE_MS = 2500`：打断后每收到一帧被丢弃的音频就重置计时器，
+   静默 2.5s 后解除，用户下一句话才能正常播报。
+   ⚠️ **不解除的后果是整个会话静音**，且表面完全正常（无报错、状态仍是 listening）——
+   这是本次最容易写错、也最隐蔽的坑。
+
+**前端实现（`useRealtimeVoice.js`）三件事缺一不可**：
+1. `currentSource.stop()` 立刻停掉正在发声的那一段（只清队列的话它会播完）
+2. `playGeneration += 1` 让旧播放循环退出
+3. `suppressAudio = true` 丢弃后续所有 `output_audio`
+
+**已验证**：6 例单测 + 证伪实验（去掉 `armReleaseTimer` → 2 例立刻变红；
+去掉 `currentSource.stop()` → 对应用例变红）。
+
+⚠️ **诚实说明**：`playGeneration` 的两处守卫**目前没有测试覆盖** —— 注入故障后用例
+仍全绿，因为 `clearPlayback()` 已清空队列，旧循环在 `while` 条件处就退出了，走不到守卫。
+它们防的是「`stop()` 后 `onended` 尚未触发、队列又被新数据填充」这个窄窗口，
+属防御性代码而非已验证路径，代码里已就地标注。
+
 #### ⚠️ 待办：路由导入是全局单点（既有架构，非本次引入）
 
 `app/main.py:60` 的 `_import_application_routers()` 是**一个** `from app.api.v1 import (...)`
