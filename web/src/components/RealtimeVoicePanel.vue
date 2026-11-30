@@ -16,27 +16,42 @@
 
           <!-- 对话区 -->
           <div class="rvp-body">
-            <div v-if="!inputText && !outputText && !error" class="rvp-hint">
-              <div class="rvp-hint-icon">🎤</div>
-              <p>直接说话，我会边听边答</p>
-              <p class="rvp-hint-sub">可以随时打断我；说「记一下…」可以直接建任务</p>
+            <!-- 2026-11-30: 正在听会录音时的互斥提示。
+                 录音是模块级单例（类 20.218），离开会议页仍在跑 ⇒ 这里不拦，
+                 只把后果讲清楚，让用户自己决定（主指挥 2026-11-30 拍板）。 -->
+            <div v-if="recordingConflict" class="rvp-conflict">
+              <div class="rvp-conflict-title">🎙️ 当前正在听会录音</div>
+              <p class="rvp-conflict-text">
+                语音对话会同时占用麦克风，而且你说的话会被一起录进会议转录。
+              </p>
+              <button class="rvp-btn rvp-btn-primary" type="button" @click="onContinueAnyway">
+                仍要使用
+              </button>
             </div>
 
-            <div v-if="inputText" class="rvp-line rvp-user">
-              <span class="rvp-label">你</span>
-              <span class="rvp-text">{{ inputText }}</span>
-            </div>
+            <template v-else>
+              <div v-if="!inputText && !outputText && !error" class="rvp-hint">
+                <div class="rvp-hint-icon">🎤</div>
+                <p>直接说话，我会边听边答</p>
+                <p class="rvp-hint-sub">可以随时打断我；说「记一下…」可以直接建任务</p>
+              </div>
 
-            <div v-if="toolName" class="rvp-tool">
-              🔍 正在查询：{{ toolLabel }}
-            </div>
+              <div v-if="inputText" class="rvp-line rvp-user">
+                <span class="rvp-label">你</span>
+                <span class="rvp-text">{{ inputText }}</span>
+              </div>
 
-            <div v-if="outputText" class="rvp-line rvp-assistant">
-              <span class="rvp-label">小气</span>
-              <span class="rvp-text">{{ outputText }}</span>
-            </div>
+              <div v-if="toolName" class="rvp-tool">
+                🔍 正在查询：{{ toolLabel }}
+              </div>
 
-            <div v-if="error" class="rvp-error">{{ error }}</div>
+              <div v-if="outputText" class="rvp-line rvp-assistant">
+                <span class="rvp-label">小气</span>
+                <span class="rvp-text">{{ outputText }}</span>
+              </div>
+
+              <div v-if="error" class="rvp-error">{{ error }}</div>
+            </template>
           </div>
 
           <!-- 波形 / 状态 -->
@@ -58,7 +73,13 @@
               >
                 打断
               </button>
-              <button class="rvp-btn rvp-btn-primary" type="button" @click="onPrimary">
+              <!-- 冲突提示期间隐藏「开始说话」：否则它会绕过提示直接开麦（2026-11-30 自查发现） -->
+              <button
+                v-if="!recordingConflict"
+                class="rvp-btn rvp-btn-primary"
+                type="button"
+                @click="onPrimary"
+              >
                 {{ isActive ? '结束' : '开始说话' }}
               </button>
             </div>
@@ -70,8 +91,9 @@
 </template>
 
 <script setup>
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRealtimeVoice } from '@/composables/useRealtimeVoice'
+import { useGlobalRecorder } from '@/composables/useGlobalRecorder'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -108,11 +130,42 @@ const TOOL_LABELS = {
 }
 const toolLabel = computed(() => TOOL_LABELS[toolName.value] || toolName.value)
 
+// ============================================================================
+// 2026-11-30: 与「听会录音」的麦克风互斥提示
+// ----------------------------------------------------------------------------
+// 录音是模块级单例（类 20.218），离开会议页仍在跑；此时打开本面板会同时
+// getUserMedia，且用户说的话会被录进会议转录。不拦（主指挥拍板），只提示。
+// ⚠️ 用 recorder.state（readonly ref）而非 isActive()（普通函数，不触发更新）。
+// ============================================================================
+const recorder = useGlobalRecorder()
+const recordingConflict = ref(false)
+
+function recorderBusy() {
+  const s = recorder.state.value
+  return s === 'recording' || s === 'paused'
+}
+
 // 打开即开始；关闭即结束（按墙钟计费，不能挂着）
 watch(() => props.open, (v) => {
-  if (v) start()
-  else stop()
+  if (v) {
+    if (recorderBusy()) {
+      // 先只提示，不启动 —— 用户点「仍要使用」才真正开麦
+      recordingConflict.value = true
+      return
+    }
+    recordingConflict.value = false
+    start()
+  } else {
+    recordingConflict.value = false
+    stop()
+  }
 })
+
+/** 用户在冲突提示里确认继续 */
+function onContinueAnyway() {
+  recordingConflict.value = false
+  start()
+}
 
 function close() {
   stop()
@@ -262,6 +315,29 @@ watch(state, (v) => {
   background: rgba(239, 68, 68, 0.08);
   border-radius: 8px;
 }
+
+/* 与听会录音的互斥提示（2026-11-30） */
+.rvp-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: rgba(255, 179, 71, 0.12);
+  border: 1px solid rgba(255, 179, 71, 0.45);
+  border-radius: 12px;
+}
+.rvp-conflict-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-primary, #222);
+}
+.rvp-conflict-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--color-text-secondary, #888);
+}
+.rvp-conflict .rvp-btn { align-self: flex-start; }
 
 .rvp-wave {
   display: flex;
