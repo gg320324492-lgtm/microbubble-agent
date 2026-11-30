@@ -26,6 +26,9 @@ const TARGET_RATE = 16000
 const OUTPUT_RATE = 24000
 const SILENCE_TAIL_MS = 1200     // 停嘴后补推静音时长（上游 VAD 需要）
 const HARD_TIMEOUT_MS = 95000    // 本地硬超时（后端 90s，留 5s 余量）
+// 打断后「多久没有新音频」算本轮结束。上游不发结束事件，只能这样近似。
+// 取 2.5s：实测一轮回答结束后上游确实完全静默（见 qwen_events_dump.py）。
+const RELEASE_SILENCE_MS = 2500
 
 /**
  * 把浏览器的原始错误翻成用户能据此行动的话。
@@ -66,6 +69,20 @@ export function useRealtimeVoice() {
   let playbackCtx = null
   let playQueue = []
   let playing = false
+  let currentSource = null      // 当前正在播的 BufferSource，打断时要立刻停它
+  // 每次打断 +1。用途：让**已在 await 中的**旧循环在恢复执行时察觉自己过期。
+  // ⚠️ 诚实说明：这两处守卫目前**没有测试覆盖**（注入故障后用例仍全绿）——
+  //    因为 clearPlayback() 已清空 playQueue，旧循环在 while 条件处就退出了，
+  //    走不到守卫。它们防的是「stop() 后 onended 尚未触发、队列又被新数据填充」
+  //    这个窄窗口，属于防御性代码而非已验证路径。
+  let playGeneration = 0
+  // 2026-11-30: 上游**没有**取消机制（实测 14 个事件名全部 unsupported_event，
+  // server_vad 插话不中止播报，duplex 模式不支持）⇒ 打断只能本地做。
+  // ⚠️ 更麻烦的是上游**也不发任何「本轮结束」事件**（实测：一轮里只有
+  // input_transcript / output_transcript / usage / output_audio，没有
+  // response.done）⇒ 解除抑制只能靠「静默超时」判定，见 suppressTimer。
+  let suppressAudio = false
+  let suppressTimer = null
   let hardTimer = null
   let lastAudioAt = 0
   let silenceTimer = null
@@ -76,8 +93,32 @@ export function useRealtimeVoice() {
   // ---------------------------------------------------------------------------
   // 播放：24kHz PCM 排队播
   // ---------------------------------------------------------------------------
+  /**
+   * 解除打断抑制。上游没有「本轮结束」事件，所以用「一段时间没有新音频」
+   * 作为本轮结束的近似判据：静默超过 RELEASE_SILENCE_MS 后，用户再说话
+   * 产生的新音频就能正常播放。
+   */
+  function releaseSuppression() {
+    suppressAudio = false
+    if (suppressTimer) { clearTimeout(suppressTimer); suppressTimer = null }
+  }
+
+  function armReleaseTimer() {
+    if (suppressTimer) clearTimeout(suppressTimer)
+    suppressTimer = setTimeout(() => {
+      suppressTimer = null
+      suppressAudio = false
+    }, RELEASE_SILENCE_MS)
+  }
+
   function enqueueAudio(base64) {
     if (!base64) return
+    // 打断后上游仍在继续生成（它没有取消机制）⇒ 直接丢弃，不能塞回队列。
+    // 但静默一段时间后必须解除，否则用户再也听不到声音。
+    if (suppressAudio) {
+      armReleaseTimer()
+      return
+    }
     try {
       const bin = atob(base64)
       const bytes = new Uint8Array(bin.length)
@@ -97,30 +138,41 @@ export function useRealtimeVoice() {
   async function pumpPlayback() {
     if (playing || !playQueue.length) return
     playing = true
+    const gen = playGeneration
     try {
       if (!playbackCtx) playbackCtx = new AudioContext({ sampleRate: OUTPUT_RATE })
       if (playbackCtx.state === 'suspended') await playbackCtx.resume()
 
       while (playQueue.length) {
+        // 打断后旧循环必须退出，否则它会继续播完已取出的块
+        if (gen !== playGeneration) return
         const chunk = playQueue.shift()
         const buf = playbackCtx.createBuffer(1, chunk.length, OUTPUT_RATE)
         buf.copyToChannel(chunk, 0)
         const src = playbackCtx.createBufferSource()
         src.buffer = buf
         src.connect(playbackCtx.destination)
+        currentSource = src
         await new Promise((resolve) => {
           src.onended = resolve
           src.start()
         })
+        if (currentSource === src) currentSource = null
       }
     } catch (e) {
       console.warn('[realtimeVoice] 播放失败', e)
     } finally {
-      playing = false
+      // 只有本代循环才有资格复位 playing，否则会放行被打断的并发循环
+      if (gen === playGeneration) playing = false
     }
   }
 
   function clearPlayback() {
+    // 立刻停掉正在发声的那一段（stop() 后 onended 会触发，旧循环随即退出）
+    if (currentSource) {
+      try { currentSource.stop() } catch { /* ignore */ }
+      currentSource = null
+    }
     playQueue = []
     if (playbackCtx) {
       try { playbackCtx.close() } catch { /* ignore */ }
@@ -226,7 +278,16 @@ export function useRealtimeVoice() {
         usageSeconds.value = msg.seconds || 0
         break
       case 'done':
+        // 会话结束（后端主动收尾）⇒ 清干净
+        releaseSuppression()
         finish()
+        break
+      case 'response_done':
+        // 上游若某天开始发结束事件就走这条；当前实测它不发（保留以防协议升级）
+        releaseSuppression()
+        if (state.value === 'speaking' || state.value === 'thinking') {
+          state.value = 'listening'
+        }
         break
       case 'error':
         error.value = msg.message || '语音服务出错'
@@ -245,12 +306,17 @@ export function useRealtimeVoice() {
     if (ws) { try { ws.close() } catch { /* ignore */ } ws = null }
     stopCapture()
     if (hardTimer) { clearTimeout(hardTimer); hardTimer = null }
+    if (suppressTimer) { clearTimeout(suppressTimer); suppressTimer = null }
     setTimeout(() => { if (state.value !== 'error') state.value = 'idle' }, 300)
   }
 
   async function start() {
     if (isActive.value) return
     closing = false
+    // 新会话必须复位打断状态，否则上一轮打断会让整个会话都听不到声音
+    releaseSuppression()
+    playGeneration += 1
+    playQueue = []
     error.value = ''
     inputText.value = ''
     outputText.value = ''
@@ -297,9 +363,27 @@ export function useRealtimeVoice() {
     finish()
   }
 
-  /** 打断当前播报（barge-in）：清空播放队列，继续听 */
+  /**
+   * 打断当前播报（barge-in）。
+   *
+   * ⚠️ 上游**没有取消机制**（2026-11-30 实测：14 个取消事件名全部
+   * `unsupported_event`；server_vad 下推用户语音不中止播报；duplex 模式
+   * `UNSUPPORTED: Frontend provider does not support the requested turn mode`）
+   * ⇒ 上游会继续把剩余音频推下来，**只能本地丢弃**，直到本轮结束。
+   *
+   * 三件事缺一不可：
+   *   1. 立刻 stop() 正在发声的那一段（只清队列的话它会播完）
+   *   2. 代数 +1 让旧播放循环退出（否则它拿着已取出的块继续播）
+   *   3. suppressAudio 标记，丢弃后续所有 output_audio
+   *
+   * 第 3 条的解除靠 armReleaseTimer()（上游不发结束事件，只能靠静默判定），
+   * 否则一次打断会让**整个会话**再也听不到声音。
+   */
   function interrupt() {
+    playGeneration += 1
     clearPlayback()
+    suppressAudio = true
+    armReleaseTimer()
     if (state.value === 'speaking') state.value = 'listening'
   }
 
