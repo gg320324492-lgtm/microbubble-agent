@@ -599,7 +599,7 @@ location /api/v1/ws/voice-live {
 
 | 子项 | 文件 | 说明 |
 |---|---|---|
-| 1.1 后端 WS 代理 | 新增 `app/api/v1/voice_live.py` | 双向桥接 + 会话注册表 + **单连接硬超时**（按墙钟计费，初版 90s，多轮改造后 300s） |
+| 1.1 后端 WS 代理 | 新增 `app/api/v1/voice_live.py` | 双向桥接 + 会话注册表 + **单连接硬超时**（按墙钟计费，初版 90s → 多轮改造 300s → 与上游 180s 空闲超时对齐后定为 180s） |
 | 1.2 上游客户端 | 新增 `app/services/qwen_live_client.py` | 封装实测协议（见 §1.3）；解析 `session.event` 两层嵌套 |
 | 1.3 **工具桥接** | 同上 | 收 `response.function_call_arguments.done` → `dispatch_tool` → **`session.item.create`** 回传 |
 | 1.4 **姓名模糊匹配** | `app/services/member_service.py` | 同音字容错（实测「杜同贺」→「杜桐鹤」），拼音 + 编辑距离 |
@@ -629,7 +629,7 @@ location /api/v1/ws/voice-live {
 - 问「杜同贺有什么任务」→ 真的查到并复述
 - 问「上周组会讲了什么」→ 复述真实内容（不是编的）
 - 中途打断能立刻停；断网重连后不重复播报
-- **达到墙钟上限后强制断开**（计费保护；多轮改造后为 300s，单轮空闲 30s 只收尾不断连）
+- **达到墙钟上限后强制断开**（计费保护；现为 180s，与上游空闲超时对齐；单轮空闲 30s 只收尾不断连）
 
 #### Phase 1 落地记录（2026-11-30 实装，与上表的差异在此对账）
 
@@ -695,7 +695,7 @@ location /api/v1/ws/voice-live {
 
 | 概念 | 值 | 说明 |
 |---|---|---|
-| 一条连接 | 300s 墙钟上限 | 计费保护，到点硬断（`REALTIME_VOICE_MAX_SECONDS`） |
+| 一条连接 | 180s 墙钟上限 | 计费保护，到点硬断（`REALTIME_VOICE_MAX_SECONDS`） |
 | 一轮对话 | 空闲 30s 结束 | 只收尾本轮，**不断连接**（`REALTIME_VOICE_IDLE_SECONDS`） |
 | 轮次结束信号 | `turn_end`（后端→前端） | 上游不发任何结束事件，只能由静默判定产生 |
 
@@ -709,7 +709,9 @@ location /api/v1/ws/voice-live {
 **另一个发现：上游有 180 秒用户空闲超时**
 `error: user_idle_timeout — Your session was closed because no user input was
 received for 180 seconds.` ⇒ 即使用户一直不说话，连接也会在 180s 被上游关掉。
-这与我们自己的 300s 上限是**两个独立约束**，实际可用时长取较小者。
+这与我们自己的墙钟上限是**两个独立约束**，实际可用时长取较小者。
+⇒ 2026-11-30 主指挥拍板：把自己的上限从 300s 下调到 **180s**，与上游对齐——
+设成 300 也到不了 180s 以上，等于白留一段计费风险。
 
 **端到端验证**（真实上游，`/tmp/e2e_multiturn.py`）：
 两轮对话均产出音频（累计 77 帧），且各触发一次 `turn_end`

@@ -25,10 +25,11 @@ const WORKLET_URL = '/pcm-worklet.js'
 const TARGET_RATE = 16000
 const OUTPUT_RATE = 24000
 const SILENCE_TAIL_MS = 1200     // 停嘴后补推静音时长（上游 VAD 需要）
-// 本地硬超时（后端 300s 墙钟上限，留 10s 余量）。
-// 2026-11-30 多轮改造：原来 95s 对应后端的 90s 单会话上限；现在一次连接
-// 内可连续多轮，上限提到 300s，这里同步放宽。
-const HARD_TIMEOUT_MS = 290000
+// 本地硬超时，必须**略大于**后端的 REALTIME_VOICE_MAX_SECONDS（180s），
+// 否则会抢在后端之前断开，用户看到的是"本地超时"而不是正常的会话结束。
+// 留 10s 余量 ⇒ 190s。
+// ⚠️ 改后端上限时这里必须同步改，两者是同一件事的两端。
+const HARD_TIMEOUT_MS = 190000
 // 打断后「多久没有新音频」算本轮结束。上游不发结束事件，只能这样近似。
 // 取 2.5s：实测一轮回答结束后上游确实完全静默（见 qwen_events_dump.py）。
 const RELEASE_SILENCE_MS = 2500

@@ -73,7 +73,8 @@ class SessionConfig:
     tools: list[dict] = field(default_factory=list)
     voice: Optional[str] = None
     # 单次连接的总墙钟上限（计费保护）。按墙钟计费，到点必须断开。
-    max_seconds: int = 300
+    # 180s：与上游自己的 180s 用户空闲超时对齐，再大也到不了。
+    max_seconds: int = 180
     # 一轮对话的「空闲」上限：这么久没有任何上游事件就认为用户不说了，结束本轮。
     # ⚠️ 上游不发任何「本轮结束」事件（2026-11-30 实测），只能靠静默判定。
     idle_seconds: int = 30

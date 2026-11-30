@@ -215,7 +215,7 @@ async def voice_live_websocket(websocket: WebSocket, token: str = ""):
             cfg = SessionConfig(
                 instructions=realtime_voice_tools.build_instructions(member_names),
                 tools=realtime_voice_tools.build_qwen_tools(),
-                max_seconds=int(settings.REALTIME_VOICE_MAX_SECONDS or 300),
+                max_seconds=int(settings.REALTIME_VOICE_MAX_SECONDS or 180),
                 idle_seconds=int(settings.REALTIME_VOICE_IDLE_SECONDS or 30),
             )
 
