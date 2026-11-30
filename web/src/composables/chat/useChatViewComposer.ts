@@ -72,9 +72,7 @@ export function useChatViewComposer(options: UseChatViewComposerOptions) {
   const selectedImage = ref<File | null>(null)
   const imagePreviewUrl = ref('')
   const selectedFile = ref<File | null>(null)
-  const voiceMode = ref(false)
-  // 2026-11-30: Qwen-Audio-3.1-Live 实时语音面板开关
-  const realtimeVoiceOpen = ref(false)
+  const realtimeVoiceOpen = ref(false) // Qwen-Audio-3.1-Live 实时语音面板
   const imageInputRef = ref<HTMLInputElement | null>(null)
   const fileInputRef = ref<HTMLInputElement | null>(null)
   const loading = ref(false)
@@ -281,15 +279,8 @@ export function useChatViewComposer(options: UseChatViewComposerOptions) {
     }
   }
 
-  // ============================================================================
-  // 录音面板
-  // ============================================================================
-  function toggleVoiceMode() { voiceMode.value = !voiceMode.value }
-
-  // ChatGPT 风格: 单击麦克风触发语音对话入口 — 当前为占位, 提示功能开发中
-  // 后续接入: 长按说话 / Web Speech API / 持续对话
-  // 2026-11-30: 接入 Qwen-Audio-3.1-Live 实时语音（RealtimeVoicePanel）。
-  // 旧实现是 ElMessage 占位 + 切出 VoiceRecorder 面板；现在直接打开实时对话面板。
+  // 麦克风按钮 → 实时语音面板（Qwen-Audio-3.1-Live）。
+  // 旧实现是 ElMessage 占位 + 切出 VoiceRecorder；2026-11-30 改为直接开面板。
   function onVoiceTrigger() {
     realtimeVoiceOpen.value = true
   }
@@ -430,7 +421,6 @@ export function useChatViewComposer(options: UseChatViewComposerOptions) {
     selectedImage,
     imagePreviewUrl,
     selectedFile,
-    voiceMode,
     imageInputRef,
     fileInputRef,
     loading,
@@ -462,7 +452,6 @@ export function useChatViewComposer(options: UseChatViewComposerOptions) {
     onDragOver,
     onDragLeave,
     onDrop,
-    toggleVoiceMode,
     realtimeVoiceOpen,
     onVoiceTrigger,
     onPickFromKnowledge,

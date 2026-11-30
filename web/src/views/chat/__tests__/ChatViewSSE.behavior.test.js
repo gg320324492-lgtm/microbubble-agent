@@ -179,12 +179,6 @@ const ContextPanelStub = {
   template: `<div class="stub-context-panel" :data-count="messages.length" />`,
 }
 
-const VoiceRecorderStub = {
-  name: 'VoiceRecorder',
-  emits: ['record-start', 'record-stop', 'record-error'],
-  template: `<div class="stub-voice-recorder" />`,
-}
-
 // 2026-11-30: 实时语音面板 (Qwen-Audio-3.1-Live) — 只断言开关状态,
 // 不加载真实 composable (它会在挂载时申请麦克风, 测试环境没有)
 const RealtimeVoicePanelStub = {
@@ -207,7 +201,6 @@ const mountView = () =>
         ExportDialog: true,
         TagsEditor: true,
         ContextPanel: ContextPanelStub,
-        VoiceRecorder: VoiceRecorderStub,
         RealtimeVoicePanel: RealtimeVoicePanelStub,
         ThinkingModeSwitch: true,
         'el-icon': { template: '<i class="stub-icon"><slot /></i>' },

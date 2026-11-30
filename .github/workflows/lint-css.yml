@@ -179,7 +179,19 @@ jobs:
       - name: Check design-tokens drift
         run: sh scripts/check-design-tokens-drift.sh
 
+      # ⚠️ 2026-12-01: 必须带 if: always() —— 缺它时本步会被前一个失败步骤整个跳过。
+      #
+      # 实测后果（这正是它被发现的路径）：main 上 unit tests 长期红
+      # （run 46352468397 等），于是本步**从未执行过**，而三个 drive 热点文件
+      # 自 2026-11-16 起就已超基线（DriveDetailRail +51 / rail.css +4 /
+      # DesktopDriveView +74）却无人知晓 —— 棘轮"只降不升"的保护在
+      # "测试红" 期间**完全失效**，且失败形态与"真的没超"一模一样。
+      # 类 20.220：状态字段（job 绿/红）不反映这一步的真实结果，因为它压根没跑。
+      #
+      # 与后端 server-tests-baseline 的做法对齐：那道门禁同样拆成独立 job，
+      # 避免被前置步骤连带跳过。此处最小改动 = 加 always()，让它无论如何都跑。
       - name: Frontend size budget (ratchet)
+        if: always()
         run: |
           set +e
           sh scripts/frontend-size-budget-check.sh

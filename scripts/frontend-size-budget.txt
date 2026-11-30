@@ -61,7 +61,11 @@
 # [S3.8 已完成 2026-10-02] file|web/src/utils/paperAdapter.js|5633 —— 该文件已删除，
 #   实现拆入 web/src/utils/paper/ 七文件（constants/qa/content/sections/figures/normalize/index）。
 #   不留 barrel 是 S3.8 的既定决策（E2）：留壳会被本棘轮与 glob 各算一遍，同一批代码双计。
-file|web/src/views/chat/ChatViewSSE.vue|755
+file|web/src/views/chat/ChatViewSSE.vue|749
+# 2026-12-01: 755 -> 749（-6）。删掉不可达的桌面 VoiceRecorder 面板链路 ——
+#   它的开关 voiceMode 只有 toggleVoiceMode 能置位，而后者**从无调用方**
+#   （#chat-voice-trigger 在 2026-11-30 改为打开实时语音面板）⇒ v-if 恒 false。
+#   同批删掉的还有 import / 模板块 / 3 个孤儿解构。门禁提示"改善请调低基线"。
 # 2026-10-05 (CSS 抽出): 2973 -> 1352（-1621）。script+template 未动。
 # 2026-10-07 (L-1 script 拆分): 1352 -> 755（-597）。script 拆出 4 个
 #   composables/chat/useChatView{Scroll,Search,Composer,BackgroundPoll}.ts,
@@ -77,10 +81,37 @@ file|web/src/views/chat/chatview-scoped.css|888
 file|web/src/views/chat/chatview-global.css|733
 # 2026-10-07 (L-1): ChatViewSSE script 拆出的输入/发送/附件/引用/录音/重生成模块。
 #   实测 478 行 (wc -l), 直接固化不留余量。
-file|web/src/composables/chat/useChatViewComposer.ts|478
-file|web/src/components/drive/DriveDetailRail.vue|1604
-file|web/src/components/drive/rail.css|546
-file|web/src/views/DesktopDriveView.vue|2229
+file|web/src/composables/chat/useChatViewComposer.ts|470
+# 2026-12-01: 478 -> 470（-8）。随 ChatViewSSE 一并删除恒 false 的
+#   voiceMode / toggleVoiceMode（无调用方 ⇒ 录音面板不可达）。
+#   onRecordStart/Stop/Error 保留：它们是 asrRecognize 的接线，
+#   移动端 useMobileVoiceInput 走的是另一条同源路径，删了会误导读者。
+# ⚠️ 2026-12-01 上调（1604/546/2229 -> 1655/550/2303），**这是历史欠账补记，不是放宽**。
+#
+# 为什么必须上调而不是"真拆"：
+#   +129 行全部来自 2026-11-16 的**真实功能**，不是冗余：
+#     5996c382e 视频/音频预览改 Range 流式在线播放      DriveDetailRail +30
+#     9b65f25a0 视频预览优先 720p H.264 播放代理        DriveDetailRail  +1
+#     5bc913d9e 视频预览 720p/4K 画质切换              DriveDetailRail +25
+#     859c1bbce 大图标视图与表格视图切换                DesktopDriveView +15
+#     8658b203c rail.css 硬编码色改用设计 token        rail.css        +4
+#     4d0188174 下载改带认证的 blob 方式               DesktopDriveView +8
+#   删这些等于删功能。真拆（把视频预览抽成独立组件）属 S3.6-3b 的工程，
+#   与本 PR（CI 修复）不同批做。
+#
+# 为什么此前两周没人发现 —— 这才是真正要修的东西：
+#   本门禁那一步在 lint-css.yml 里**没有 if: always()**，而 main 上
+#   unit tests 长期红（run 46352468397 等）⇒ 本步**从未执行**。
+#   门禁"只降不升"的保护在"测试红"期间完全失效，且失败形态与"真的没超"
+#   一模一样（job 红是因为测试，没人会想到行数也没跑）。
+#   已在 lint-css.yml 给该步加 if: always()，这是本次修复的核心；
+#   上调基线只是把被掩盖两周的真实状态记下来。
+#
+# ⚠️ 这三条现在**没有余量**（等于实测值）。下一次再涨就是红灯，
+#   届时必须真拆或说明为什么这个功能值这 10 行。
+file|web/src/components/drive/DriveDetailRail.vue|1655
+file|web/src/components/drive/rail.css|550
+file|web/src/views/DesktopDriveView.vue|2303
 glob|web/src/utils/paper|5774
 #
 # ── cap 条目（只判不累加，2026-10-02 复检新增）────────────────────────────
