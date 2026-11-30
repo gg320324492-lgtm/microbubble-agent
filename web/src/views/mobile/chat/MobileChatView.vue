@@ -16,6 +16,7 @@
       @toggle-theme="onToggleTheme"
       @search="onOpenSearch"
       @open-context="showContextPanel = true"
+      @open-voice="realtimeVoiceOpen = true"
     />
 
     <MobileSessionDrawer
@@ -71,6 +72,9 @@
       @clear-image="clearImage"
       @clear-file="clearFile"
     />
+
+    <!-- 2026-11-30 实时语音对话（Qwen-Audio-3.1-Live） -->
+    <RealtimeVoicePanel v-model:open="realtimeVoiceOpen" />
 
     <!-- 长按消息弹出的 ActionSheet -->
     <Teleport to="body">
@@ -201,6 +205,7 @@ import ShareDialog from '@/components/chat/ShareDialog.vue'
 import ExportDialog from '@/components/chat/ExportDialog.vue'
 import TagsEditor from '@/components/chat/TagsEditor.vue'
 import ContextPanel from '@/components/chat/ContextPanel.vue'  // W100 +29 上下文可见性面板
+import RealtimeVoicePanel from '@/components/RealtimeVoicePanel.vue'  // 2026-11-30 实时语音对话
 import { ElMessageBox } from 'element-plus'
 
 const theme = useThemeStore()
@@ -234,6 +239,8 @@ const showShareDialog = ref(false)
 const showExportDialog = ref(false)
 const showTagsEditor = ref(false)
 const showContextPanel = ref(false)  // W100 +29 上下文可见性面板
+// 2026-11-30: Qwen-Audio-3.1-Live 实时语音面板开关
+const realtimeVoiceOpen = ref(false)
 const dialogSession = ref(null)
 
 function onOpenSearch() {
