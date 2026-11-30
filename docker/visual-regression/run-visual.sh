@@ -156,11 +156,26 @@ echo "▸ warm-up done (exit 忽略是预期的: 基线可能不存在, 与 warm
 #   ⇒ 页面侧可见、且与"是否重新优化"严格一一对应的只有 `?v=` 指纹。
 WARM_REPORT=/tmp/route-warm-fingerprint
 
+# ⚠️ 2026-11-30 修 off-by-one：原默认 6 轮**在结构上永远不够**。
+#
+# 判据是"连续 2 轮指纹一致"，而一致至少要等前一轮跑完 ⇒
+#   第 1 轮永远是"变化"（prev 为空）；
+#   若依赖集在第 N 轮才第一次稳定，则第 N 轮记 1 次一致、第 N+1 轮才记第 2 次。
+# 实测冷启动第 5 轮首次稳定（vite 分 5 批懒发现新依赖）⇒ 需要第 7 轮才能通过，
+# 而原上限 6 让它**必然**在"第 6 轮: 指纹与上一轮一致 (第 1 次)"之后报未收敛。
+# 这不是偶发：main 分支 run 46352468484 与本分支 run 46444877438 都在第 6 轮
+# 打出"第 1 次一致"然后失败 —— 两边的失败形态一模一样，说明是判据本身错，
+# 不是某次改动的回归。
+#
+# 现默认 10 轮：冷启动实测 7 轮内必过（5 变化 + 2 确认），留 3 轮余量给
+# vite 版本升级后依赖批次数变化。真正的病态情况（依赖集永不收敛）仍会 fail-loud。
+VIZ_DEPS_MAX_ROUNDS="${VIZ_DEPS_MAX_ROUNDS:-10}"
+
 wait_for_deps_stable() {
   local round=0 same=0 prev="" cur
   echo "▸ 预热全部路由, 直到 vite 依赖优化指纹稳定 (判据=连续两轮 ?v= 集合相同)"
   : > /tmp/route-warm.log
-  while [ "$round" -lt "${VIZ_DEPS_MAX_ROUNDS:-6}" ]; do
+  while [ "$round" -lt "$VIZ_DEPS_MAX_ROUNDS" ]; do
     round=$((round + 1))
     rm -f "$WARM_REPORT"
     VIZ_WARM_REPORT="$WARM_REPORT" BASE_URL="$BASE_URL" \
@@ -183,7 +198,7 @@ wait_for_deps_stable() {
     fi
     prev="$cur"
   done
-  fail_loud "vite 依赖集在 ${VIZ_DEPS_MAX_ROUNDS:-6} 轮内未收敛 (指纹持续变化)。
+  fail_loud "vite 依赖集在 ${VIZ_DEPS_MAX_ROUNDS} 轮内未收敛 (指纹持续变化)。
        依赖再优化会在门禁跑测试的过程中卸载重挂组件 ⇒ 断言与截图会随机失效。
        先修依赖预构建 / 检查 route-warm.mjs 的 ROUTES 是否覆盖了新路由,
        不要靠重跑碰运气。"

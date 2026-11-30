@@ -2,5 +2,5 @@ page: 01-chat  route: /chat
 target: ChatViewSSE.vue
 project: harmonyos-arkweb
 authed: yes   redirected-to-login: no
-render-evidence: 129:104
+render-evidence: 129:108
 violations: 0

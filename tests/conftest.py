@@ -464,8 +464,11 @@ def mock_embedding():
 
 # === W62 T1 (2026-07-22) baseline 9 files 锚点 ===
 # 与 docs/2026-07-22-baseline-13-stats.md 表格同步.
-# 9 文件合跑 SKIP_DB_SETUP=1 模式产出 71 PASS + 7 SKIP (W62 第 24 次守恒).
-# Agent 3 audit (commit pending) 验证全部存在 + pytest --collect-only = 78.
+# 9 文件合跑 SKIP_DB_SETUP=1 模式产出 **76 PASS + 7 SKIP**（2026-11-30 实测；
+# 原为 71+7，528c57e09 加 2 例、2b3a874b0 加 3 例，都是会议恢复链路的新增覆盖）。
+# pytest --collect-only = **83**（原 78，同上 +5）。
+# ⚠️ 权威判据是 scripts/ci_qa_bench_baseline.sh 里的 EXPECTED_PASS，不是本注释 ——
+#    两处必须同时改，否则 CI 会红（该脚本按字面量比对 passed 数）。
 #
 # 用法 (main repo audit 时):
 #   SKIP_DB_SETUP=1 pytest $(printf ' %s' "${BASELINE_9_FILES[@]}") -v
@@ -477,7 +480,7 @@ def mock_embedding():
 # 本列表, 详见 tests/test_baseline_audit.py STALE_BASELINE_PATTERNS.
 BASELINE_9_FILES = [
     "tests/test_meeting_transcript_buffer.py",                # 2 cases
-    "tests/test_orphan_meeting_cleanup_audio_chunks.py",      # 9 cases
+    "tests/test_orphan_meeting_cleanup_audio_chunks.py",      # 14 cases (原 9, +5 见上方)
     "tests/test_meeting_recording_user_agent.py",             # 10 cases
     "tests/test_meeting_recording_audio_chunk_auth.py",       # 8 cases
     "tests/test_meeting_recording_cancel.py",                 # 8 cases
