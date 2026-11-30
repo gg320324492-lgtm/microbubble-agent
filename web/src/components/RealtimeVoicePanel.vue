@@ -420,7 +420,10 @@ watch(state, (v) => {
     width: 100%;
     max-height: 82vh;
     border-radius: 20px 20px 0 0;
-    padding-bottom: env(safe-area-inset-bottom, 0);
+    /* 2026-11-30 移动端实测：面板贴到屏幕底部时，底部按钮会压在 TabBar 上
+       （面板 bottom=844 / TabBar top=786，重叠 45px）。这里抬出 TabBar 高度，
+       让按钮落在 TabBar 之上而不是盖住它。 */
+    padding-bottom: calc(var(--tabbar-height, 56px) + env(safe-area-inset-bottom, 0px));
   }
 }
 </style>

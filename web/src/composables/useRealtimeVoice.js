@@ -33,6 +33,10 @@ const HARD_TIMEOUT_MS = 190000
 // 打断后「多久没有新音频」算本轮结束。上游不发结束事件，只能这样近似。
 // 取 2.5s：实测一轮回答结束后上游确实完全静默（见 qwen_events_dump.py）。
 const RELEASE_SILENCE_MS = 2500
+// 断线自动重连：最多试 4 次（0.8s / 1.6s / 3.2s / 6.4s 退避，约 12s 窗口）
+const MAX_RECONNECT_ATTEMPTS = 4
+// 连接稳定满这么久才把重连计数清零（防止「连上立刻断」的抖动导致无限重连）
+const STABLE_CONNECTION_MS = 10000
 
 /**
  * 把浏览器的原始错误翻成用户能据此行动的话。
@@ -89,6 +93,12 @@ export function useRealtimeVoice() {
   // response.done）⇒ 解除抑制只能靠「静默超时」判定，见 suppressTimer。
   let suppressAudio = false
   let suppressTimer = null
+  // 断网重连（2026-11-30）
+  let reconnectTimer = null
+  let reconnectAttempts = 0
+  let stableTimer = null
+  // 是否允许重连：用户主动停止 / 会话正常结束时不重连
+  let shouldReconnect = false
   let hardTimer = null
   let lastAudioAt = 0
   let silenceTimer = null
@@ -329,6 +339,10 @@ export function useRealtimeVoice() {
         onTurnEnd()
         break
       case 'error':
+        // 这些错误重连也没用（超时是计费保护、鉴权失败要重新登录）
+        if (msg.code === 'session_timeout' || msg.code === 'unauthorized') {
+          shouldReconnect = false
+        }
         error.value = msg.message || '语音服务出错'
         state.value = 'error'
         finish()
@@ -338,9 +352,78 @@ export function useRealtimeVoice() {
     }
   }
 
+  function clearReconnectTimer() {
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
+  }
+
+  /**
+   * 断线后自动重连。
+   *
+   * ⚠️ 为什么不会重复播报：上游是**新会话**，重连后不会重发之前的内容；
+   * 本地也主动丢弃旧播放队列（`playGeneration += 1` + `playQueue = []`）。
+   * 代价是重连时**正在播的那一句会丢**，这是可接受的（比重复播报好）。
+   *
+   * ⚠️ 不能重连的情形（都会让 `shouldReconnect=false`）：
+   *   - 用户主动停止 / 关闭面板
+   *   - 达到墙钟上限（再连就是继续烧钱）
+   *   - 鉴权失败（重试也没用）
+   */
+  function scheduleReconnect() {
+    if (!shouldReconnect) return
+    if (reconnectTimer) return
+    if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+      error.value = '连接已断开，重试多次仍未恢复。请重新打开语音对话。'
+      state.value = 'error'
+      finish()
+      return
+    }
+    reconnectAttempts += 1
+    const delay = Math.min(8000, 800 * Math.pow(2, reconnectAttempts - 1))
+    state.value = 'connecting'
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null
+      reconnectNow()
+    }, delay)
+  }
+
+  async function reconnectNow() {
+    if (!shouldReconnect || closing) return
+    // 旧连接与采集全部清掉，避免两套并存
+    if (ws) { try { ws.close() } catch { /* ignore */ } ws = null }
+    stopCapture()
+    // ⚠️ 丢弃旧队列：上游新会话不会重发，留着只会播完上一轮的残留
+    playGeneration += 1
+    clearPlayback()
+    releaseSuppression()
+
+    try {
+      await openConnection()
+      // 重连成功：保留已完成的轮次，当前轮重新开始
+      //
+      // ⚠️ 不能在这里把 reconnectAttempts 清零 —— 否则「连上立刻断」的抖动
+      // （网络时通时断）会让计数永远归零 ⇒ 无限重连、无限烧钱。
+      // 正确做法：只有**稳定连接满一段时间**才清零（见 openConnection 里的
+      // stableTimer）。这里只重置「当前轮」的 UI 状态。
+      inputText.value = ''
+      outputText.value = ''
+      state.value = 'listening'
+    } catch (e) {
+      // 鉴权失败不再重试
+      if (e && e.authFailed) {
+        error.value = '登录已过期，请刷新页面后重试。'
+        state.value = 'error'
+        shouldReconnect = false
+        finish()
+        return
+      }
+      scheduleReconnect()
+    }
+  }
+
   function finish() {
     if (closing) return
     closing = true
+    clearReconnectTimer()
     // 会话结束前把没来得及 turn_end 的最后一轮也留档，否则用户看不完整
     if ((inputText.value || outputText.value) && !error.value) {
       turns.value.push({
@@ -355,6 +438,7 @@ export function useRealtimeVoice() {
     stopCapture()
     if (hardTimer) { clearTimeout(hardTimer); hardTimer = null }
     if (suppressTimer) { clearTimeout(suppressTimer); suppressTimer = null }
+    if (stableTimer) { clearTimeout(stableTimer); stableTimer = null }
     setTimeout(() => { if (state.value !== 'error') state.value = 'idle' }, 300)
   }
 
@@ -371,31 +455,12 @@ export function useRealtimeVoice() {
     toolName.value = ''
     usageSeconds.value = 0
     turns.value = []          // 新会话从空历史开始
+    reconnectAttempts = 0
+    shouldReconnect = true    // 允许断线重连
     state.value = 'connecting'
 
     try {
-      ws = new WebSocket(wsUrl())
-      ws.binaryType = 'arraybuffer'
-
-      await new Promise((resolve, reject) => {
-        const to = setTimeout(() => reject(new Error('建连超时')), 10000)
-        ws.onopen = () => { clearTimeout(to); resolve() }
-        ws.onerror = () => { clearTimeout(to); reject(new Error('建连失败')) }
-      })
-
-      ws.onmessage = handleMessage
-      ws.onclose = () => { if (!closing) finish() }
-
-      await startCapture()
-
-      // 本地硬超时兜底（后端也有 90s，这里再防一层）
-      hardTimer = setTimeout(() => {
-        error.value = '会话已达时长上限，已自动结束'
-        finish()
-      }, HARD_TIMEOUT_MS)
-
-      // 建连后先推 300ms 静音，让上游 VAD 有个干净的起点
-      for (let i = 0; i < 15; i++) sendSilence()
+      await openConnection()
     } catch (e) {
       error.value = friendlyError(e)
       state.value = 'error'
@@ -403,8 +468,63 @@ export function useRealtimeVoice() {
     }
   }
 
+  /**
+   * 建立 WS + 启动采集。首次连接与重连共用。
+   * 失败时抛出，由调用方决定是「报错」还是「重连」。
+   */
+  async function openConnection() {
+    ws = new WebSocket(wsUrl())
+    ws.binaryType = 'arraybuffer'
+
+    await new Promise((resolve, reject) => {
+      const to = setTimeout(() => reject(new Error('建连超时')), 10000)
+      ws.onopen = () => { clearTimeout(to); resolve() }
+      ws.onerror = () => { clearTimeout(to); reject(new Error('建连失败')) }
+    })
+
+    ws.onmessage = handleMessage
+    ws.onclose = () => {
+      if (closing) return
+      // 非用户主动关闭 ⇒ 尝试重连（而不是直接结束会话）
+      if (shouldReconnect) {
+        // ⚠️ 断线瞬间就要丢弃播放队列，不能等到 0.8s 后 reconnectNow 才清 ——
+        // 否则这 0.8 秒里旧队列还在播，用户会听到一段「断线前的话」，
+        // 而且重连后还要再清一次（实测：重连时队列里还剩 7 段在播）。
+        playGeneration += 1
+        clearPlayback()
+        scheduleReconnect()
+      } else {
+        finish()
+      }
+    }
+
+    await startCapture()
+
+    // 稳定连接满 10s 才把重连计数清零。
+    // 否则「连上立刻断」的抖动会让计数永远归零 ⇒ 无限重连。
+    if (stableTimer) { clearTimeout(stableTimer); stableTimer = null }
+    stableTimer = setTimeout(() => {
+      stableTimer = null
+      reconnectAttempts = 0
+    }, STABLE_CONNECTION_MS)
+
+    // 本地硬超时兜底（后端 180s 墙钟上限，这里再防一层）
+    if (hardTimer) { clearTimeout(hardTimer); hardTimer = null }
+    hardTimer = setTimeout(() => {
+      shouldReconnect = false     // 到上限了，重连只会继续烧钱
+      error.value = '会话已达时长上限，已自动结束'
+      finish()
+    }, HARD_TIMEOUT_MS)
+
+    // 建连后先推 300ms 静音，让上游 VAD 有个干净的起点
+    for (let i = 0; i < 15; i++) sendSilence()
+  }
+
   function stop() {
     if (closing) return
+    // 用户主动结束 ⇒ 不再重连
+    shouldReconnect = false
+    clearReconnectTimer()
     // 主动结束：先告诉后端停止，再断流
     if (ws && ws.readyState === WebSocket.OPEN) {
       try { ws.send(JSON.stringify({ type: 'stop' })) } catch { /* ignore */ }

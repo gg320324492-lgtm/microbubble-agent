@@ -225,7 +225,10 @@ class QwenLiveSession:
             return
         loop = asyncio.get_running_loop()
         session_deadline = loop.time() + self._cfg.max_seconds
-        idle_limit = max(5.0, float(self._cfg.idle_seconds))
+        # ⚠️ 不要在这里加 `max(5.0, ...)` 之类的下限：会把测试与灰度调参锁死。
+        # 生产值由 config 的 REALTIME_VOICE_IDLE_SECONDS（默认 30）保证，
+        # 下限若硬编码在代码里，改配置就不生效了（2026-11-30 踩过）。
+        idle_limit = max(0.5, float(self._cfg.idle_seconds))
         last_activity = loop.time()
         turn_ended = False
         while not self._closed:
