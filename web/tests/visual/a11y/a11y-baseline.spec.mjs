@@ -24,6 +24,23 @@ test.describe('a11y baseline 比对 (5 页面 × 5 project = 25 case)', () => {
       await page.goto(`${BASE_URL}${pageDef.path}`, { waitUntil: 'domcontentloaded' })
       await page.waitForTimeout(1500)
 
+      // ⚠️ 2026-12-01: 等页面**真的渲染出内容**再扫，而不是固定 sleep 后直接判。
+      //
+      // 实测 CI run 46516352016：01-chat/mobile-iphone14 拿到 render-evidence=0:1
+      // （正文 0 字符 / 1 个可见元素），而同一次 run 的其余 24 个用例正常。
+      // 那是 SPA 首屏 + app-test 就绪的竞态 —— 固定 1500ms 在冷启动时不够。
+      //
+      // 用条件式等待（与 route-warm.mjs / visual-regression.spec.mjs 同一手法）：
+      // 快机器立即返回，慢机器等到内容出现为止，不引入新的固定 sleep。
+      // 若 15s 仍空白，交给下面的可见元素守卫报明确的错（而不是记成基线）。
+      await page
+        .waitForFunction(
+          () => (document.body.innerText || '').trim().length > 0,
+          null,
+          { timeout: 15_000 },
+        )
+        .catch(() => { /* 交给下方守卫报错，那里文案更清楚 */ })
+
       // W93: SPA 路由跳转 (→/dashboard) 可能与 axe 注入竞态 → retry
       let results
       for (let attempt = 1; attempt <= 3; attempt++) {
