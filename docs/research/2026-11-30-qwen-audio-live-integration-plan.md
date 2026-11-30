@@ -599,11 +599,11 @@ location /api/v1/ws/voice-live {
 
 | 子项 | 文件 | 说明 |
 |---|---|---|
-| 1.1 后端 WS 代理 | 新增 `app/api/v1/voice_live.py` | 双向桥接 + 会话注册表 + **单会话硬超时 90s**（按墙钟计费） |
+| 1.1 后端 WS 代理 | 新增 `app/api/v1/voice_live.py` | 双向桥接 + 会话注册表 + **单连接硬超时**（按墙钟计费，初版 90s，多轮改造后 300s） |
 | 1.2 上游客户端 | 新增 `app/services/qwen_live_client.py` | 封装实测协议（见 §1.3）；解析 `session.event` 两层嵌套 |
 | 1.3 **工具桥接** | 同上 | 收 `response.function_call_arguments.done` → `dispatch_tool` → **`session.item.create`** 回传 |
 | 1.4 **姓名模糊匹配** | `app/services/member_service.py` | 同音字容错（实测「杜同贺」→「杜桐鹤」），拼音 + 编辑距离 |
-| 1.5 限流 tier | `app/core/rate_limit.py` | 新增 `realtime_voice`：10 次/分、单会话 ≤90s |
+| 1.5 限流 tier | `app/core/rate_limit.py` | 新增 `realtime_voice`：10 次/分（实际实现放在 WS 路由内，见下方差异表） |
 | 1.6 音频采集 | 新增 `web/src/audio/pcm-worklet.js` | AudioWorklet，20ms 帧，48k→16k，**停嘴后补推 1s 静音** |
 | 1.7 WS 客户端 | 新增 `web/src/utils/voiceWsClient.js` | 支持二进制；复用 `wsClient.js` 的重连/鉴权思路 |
 | 1.8 播放器 | 新增 `web/src/composables/usePcmPlayer.js` | 24k PCM 队列播放，支持立即清空（打断） |
@@ -629,7 +629,7 @@ location /api/v1/ws/voice-live {
 - 问「杜同贺有什么任务」→ 真的查到并复述
 - 问「上周组会讲了什么」→ 复述真实内容（不是编的）
 - 中途打断能立刻停；断网重连后不重复播报
-- **90 秒后强制断开**（计费保护）
+- **达到墙钟上限后强制断开**（计费保护；多轮改造后为 300s，单轮空闲 30s 只收尾不断连）
 
 #### Phase 1 落地记录（2026-11-30 实装，与上表的差异在此对账）
 
@@ -649,8 +649,8 @@ location /api/v1/ws/voice-live {
 |---|---|
 | `app/services/qwen_live_client.py` | 上游协议封装（`session.event` 两层嵌套、`session.item.create` 回传工具结果、墙钟计费） |
 | `app/services/realtime_voice_tools.py` | Anthropic `input_schema` → OpenAI `function.parameters`；**展开 `$defs`/`$ref`**（Qwen 收到就整段 `session.update` 失败）；`build_instructions()` 注入日期+成员名单 |
-| `app/api/v1/voice_live.py` | `WS /api/v1/ws/voice-live`，双向桥 + Redis 会话限流 + 90s 硬超时 |
-| `web/src/composables/useRealtimeVoice.js` | 采集 / WS / 播放 / 静音尾巴 / 95s 本地兜底 |
+| `app/api/v1/voice_live.py` | `WS /api/v1/ws/voice-live`，双向桥 + Redis 会话限流 + 墙钟硬超时 |
+| `web/src/composables/useRealtimeVoice.js` | 采集 / WS / 播放 / 静音尾巴 / 多轮状态机 / 本地兜底 |
 | `web/src/components/RealtimeVoicePanel.vue` | 面板 UI（桌面居中弹窗 / 移动端底部抽屉，断点 1023px） |
 | `web/public/pcm-worklet.js` | 48k→16k 重采样 + 20ms 帧 |
 | `nginx/conf.d/default-http.conf` | `/api/v1/ws/` 段（`Upgrade`/`Connection`、`proxy_read_timeout 86400s`、`proxy_buffering off`） |
@@ -685,6 +685,42 @@ location /api/v1/ws/voice-live {
 **已验证**：7 例单测（含证伪实验）+ 浏览器实测（移动端 390×812，提示框橙色可见、
 底部无「开始说话」、点击「仍要使用」后提示消失并正常启动）。
 
+#### ✅ 多轮交互（2026-11-30 改造完成）
+
+**改造前的状态**：一次连接只能问一句。`qwen_live_client.py` 把 `response.done`
+映射成 `done` 并 `break`，而前端收到 `done` 就 `finish()` 断连；90s 上限也只够
+问一句。核心价值「实时对话」其实没兑现。
+
+**改造后的语义**：
+
+| 概念 | 值 | 说明 |
+|---|---|---|
+| 一条连接 | 300s 墙钟上限 | 计费保护，到点硬断（`REALTIME_VOICE_MAX_SECONDS`） |
+| 一轮对话 | 空闲 30s 结束 | 只收尾本轮，**不断连接**（`REALTIME_VOICE_IDLE_SECONDS`） |
+| 轮次结束信号 | `turn_end`（后端→前端） | 上游不发任何结束事件，只能由静默判定产生 |
+
+**🔴 踩到的关键坑：`usage` 是计费心跳，不是对话活动**
+
+实测上游**每 ~5.5 秒**发一次 `session.usage.updated`，即使模型早已说完。
+第一版把「任何上游消息」都算作本轮活动 ⇒ `idle_seconds=6` 等 40 秒都等不到
+`turn_end`（每次都刷新计时器）。修法：`usage` 单独 `continue`，只有真正的
+对话事件（transcript / audio / function_call）才刷新活动时间。
+
+**另一个发现：上游有 180 秒用户空闲超时**
+`error: user_idle_timeout — Your session was closed because no user input was
+received for 180 seconds.` ⇒ 即使用户一直不说话，连接也会在 180s 被上游关掉。
+这与我们自己的 300s 上限是**两个独立约束**，实际可用时长取较小者。
+
+**端到端验证**（真实上游，`/tmp/e2e_multiturn.py`）：
+两轮对话均产出音频（累计 77 帧），且各触发一次 `turn_end`
+⇒ 多轮成立。判定边界的两个单元用例（`/tmp/test_turnend.py`）也通过：
+- 纯 usage 心跳不会阻止 `turn_end`
+- 持续音频期间不会误触发 `turn_end`
+
+**前端**：`turns` ref 保存已完成轮次；`turn_end` 时把当前轮留档并清空，
+面板上历史轮次淡化显示、当前轮高亮。播放结束且队列为空时状态自动回到
+`listening`（否则会永久卡在 `speaking`，用户不知道还能不能说话）。
+
 #### 🔴 打断能力：上游**没有**取消机制，只能本地丢弃（2026-11-30 实测）
 
 这是本功能最反直觉的一条，**规划文档 §1.2 与官方文档都是错的**（它们描述的是
@@ -706,7 +742,7 @@ location /api/v1/ws/voice-live {
 **⇒ 两个必须处理的后果**：
 
 1. **`qwen_live_client.py` 的 `"response.done": "done"` 是死映射** —— 上游从不发它，
-   所以 `events()` 永远不会因它退出。会话实际只由 90s 超时 / 用户停止 / 连接断开结束。
+   所以 `events()` 永远不会因它退出。会话实际只由墙钟上限 / 用户停止 / 连接断开 / 上游 180s 空闲超时结束。
    ⚠️ 这也意味着**上游支持多轮**（实测第 2 轮有 44 帧音频），而当前实现并没有利用。
 2. **打断后的"解除抑制"不能靠事件，只能靠静默超时** —— 因为没有任何"本轮结束"信号。
    实现用 `RELEASE_SILENCE_MS = 2500`：打断后每收到一帧被丢弃的音频就重置计时器，
