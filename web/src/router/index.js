@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { resolveMobileComponent, resolveMobileOnly } from '@/utils/resolveMobile'
+import { MOBILE_BREAKPOINT } from '@/composables/useViewport'
 
 /**
  * 路由表（PR #2 改造：所有 14 条路由包 resolveMobileComponent 路由级动态加载）
@@ -274,7 +275,7 @@ router.beforeEach((to, from, next) => {
   }
 
   // PR8: mobile-only 路由在桌面端重定向到文件详情页
-  if (to.meta?.mobileOnly && typeof window !== 'undefined' && window.innerWidth >= 768) {
+  if (to.meta?.mobileOnly && typeof window !== 'undefined' && window.innerWidth >= MOBILE_BREAKPOINT) {
     const fileId = to.params.id
     return next(`/drive/file/${fileId}`)
   }

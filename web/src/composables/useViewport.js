@@ -31,6 +31,10 @@ export const BREAKPOINTS = Object.freeze({
   desktop: 1280,
 })
 
+// 业务层的“移动端”统一断点：与 MainLayout 的 isMobile 完全一致。
+// 768–1023 也属于移动端（平板/窄桌面），不能再出现桌面页面 + 移动底栏的混合。
+export const MOBILE_BREAKPOINT = BREAKPOINTS.tablet
+
 // SSR 安全默认值
 const viewport = ref({
   width: typeof window !== 'undefined' ? window.innerWidth : 1280,

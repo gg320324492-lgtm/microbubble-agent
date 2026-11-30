@@ -1,90 +1,90 @@
-import { useViewportRef } from '@/composables/useIsMobile'
+import { defineAsyncComponent, defineComponent, h } from 'vue'
+import { useViewport } from '@/composables/useViewport'
 
 /**
- * 路由级动态 import 工具（桌面/移动双栈核心）
+ * 路由级响应式桌面/移动双栈。
  *
- * PR #3 关键修复：用 import.meta.glob 替代 @vite-ignore
- * - 旧版用动态字符串路径 + @vite-ignore：Vite 静态分析无法识别 → mobile 文件未被任何 chunk 引用 → 不打包
- * - 新版用 import.meta.glob 通配符：Vite 把所有匹配文件都打包进 chunks
- *   桌面 chunk 包含桌面组件（按需），mobile chunk 包含所有 mobile 组件（按需）
- *   运行时再按 isMobile 状态选择
+ * 2026-11-30 深度修复：
+ * - 旧实现只在路由首次解析时按 window 宽度选一次组件；MainLayout 却按
+ *   `<1024` 实时切换，导致 768–1023 出现「桌面页面 + 移动底栏」混合界面。
+ * - 旧实现跨断点依赖 router.replace，但同一路径的 replace 不会重新解析
+ *   route component，切换不可靠。
  *
- * 用法：
- *   import { resolveMobileComponent } from '@/utils/resolveMobile'
- *
- *   {
- *     path: 'chat',
- *     component: resolveMobileComponent('chat/ChatViewSSE', 'chat/MobileChatView'),
- *   }
+ * 新实现：路由 component 是一个稳定的响应式适配器，内部按 useViewport().isMobile
+ * 直接切换桌面/移动异步组件。断点统一由 useViewport 的 isMobile（<1024）决定。
  */
-
-const MOBILE_BREAKPOINT = 768
 
 // Vite 静态分析：glob 会让所有匹配文件都被打包
 const desktopModules = import.meta.glob('@/views/**/*.vue')
 const mobileModules = import.meta.glob('@/views/mobile/**/*.vue')
-
-function isCurrentlyMobile() {
-  if (typeof window === 'undefined') return false
-  try {
-    const ref = useViewportRef()
-    if (ref?.value?.width !== undefined) {
-      return ref.value.width < MOBILE_BREAKPOINT
-    }
-  } catch {
-    /* ignore */
-  }
-  return window.innerWidth < MOBILE_BREAKPOINT
-}
 
 function resolveKey(prefix, path) {
   // 把 'chat/ChatViewSSE' 转成 '/src/views/chat/ChatViewSSE.vue'
   return `/src/views/${prefix}${path}.vue`
 }
 
+function asyncOf(loader) {
+  return loader ? defineAsyncComponent(loader) : null
+}
+
 /**
- * 动态加载桌面版或移动版组件
+ * 动态加载桌面版或移动版组件。
  *
- * @param {string} desktopPath - 相对 @/views/ 的路径，如 'chat/ChatViewSSE'
- * @param {string} mobilePath - 相对 @/views/mobile/ 的路径，如 'chat/MobileChatView'
- * @returns {Function} 异步加载函数 () => Promise<Component>
- *   (2026-09-13 起不再用 defineAsyncComponent 包装: Vue Router 对 route component
- *   期望 `() => import()` 形式, 传 defineAsyncComponent 会每条路由刷一次
- *   "Component defined using defineAsyncComponent()" 警告)
+ * 返回的是普通组件（不是 async loader），所以 Vue Router 不会报
+ * "Component defined using defineAsyncComponent()"；真正的异步加载发生在
+ * 适配器内部，并且会随 isMobile 变化自动换组件。
+ *
+ * @param {string} desktopPath 相对 @/views/ 的路径
+ * @param {string} mobilePath 相对 @/views/mobile/ 的路径
+ * @returns {import('vue').Component}
  */
 export function resolveMobileComponent(desktopPath, mobilePath) {
-  return async () => {
-    const isMobile = isCurrentlyMobile()
-    const target = isMobile && mobilePath
-      ? mobileModules[resolveKey('mobile/', mobilePath)]
-      : desktopModules[resolveKey('', desktopPath)]
-    if (!target) {
-      console.warn(
-        `[resolveMobile] 未找到组件: ${isMobile ? 'mobile' : 'desktop'} ${isMobile ? mobilePath : desktopPath}`
-      )
-      // fallback 到 desktop
-      return desktopModules[resolveKey('', desktopPath)]()
-    }
-    return target()
+  const desktopLoader = desktopModules[resolveKey('', desktopPath)]
+  const mobileLoader = mobilePath
+    ? mobileModules[resolveKey('mobile/', mobilePath)]
+    : null
+
+  if (!desktopLoader && !mobileLoader) {
+    console.warn(`[resolveMobile] 未找到组件: ${desktopPath} / ${mobilePath}`)
+    return defineComponent({
+      name: `MissingRoute:${desktopPath}`,
+      render: () => null,
+    })
   }
+
+  const DesktopView = asyncOf(desktopLoader)
+  const MobileView = asyncOf(mobileLoader)
+
+  return defineComponent({
+    name: `AdaptiveRoute:${desktopPath}`,
+    inheritAttrs: false,
+    setup(_, { attrs, slots }) {
+      const { isMobile } = useViewport()
+      return () => {
+        const target = isMobile.value && MobileView ? MobileView : (DesktopView || MobileView)
+        return target ? h(target, { ...attrs }, slots) : null
+      }
+    },
+  })
 }
 
 /**
- * 仅桌面端组件
+ * 仅桌面端组件。
  */
 export function resolveComponent(desktopPath) {
-  return async () => {
-    return desktopModules[resolveKey('', desktopPath)]()
-  }
+  const loader = desktopModules[resolveKey('', desktopPath)]
+  return defineAsyncComponent(loader)
 }
 
 /**
- * 仅移动端组件（桌面版缺失时显示占位）
+ * 仅移动端组件（桌面版缺失时显示占位）。
  */
 export function resolveMobileOnly(mobilePath) {
-  return async () => {
-    return mobileModules[resolveKey('mobile/', mobilePath)]()
-  }
+  const loader = mobileModules[resolveKey('mobile/', mobilePath)]
+  return loader ? defineAsyncComponent(loader) : defineComponent({
+    name: `MissingMobileRoute:${mobilePath}`,
+    render: () => null,
+  })
 }
 
 export default resolveMobileComponent

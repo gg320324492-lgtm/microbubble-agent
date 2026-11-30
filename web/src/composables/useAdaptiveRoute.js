@@ -1,6 +1,6 @@
 import { watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { useViewportRef } from './useIsMobile'
+import { useViewportRef, MOBILE_BREAKPOINT } from './useViewport'
 
 /**
  * 路由级响应式：断点变化时自动 router.replace 触发 dynamic import 重选组件
@@ -13,8 +13,6 @@ import { useViewportRef } from './useIsMobile'
  * - 跨断点（mobile ↔ desktop）时 router.replace 同一 fullPath
  * - debounce 300ms 防止拖拽浏览器边缘反复触发
  */
-
-const MOBILE_BREAKPOINT = 768
 
 export function useAdaptiveRoute() {
   const router = useRouter()
