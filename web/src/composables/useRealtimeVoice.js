@@ -25,7 +25,10 @@ const WORKLET_URL = '/pcm-worklet.js'
 const TARGET_RATE = 16000
 const OUTPUT_RATE = 24000
 const SILENCE_TAIL_MS = 1200     // 停嘴后补推静音时长（上游 VAD 需要）
-const HARD_TIMEOUT_MS = 95000    // 本地硬超时（后端 90s，留 5s 余量）
+// 本地硬超时（后端 300s 墙钟上限，留 10s 余量）。
+// 2026-11-30 多轮改造：原来 95s 对应后端的 90s 单会话上限；现在一次连接
+// 内可连续多轮，上限提到 300s，这里同步放宽。
+const HARD_TIMEOUT_MS = 290000
 // 打断后「多久没有新音频」算本轮结束。上游不发结束事件，只能这样近似。
 // 取 2.5s：实测一轮回答结束后上游确实完全静默（见 qwen_events_dump.py）。
 const RELEASE_SILENCE_MS = 2500
@@ -60,6 +63,8 @@ export function useRealtimeVoice() {
   const error = ref('')
   const toolName = ref('')
   const usageSeconds = ref(0)
+  // 多轮：已完成的轮次 [{question, answer}]，当前轮的实时文本仍在 input/outputText
+  const turns = ref([])
 
   let ws = null
   let audioCtx = null
@@ -164,6 +169,38 @@ export function useRealtimeVoice() {
     } finally {
       // 只有本代循环才有资格复位 playing，否则会放行被打断的并发循环
       if (gen === playGeneration) playing = false
+      // 多轮交互：一段播完且队列已空 ⇒ 回到「可以再问」的状态。
+      // 否则 state 会永远停在 speaking，用户不知道还能不能说话。
+      if (gen === playGeneration && !playQueue.length && !suppressAudio
+          && state.value === 'speaking') {
+        state.value = 'listening'
+      }
+    }
+  }
+
+  /**
+   * 一轮对话结束（连接仍在）。
+   * 上游不发结束事件，所以这可能来自后端静默判定，也可能是未来协议升级。
+   * 必须做两件事：解除打断抑制（否则下一轮静音）、把状态放回可提问。
+   */
+  function onTurnEnd() {
+    releaseSuppression()
+    // 队列里可能还有没播完的音频，让它继续播；播完由 pumpPlayback 收尾。
+    // 若已经没在播，本轮结束就意味着可以再问 —— 除 error/idle 外都回 listening。
+    if (!playQueue.length && !playing
+        && state.value !== 'error' && state.value !== 'idle') {
+      state.value = 'listening'
+    }
+    // 多轮：把本轮问答留档，然后清空面板上的实时区，供下一轮使用。
+    // 不清的话第 2 轮的文字会接在第 1 轮后面，读起来像一段没分段的长文。
+    if (inputText.value || outputText.value) {
+      turns.value.push({
+        question: inputText.value,
+        answer: outputText.value,
+      })
+      inputText.value = ''
+      outputText.value = ''
+      toolName.value = ''
     }
   }
 
@@ -265,7 +302,7 @@ export function useRealtimeVoice() {
         break
       case 'output_transcript':
         outputText.value += msg.text || ''
-        state.value = 'thinking'
+        if (state.value !== 'speaking') state.value = 'thinking'
         break
       case 'output_audio':
         enqueueAudio(msg.pcm)
@@ -277,17 +314,18 @@ export function useRealtimeVoice() {
       case 'usage':
         usageSeconds.value = msg.seconds || 0
         break
+      case 'turn_end':
+        // 本轮结束，**连接仍在**（多轮交互）⇒ 只收尾本轮，绝不 finish()
+        onTurnEnd()
+        break
       case 'done':
-        // 会话结束（后端主动收尾）⇒ 清干净
+        // 旧后端/旧协议：真表示会话结束 ⇒ 清干净
         releaseSuppression()
         finish()
         break
       case 'response_done':
         // 上游若某天开始发结束事件就走这条；当前实测它不发（保留以防协议升级）
-        releaseSuppression()
-        if (state.value === 'speaking' || state.value === 'thinking') {
-          state.value = 'listening'
-        }
+        onTurnEnd()
         break
       case 'error':
         error.value = msg.message || '语音服务出错'
@@ -302,6 +340,15 @@ export function useRealtimeVoice() {
   function finish() {
     if (closing) return
     closing = true
+    // 会话结束前把没来得及 turn_end 的最后一轮也留档，否则用户看不完整
+    if ((inputText.value || outputText.value) && !error.value) {
+      turns.value.push({
+        question: inputText.value,
+        answer: outputText.value,
+      })
+      inputText.value = ''
+      outputText.value = ''
+    }
     // ⚠️ 立刻断流 —— 按墙钟计费，挂着就烧钱
     if (ws) { try { ws.close() } catch { /* ignore */ } ws = null }
     stopCapture()
@@ -322,6 +369,7 @@ export function useRealtimeVoice() {
     outputText.value = ''
     toolName.value = ''
     usageSeconds.value = 0
+    turns.value = []          // 新会话从空历史开始
     state.value = 'connecting'
 
     try {
@@ -399,6 +447,7 @@ export function useRealtimeVoice() {
     error,
     toolName,
     usageSeconds,
+    turns,
     isActive,
     start,
     stop,

@@ -42,6 +42,7 @@ vi.mock('@/composables/useRealtimeVoice', async () => {
       error: r(''),
       toolName: r(''),
       usageSeconds: r(0),
+      turns: r([]),
       isActive: r(false),
       start: voiceStart,
       stop: voiceStop,

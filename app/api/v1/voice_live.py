@@ -21,10 +21,14 @@
         {"type":"output_audio","pcm":"<base64>"} 模型回复音频（24kHz mono int16）
         {"type":"tool_call","name":...,"args":...} 正在调用工具
         {"type":"usage","seconds":N}             已计费秒数
-        {"type":"done"} / {"type":"error","message":...}
+        {"type":"turn_end"}                      本轮结束（连接仍在，可继续问）
+        {"type":"error","message":...}           出错（随后断开）
 
-⚠️ 按墙钟计费 ⇒ 前端收到 done 必须立刻 close，后端也会在
-   REALTIME_VOICE_MAX_SECONDS 后强制断开。
+多轮语义（2026-11-30）：一条连接内可连续多轮对话。`turn_end` 只是本轮收尾，
+**不要**据此关闭连接。会话由以下之一结束：用户点停止 / 达到
+REALTIME_VOICE_MAX_SECONDS 墙钟上限 / 上游断开。
+
+⚠️ 按墙钟计费 ⇒ 不用时必须立刻 close；后端到 max_seconds 也会强制断开。
 """
 from __future__ import annotations
 
@@ -154,9 +158,13 @@ async def _pump_upstream_events(
             })
             break
 
+        elif ev.type == "turn_end":
+            # 本轮结束但**连接仍在**（多轮交互）：只通知前端收尾，不关闭
+            await _safe_send_json(ws, {"type": "turn_end"})
+
         elif ev.type == "done":
-            await _safe_send_json(ws, {"type": "done"})
-            break
+            # 上游真发 response.done 时（当前实测不发）视为本轮结束，不断连
+            await _safe_send_json(ws, {"type": "turn_end"})
 
 
 @router.websocket("/ws/voice-live")
@@ -207,7 +215,8 @@ async def voice_live_websocket(websocket: WebSocket, token: str = ""):
             cfg = SessionConfig(
                 instructions=realtime_voice_tools.build_instructions(member_names),
                 tools=realtime_voice_tools.build_qwen_tools(),
-                max_seconds=int(settings.REALTIME_VOICE_MAX_SECONDS or 90),
+                max_seconds=int(settings.REALTIME_VOICE_MAX_SECONDS or 300),
+                idle_seconds=int(settings.REALTIME_VOICE_IDLE_SECONDS or 30),
             )
 
             session = QwenLiveSession(

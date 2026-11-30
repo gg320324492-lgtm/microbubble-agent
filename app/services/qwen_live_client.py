@@ -54,7 +54,9 @@ class VoiceUpstreamError(Exception):
 class VoiceEvent:
     """屏蔽上游两层嵌套后的统一事件"""
 
-    type: str                      # input_transcript / output_transcript / output_audio / function_call / usage / done / error
+    # input_transcript / output_transcript / output_audio / function_call /
+    # usage / turn_end（本轮结束，连接仍在）/ timeout / error
+    type: str
     delta: str = ""                # 文本增量，或 base64 音频
     tool_name: str = ""            # function_call 时有效
     tool_args: str = ""            # function_call 时有效（JSON 字符串）
@@ -70,7 +72,11 @@ class SessionConfig:
     instructions: str = "你是课题组助手小气，用中文简洁回答。"
     tools: list[dict] = field(default_factory=list)
     voice: Optional[str] = None
-    max_seconds: int = 90
+    # 单次连接的总墙钟上限（计费保护）。按墙钟计费，到点必须断开。
+    max_seconds: int = 300
+    # 一轮对话的「空闲」上限：这么久没有任何上游事件就认为用户不说了，结束本轮。
+    # ⚠️ 上游不发任何「本轮结束」事件（2026-11-30 实测），只能靠静默判定。
+    idle_seconds: int = 30
     language: str = "zh"
 
 
@@ -204,17 +210,38 @@ class QwenLiveSession:
         }))
 
     async def events(self) -> AsyncIterator[VoiceEvent]:
-        """持续产出内部事件，直到连接结束"""
+        """持续产出内部事件，直到连接结束。
+
+        多轮语义（2026-11-30 改造）：
+        - 一次连接内可进行**多轮**对话：上游收到新音频就会继续回答
+        - `max_seconds` 是**整条连接**的墙钟上限（计费保护），到点必断
+        - `idle_seconds` 是**轮次空闲**上限：这么久没有任何上游事件 ⇒ 认为用户
+          不说了，发 `turn_end` 让上层收尾本轮，但**不断开连接**
+        - ⚠️ 上游**不发**任何「本轮结束」事件（实测只有 transcript / usage /
+          audio），所以 turn_end 只能由静默判定产生
+        """
         if self._ws is None:
             return
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + self._cfg.max_seconds
+        session_deadline = loop.time() + self._cfg.max_seconds
+        idle_limit = max(5.0, float(self._cfg.idle_seconds))
+        last_activity = loop.time()
+        turn_ended = False
         while not self._closed:
-            remaining = deadline - loop.time()
-            if remaining <= 0:
+            now = loop.time()
+            # 1) 整条连接的墙钟上限 —— 计费保护，必须硬断
+            if now >= session_deadline:
                 logger.info("[realtime_voice] 达到单会话上限 %ss，主动断开", self._cfg.max_seconds)
                 yield VoiceEvent(type="timeout")
                 break
+            # 2) 轮次空闲上限 —— 只结束本轮，不断连接
+            if not turn_ended and now - last_activity >= idle_limit:
+                turn_ended = True
+                logger.info("[realtime_voice] 本轮静默 %.0fs，判定本轮结束",
+                            now - last_activity)
+                yield VoiceEvent(type="turn_end")
+
+            remaining = session_deadline - now
             try:
                 raw = await asyncio.wait_for(self._ws.recv(), timeout=min(remaining, 1.0))
             except asyncio.TimeoutError:
@@ -232,10 +259,17 @@ class QwenLiveSession:
             inner_msg = msg.get("event") if outer == "session.event" else msg
             inner = (inner_msg or {}).get("type", "")
 
+            # ⚠️ usage 是**计费心跳**，不是对话活动 —— 实测上游每 ~5.5s 发一次
+            # `session.usage.updated`，即使模型早已说完。若把它算作活动，
+            # 空闲判定永远不会触发（踩过：idle_seconds=6 等 40s 都没出 turn_end）。
             if inner == "session.usage.updated":
                 usage = (inner_msg.get("usage") or {}).get("seconds", 0)
                 yield VoiceEvent(type="usage", usage_seconds=float(usage or 0))
                 continue
+
+            # 只有真正的对话事件才刷新「本轮活动」时间
+            last_activity = loop.time()
+            turn_ended = False
 
             kind = _INNER_MAP.get(inner)
             if kind == "input_transcript":
@@ -252,8 +286,9 @@ class QwenLiveSession:
                     call_id=inner_msg.get("call_id") or "",
                 )
             elif kind == "done":
-                yield VoiceEvent(type="done")
-                break
+                # ⚠️ 上游实测**从不发** response.done（2026-11-30，qwen_events_dump.py）。
+                # 保留以防协议升级：真发时视为「本轮结束」而非「会话结束」。
+                yield VoiceEvent(type="turn_end")
             elif kind == "error" or outer == "error":
                 err = (inner_msg or msg).get("error", {})
                 yield VoiceEvent(

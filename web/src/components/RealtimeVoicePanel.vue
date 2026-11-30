@@ -30,12 +30,25 @@
             </div>
 
             <template v-else>
-              <div v-if="!inputText && !outputText && !error" class="rvp-hint">
+              <div v-if="!turns.length && !inputText && !outputText && !error" class="rvp-hint">
                 <div class="rvp-hint-icon">🎤</div>
                 <p>直接说话，我会边听边答</p>
-                <p class="rvp-hint-sub">可以随时打断我；说「记一下…」可以直接建任务</p>
+                <p class="rvp-hint-sub">可以连续问多轮，随时打断我</p>
               </div>
 
+              <!-- 已完成的轮次（多轮交互） -->
+              <template v-for="(t, i) in turns" :key="i">
+                <div v-if="t.question" class="rvp-line rvp-user rvp-past">
+                  <span class="rvp-label">你</span>
+                  <span class="rvp-text">{{ t.question }}</span>
+                </div>
+                <div v-if="t.answer" class="rvp-line rvp-assistant rvp-past">
+                  <span class="rvp-label">小气</span>
+                  <span class="rvp-text">{{ t.answer }}</span>
+                </div>
+              </template>
+
+              <!-- 当前轮 -->
               <div v-if="inputText" class="rvp-line rvp-user">
                 <span class="rvp-label">你</span>
                 <span class="rvp-text">{{ inputText }}</span>
@@ -101,7 +114,7 @@ const props = defineProps({
 const emit = defineEmits(['update:open', 'transcript'])
 
 const {
-  state, inputText, outputText, error, toolName, usageSeconds, isActive,
+  state, inputText, outputText, error, toolName, usageSeconds, turns, isActive,
   start, stop, interrupt,
 } = useRealtimeVoice()
 
@@ -188,13 +201,11 @@ function onInterrupt() {
   interrupt()
 }
 
-// 会话结束后把文本抛给父组件（可以落进聊天记录）
+// 会话结束后把**所有轮次**抛给父组件（可以落进聊天记录）。
+// ⚠️ 不能用 inputText/outputText —— finish() 已把它们清空并归入 turns。
 watch(state, (v) => {
-  if (v === 'idle' && (inputText.value || outputText.value)) {
-    emit('transcript', {
-      question: inputText.value,
-      answer: outputText.value,
-    })
+  if (v === 'idle' && turns.value.length) {
+    emit('transcript', { turns: turns.value.slice() })
   }
 })
 </script>
@@ -298,6 +309,9 @@ watch(state, (v) => {
 }
 .rvp-user .rvp-text { color: var(--color-text-primary, #222); }
 .rvp-assistant .rvp-text { color: var(--color-primary, #ff7a5c); font-weight: 500; }
+/* 已完成的轮次：淡化，让当前轮更突出（多轮交互） */
+.rvp-past { opacity: 0.62; }
+.rvp-past .rvp-text { font-weight: 400; }
 
 .rvp-tool {
   font-size: 12px;
