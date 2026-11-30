@@ -254,13 +254,13 @@ watch(state, (v) => {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #c9c9c9;
+  background: var(--color-text-placeholder, #c9c9c9);
 }
-.rvp-dot.is-connecting { background: #f0a020; animation: rvp-pulse 1.2s infinite; }
-.rvp-dot.is-listening { background: #22c55e; animation: rvp-pulse 1.2s infinite; }
-.rvp-dot.is-thinking { background: #f0a020; animation: rvp-pulse 1.2s infinite; }
+.rvp-dot.is-connecting { background: var(--color-warning, #f0a020); animation: rvp-pulse 1.2s infinite; }
+.rvp-dot.is-listening { background: var(--color-success, #22c55e); animation: rvp-pulse 1.2s infinite; }
+.rvp-dot.is-thinking { background: var(--color-warning, #f0a020); animation: rvp-pulse 1.2s infinite; }
 .rvp-dot.is-speaking { background: var(--color-primary, #ff7a5c); animation: rvp-pulse 0.8s infinite; }
-.rvp-dot.is-error { background: #ef4444; }
+.rvp-dot.is-error { background: var(--color-danger, #ef4444); }
 
 @keyframes rvp-pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
@@ -323,10 +323,10 @@ watch(state, (v) => {
 }
 
 .rvp-error {
-  color: #ef4444;
+  color: var(--color-danger, #ef4444);
   font-size: 13px;
   padding: 8px 12px;
-  background: rgba(239, 68, 68, 0.08);
+  background: rgba(var(--color-danger-rgb, 239, 68, 68), 0.08);
   border-radius: 8px;
 }
 
@@ -401,7 +401,7 @@ watch(state, (v) => {
 .rvp-btn:active { opacity: 0.75; }
 .rvp-btn-primary {
   background: var(--color-primary, #ff7a5c);
-  color: #fff;
+  color: var(--el-color-white, #fff);
   font-weight: 600;
 }
 .rvp-btn-ghost {
