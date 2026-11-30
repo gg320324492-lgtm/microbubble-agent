@@ -22,6 +22,7 @@
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import axios from 'axios'
 import { useFileComments } from '@/composables/useFileComments'
+import { useUserStore } from '@/stores/user'
 import { ElMessage } from 'element-plus'
 
 const API_BASE = '/api/v1'
@@ -128,15 +129,22 @@ export function useFileCommentsDesktop(fileId) {
   // 计算属性: 按 activeTab 过滤 (委派 base.filterByTab)
   const filteredComments = computed(() => base.filterByTab(activeTab.value))
 
-  // 计算属性: 当前文件 owner
-  const currentUserId = ref(null)
-  // 尝试从 localStorage 读 user_id (兼容 userStore)
-  try {
-    const userInfo = JSON.parse(localStorage.getItem('user_info') || '{}')
-    if (userInfo?.id) currentUserId.value = userInfo.id
-  } catch {
-    // ignore
-  }
+  // 当前用户 id —— 必须走 userStore 的**响应式**来源。
+  //
+  // ⚠️ 2026-12-01 修：原实现只在 setup 时一次性读 localStorage.user_info，
+  // 而 MainLayout 的 `/auth/me` 是**异步**刷新 user_info 的
+  // （MainLayout.vue:399-404 拿到响应后 setItem + loadFromStorage）。
+  // 时序若晚于本组件挂载 ⇒ currentUserId 永久为 null ⇒
+  // 评论框显示「请先登录后再评论」且发送按钮禁用，**即使登录态随后就绪也不会恢复**。
+  //
+  // 这个缺陷被视觉基线掩盖了很久：10-05 录的两端基线恰好是两种状态 ——
+  // 移动端（computed 版）录到已登录「写评论... @username 提醒」，
+  // 桌面端（本文件）录到未登录「请先登录后再评论」。
+  // 同一套 injectAuth 却录出两种结果，正是这个竞态的指纹。
+  //
+  // 改为 computed 后与移动端 MobileFileCommentsView.vue:176 同源同行为。
+  const userStore = useUserStore()
+  const currentUserId = computed(() => userStore.userInfo?.id || null)
   const isFileOwner = computed(() => {
     if (!currentUserId.value || !fileMeta.value?.owner_id) return false
     return fileMeta.value.owner_id === currentUserId.value

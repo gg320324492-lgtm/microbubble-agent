@@ -89,6 +89,28 @@ test.describe('Mobile 核心页面视觉回归 (v77 P2.6-C 6 路由 baseline 对
     const rx = (re) => (p) => re.test(p)
     const table = []
 
+    // ⚠️ 2026-12-01 新增：/dashboard 此前**完全没有 mock**，一直渲染真实数据。
+    //
+    // 后果：基线是 2026-10-05 在**空测试库**上录的（计数 0/0/0 +「今日任务已完成！」），
+    // 而真跑时库里已有 16 进行中 / 72 已完成 / 6 逾期 ⇒ 三个计数 + 三条待办任务
+    // 全部不同 ⇒ 截图必然失败。
+    //
+    // 这不是 UI 回归：两张图布局、配色、图标完全一致，只有数字和列表内容不同。
+    // 实测（2026-12-01，钉死镜像）01-dashboard 的 diff 正是这三处。
+    //
+    // 补 mock 让数据钉死在 spec 里，与 /tasks、/meetings 等既有做法一致；
+    // 数值取基线画面上的 0/0/0，使基线重新可比。
+    if (routePath.startsWith('/dashboard')) {
+      table.push([
+        rx(/^\/api\/v1\/dashboard\/summary$/),
+        () => ({ in_progress_tasks: 0, done_tasks: 0, overdue_tasks: 0 }),
+      ])
+      table.push([
+        rx(/^\/api\/v1\/tasks$/),
+        () => ({ items: [], total: 0 }),
+      ])
+    }
+
     if (routePath.startsWith('/tasks')) {
       table.push([
         rx(/^\/api\/v1\/tasks$/),
@@ -119,10 +141,46 @@ test.describe('Mobile 核心页面视觉回归 (v77 P2.6-C 6 路由 baseline 对
         }),
       ])
       // ⚠️ 顶栏"正在听会"指示灯用的是**同一个** 路径 + 不同 query
-      //   (`/api/v1/meetings?status=recording&page_size=1`), 所以上面的 matcher
+      //   (`/api/v1/meetings?status=recording&page_size=5`), 所以上面的 matcher
       //   (只看 pathname) 已经覆盖它, 不能再加一条同名 matcher ——
       //   table 是顺序匹配, 后加的那条永远不会被命中 (死代码)。
-      //   上面那条返回的 items 里含 status=recording 的会议, 顶栏会显示"正在听会"。
+      //
+      // ⚠️ 2026-12-01 补：光有列表还不够，必须同时 mock **心跳校验**两个端点。
+      //
+      //   2026-11-23 (f933a7441) 起，`useRecordingState.checkActiveRecording()`
+      //   不再只看列表里的 status='recording'，而是逐条调
+      //   `validateRecordingSession(id)` 查：
+      //     GET /api/v1/meetings/{id}                    → status 必须 recording/error
+      //     GET /api/v1/meetings/{id}/recording-heartbeat → alive 必须 true
+      //   两个都通过才认为"真的在录音"，才渲染胶囊。
+      //
+      //   视觉基线里那条「正在听会 例行组会」胶囊正是靠这个状态渲染的。
+      //   不 mock 这两条 ⇒ 它们打到真后端 ⇒ 假会议 249 不存在 ⇒ 校验失败
+      //   ⇒ 胶囊消失 ⇒ 截图与基线差一条胶囊 ⇒ 5 个页面全部红
+      //   （实测 CI run 46461475733：15 failed，diff 图里只差这一条）。
+      //
+      //   这是**测试夹具没跟上实现**，不是产品回归 —— 胶囊在真机上仍正常显示。
+      const MEETING_FIXTURES = [
+        { id: 248, title: '例行组会', status: 'completed', start_time: '2026-08-20T15:00:00', end_time: '2026-08-20T16:10:00', location: '主楼 305' },
+        { id: 249, title: '超声功率对照组评审', status: 'recording', start_time: '2026-08-21T09:30:00', end_time: '2026-08-21T10:30:00', location: '实验楼 201' },
+        { id: 250, title: '月度组会 (8月)', status: 'scheduled', start_time: '2026-08-28T14:00:00', end_time: '2026-08-28T15:30:00', location: '主楼 305' },
+      ]
+      // ⚠️ matcher 收 pathname 字符串, body 收 URL 对象 —— 两者签名不同, 别写反。
+      table.push([
+        rx(/^\/api\/v1\/meetings\/(\d+)$/),
+        (url) => MEETING_FIXTURES.find((m) => String(m.id) === url.pathname.split('/').pop()) || {},
+      ])
+      table.push([
+        rx(/^\/api\/v1\/meetings\/(\d+)\/recording-heartbeat$/),
+        (url) => {
+          // 只有 249 是 fixture 里"正在录制"的那场；其余一律心跳不存在，
+          // 与真实语义一致（服务端没有活心跳就不该恢复录音态）。
+          const id = url.pathname.split('/')[4]
+          return id === '249'
+            ? { alive: true, phase: 'recording' }
+            : { alive: false, phase: '' }
+        },
+      ])
     }
 
     if (routePath.startsWith('/knowledge')) {
