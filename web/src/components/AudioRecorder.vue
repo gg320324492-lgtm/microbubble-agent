@@ -22,7 +22,7 @@
       </div>
 
       <!-- 实时字幕（线上 ASR，仅展示，不写数据库） -->
-      <div v-if="liveLines.length || liveRunning" class="live-transcript" role="status" aria-live="polite">
+      <div v-if="LIVE_CAPTION_ENABLED && (liveLines.length || liveRunning)" class="live-transcript" role="status" aria-live="polite">
         <div class="live-transcript-label">实时字幕</div>
         <div v-if="liveLines.length" ref="liveTranscriptEl" class="live-transcript-lines">
           <div v-for="(line, idx) in liveLines" :key="`${idx}-${line.slice(0, 8)}`" class="live-transcript-line">
@@ -79,6 +79,8 @@ const {
 } = useGlobalRecorder()
 
 const { stopRecording: clearRecordingIndicator } = useRecordingState()
+// 2026-11-30: 实时字幕临时关闭，代码保留。恢复时改回 true 即可。
+const LIVE_CAPTION_ENABLED = false
 const {
   lines: liveLines,
   running: liveRunning,
@@ -135,6 +137,11 @@ function scheduleLiveStart(mid) {
 }
 
 watch([meetingIdRef, state], ([mid, st]) => {
+  if (!LIVE_CAPTION_ENABLED) {
+    stopLiveRetry()
+    stopLiveTranscription()
+    return
+  }
   if (mid && st === 'recording') {
     scheduleLiveStart(mid)
   } else {
