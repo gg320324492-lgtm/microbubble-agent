@@ -6,8 +6,12 @@
  * 直接甩给用户, 既看不懂也不知道能做什么; 后端早有 reprocess 补救能力, 前端一处都没调用。
  *
  * 本测试 mount **真实视图** (不是内联复刻), 覆盖:
- * ① status=error + 无音频(258 现场) ⇒ 渲染失败卡片 + 可读标题 + 「去听会页面上传」入口
- * ② status=error + 有音频 ⇒ 渲染「重新处理」按钮, 点击真的打 POST /api/v1/meetings/{id}/reprocess
+ * ⚠️ 2026-12-01 契约变更（主指挥拍板）：
+ *   **一个会议结束就是结束了** —— 失败也是终态，不再提供任何补救入口
+ *   （补传录音 / 重新处理 / 重新录制），只保留可读原因 + 技术详情。
+ *
+ * ① status=error + 无音频(258 现场) ⇒ 渲染失败卡片 + 可读标题，无操作按钮
+ * ② status=error + 有音频 ⇒ 同样只有可读原因，不调 reprocess
  * ③ status=completed ⇒ 不渲染失败卡片 (不误伤正常会议)
  * ④ 转录空态展示可读文案, 不再暴露裸技术串
  */
@@ -85,14 +89,12 @@ describe('MobileMeetingDetailView 失败态 UI', () => {
     vi.clearAllMocks()
   })
 
-  it('① status=error + 无音频(258 现场) ⇒ 失败卡片 + 可读标题 + 上传入口', async () => {
+  it('① status=error + 无音频(258 现场) ⇒ 失败卡片 + 可读标题，无操作按钮', async () => {
     const wrapper = await mountView(MEETING_NO_AUDIO)
 
     const card = wrapper.find('.failure-card')
     expect(card.exists()).toBe(true)
-
-    const title = wrapper.find('.failure-title').text()
-    expect(title).toBe('录音没有正常结束')
+    expect(wrapper.find('.failure-title').text()).toBe('录音没有正常结束')
 
     // 不得把裸技术串当主文案
     const detail = wrapper.find('.failure-detail').text()
@@ -100,29 +102,23 @@ describe('MobileMeetingDetailView 失败态 UI', () => {
     expect(detail).not.toContain('未 stop')
     expect(detail.length).toBeGreaterThan(0)
 
-    // 无音频 ⇒ 不能给「重新处理」(后端会 400), 只能引导去上传
-    const buttons = wrapper.findAll('.failure-actions button')
-    expect(buttons.length).toBe(1)
-    expect(buttons[0].text()).toContain('去听会页面上传')
+    // 2026-12-01: 终态会议不给任何补救入口
+    expect(wrapper.find('.failure-actions').exists()).toBe(false)
+    const text = card.text()
+    expect(text).not.toContain('补传')
+    expect(text).not.toContain('重新录制')
+    expect(text).not.toContain('重新处理')
 
     wrapper.unmount()
   })
 
-  it('② status=error + 有音频 ⇒ 「重新处理」按钮点击真的调 reprocess', async () => {
+  it('② status=error + 有音频 ⇒ 只有可读原因，不调 reprocess', async () => {
     const wrapper = await mountView(MEETING_WITH_AUDIO)
 
     expect(wrapper.find('.failure-card').exists()).toBe(true)
     expect(wrapper.find('.failure-title').text()).toBe('音频合并失败')
-
-    const btn = wrapper.find('.failure-actions button')
-    expect(btn.text()).toContain('重新处理')
-
-    axiosMock.post.mockResolvedValue({ data: { status: 'processing' } })
-    await btn.trigger('click')
-    await flushPromises()
-
-    expect(axiosMock.post).toHaveBeenCalledTimes(1)
-    expect(axiosMock.post).toHaveBeenCalledWith('/api/v1/meetings/260/reprocess')
+    expect(wrapper.find('.failure-actions').exists()).toBe(false)
+    expect(axiosMock.post).not.toHaveBeenCalled()
 
     wrapper.unmount()
   })

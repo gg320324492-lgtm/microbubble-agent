@@ -53,6 +53,16 @@ describe('validateRecordingSession', () => {
     expect(result.reason).toBe('meeting_not_recordable')
   })
 
+  it('2026-12-01: 失败(error)也是终态 —— 心跳存活也不允许续录', async () => {
+    axios.get
+      .mockResolvedValueOnce({ data: { status: 'error' } })
+      .mockResolvedValueOnce({ data: { alive: true, phase: 'recording' } })
+
+    const result = await validateRecordingSession(296)
+    expect(result.allowed).toBe(false)
+    expect(result.reason).toBe('meeting_not_recordable')
+  })
+
   it('校验失败一律拒绝，不降级放行', async () => {
     axios.get.mockRejectedValue(new Error('401'))
 

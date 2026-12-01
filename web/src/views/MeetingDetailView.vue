@@ -122,38 +122,10 @@
           <div class="failure-body">
             <div class="failure-title">{{ failureInfo.title }}</div>
             <div class="failure-detail">{{ failureInfo.detail }}</div>
-            <div v-if="failureInfo.hint" class="failure-hint">{{ failureInfo.hint }}</div>
             <details v-if="failureInfo.technical" class="failure-technical">
               <summary>技术详情</summary>
               <code>{{ failureInfo.technical }}</code>
             </details>
-          </div>
-          <div class="failure-actions">
-            <el-button
-              v-if="failureInfo.action === 'reprocess'"
-              type="primary"
-              :loading="reprocessing"
-              @click="handleReprocess"
-            >
-              {{ failureInfo.actionLabel }}
-            </el-button>
-            <template v-else>
-              <input
-                ref="audioFileInput"
-                type="file"
-                accept="audio/*,.m4a,.webm,.wav,.mp3,.aac"
-                class="recovery-file-input"
-                @change="handleRecoveryFile"
-              />
-              <el-button
-                type="primary"
-                :loading="uploadingRecovery"
-                @click="chooseRecoveryFile"
-              >
-                补传录音到本会议
-              </el-button>
-              <el-button @click="goRecordRoom">重新录制</el-button>
-            </template>
           </div>
         </div>
         <!-- 铁律 31: tab 统一用 <TabStrip> (lazy → v-show 保留内联模板编辑态) -->
@@ -452,7 +424,6 @@ import ParticipantAvatars from '@/components/ParticipantAvatars.vue'
 import SpeakerStatsCard from '@/components/SpeakerStatsCard.vue'
 // 2026-10-25: 失败态文案 + 补救动作判定（桌面端与移动端共用同一份）
 import { describeMeetingFailure, shouldShowFailure } from '@/utils/meetingFailure'
-import { finalizeMeetingAudioUpload, describeUploadError } from '@/composables/useMeetingAudioUpload'
 
 const route = useRoute()
 const router = useRouter()
@@ -521,116 +492,8 @@ const effectiveDuration = computed(() => meeting.value?.media_duration_seconds |
 // 避免「前端显示可重试、后端回 400」的错位 (类 20.220)。
 const showFailure = computed(() => shouldShowFailure(meeting.value))
 const failureInfo = computed(() => describeMeetingFailure(meeting.value))
-const reprocessing = ref(false)
-const uploadingRecovery = ref(false)
-const audioFileInput = ref(null)
-
-async function probeAudioDuration(file) {
-  let url = null
-  let audio = null
-  let timer = null
-  try {
-    url = URL.createObjectURL(file)
-    audio = new Audio()
-    audio.preload = 'metadata'
-    return await new Promise((resolve) => {
-      const done = (value) => {
-        if (timer) clearTimeout(timer)
-        audio.removeEventListener('loadedmetadata', onLoaded)
-        audio.removeEventListener('error', onError)
-        resolve(value)
-      }
-      const onLoaded = () => done(Number.isFinite(audio.duration) ? audio.duration : null)
-      const onError = () => done(null)
-      audio.addEventListener('loadedmetadata', onLoaded, { once: true })
-      audio.addEventListener('error', onError, { once: true })
-      // 5s 硬超时：metadata 永远不来时不能再挂住补传流程（超时返回 null = 时长未知）
-      timer = setTimeout(() => done(null), 5000)
-      audio.src = url
-      audio.load()
-    })
-  } catch {
-    return null
-  } finally {
-    if (timer) clearTimeout(timer)
-    if (audio) audio.removeAttribute('src')
-    if (url) URL.revokeObjectURL(url)
-  }
-}
-
-function chooseRecoveryFile() {
-  audioFileInput.value?.click()
-}
-
-async function handleRecoveryFile(event) {
-  const file = event?.target?.files?.[0]
-  if (!file || !meeting.value) return
-  uploadingRecovery.value = true
-  try {
-    ElMessage.warning('正在补传录音，请勿关闭页面')
-    // 先用浏览器原生能力探测真实时长；<30s 基本是静音/容器头，不污染原会议。
-    const mediaDuration = await probeAudioDuration(file)
-    if (mediaDuration !== null && mediaDuration < 30) {
-      ElMessage.warning('所选录音不足 30 秒，可能是空录音或片段，请选择完整会议录音')
-      return
-    }
-    await finalizeMeetingAudioUpload({
-      meetingId: meeting.value.id,
-      blob: file,
-      liveStats: {
-        uploadedCount: 0,
-        totalChunks: 0,
-        pendingCount: 0,
-        mediaDuration,
-      },
-      onNotice: (msg) => ElMessage({ message: msg, type: 'warning', duration: 6000 }),
-    })
-    await axios.post(`/api/v1/meetings/${meeting.value.id}/reprocess`)
-    // 恢复后把失败判定同步回 meeting，避免卡片仍按补传前状态渲染
-    // 2026-11-17: 不伪造 audio_url —— merged 对象是否存在只能由后端确认；
-    // 乐观塞一个约定路径会让 UI 误报"音频已在"，reprocess 失败后状态更不可信。
-    meeting.value = {
-      ...meeting.value,
-      status: 'processing',
-      error_reason: null,
-      media_duration_seconds: mediaDuration ?? meeting.value.media_duration_seconds,
-    }
-    ElMessage.success('录音已补传并重新提交处理')
-    await fetchMeeting()
-  } catch (e) {
-    ElMessage.error('补传失败: ' + describeUploadError(e))
-  } finally {
-    uploadingRecovery.value = false
-    if (audioFileInput.value) audioFileInput.value.value = ''
-  }
-}
-
-const handleReprocess = async () => {
-  if (!meeting.value) return
-  reprocessing.value = true
-  try {
-    // 2026-11-17: 不再以 GET /upload-status 做必过前置 —— 后端已对非 owner 脱敏且允许 reprocess；
-    // 本地只保留两个确定性守卫，其余交给后端返回明确错误（避免非 owner 被前端误拦）。
-    if (!meeting.value.audio_url) {
-      ElMessage.warning('音频不完整，请选择完整录音文件补传')
-      return
-    }
-    const mediaDuration = Number(meeting.value.media_duration_seconds)
-    if (Number.isFinite(mediaDuration) && mediaDuration >= 0 && mediaDuration < 30) {
-      ElMessage.warning('录音时长不足 30 秒，请选择完整会议录音补传')
-      return
-    }
-    await axios.post(`/api/v1/meetings/${meeting.value.id}/reprocess`)
-    ElMessage.success('已重新提交处理，稍后刷新查看结果')
-    await fetchMeeting()
-  } catch (e) {
-    ElMessage.error(e?.response?.data?.detail || '重新处理失败，请稍后重试')
-  } finally {
-    reprocessing.value = false
-  }
-}
-
-const goRecordRoom = () => router.push('/meetings/room')
+// 会议一旦结束（含失败）就是终态：不再提供补传 / 重新处理 / 重新录制入口。
+// 失败卡片只展示可读原因 + 技术详情（见 @/utils/meetingFailure）。
 const pbPct = computed(() => (pbDuration.value ? Math.min(100, (pbCurrent.value / pbDuration.value) * 100) : 0))
 
 function togglePlay() {
