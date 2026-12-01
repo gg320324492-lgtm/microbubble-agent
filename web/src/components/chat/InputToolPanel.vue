@@ -49,6 +49,7 @@ const emit = defineEmits<{
   (e: 'pick-from-drive'): void
   (e: 'toggle-web-search'): void
   (e: 'set-deep-research'): void
+  (e: 'voice-dictation'): void
 }>()
 
 const TOOLS: ToolItem[] = [
@@ -84,6 +85,19 @@ const TOOLS: ToolItem[] = [
     status: 'available',
     action: 'set-deep-research',
   },
+  {
+    // 2026-12-01: 桌面的「录音 → ASR → 发送」入口。
+    // ⚠️ 与输入框右侧麦克风按钮不是一回事 —— 那个按钮在 2026-11-30
+    // 改成了 Qwen 实时语音对话面板（双向对话），这里恢复的是单向听写：
+    // 录完一段 → ASR 转文字 → 直接填进输入框并发送。
+    // 两者共用麦克风但语义不同，故放在「+」工具面板里，不抢同一个按钮。
+    id: 'voice-dictation',
+    icon: '🎙',
+    label: '录音听写',
+    subtitle: '录一段语音，转成文字后直接发送',
+    status: 'available',
+    action: 'voice-dictation',
+  },
 ]
 
 const isOpen = computed({
@@ -104,6 +118,10 @@ function handleToolClick(tool: ToolItem) {
     return
   } else if (tool.action === 'set-deep-research') {
     emit('set-deep-research')
+    emit('update:visible', false)
+    return
+  } else if (tool.action === 'voice-dictation') {
+    emit('voice-dictation')
     emit('update:visible', false)
     return
   }

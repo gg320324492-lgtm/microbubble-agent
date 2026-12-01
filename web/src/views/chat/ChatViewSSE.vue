@@ -49,6 +49,7 @@ import { ChatDotRound, ArrowDown, ArrowUp, Search, Fold, Expand, Plus, Picture, 
 // ===== 3. 项目内组件 =====
 import SessionSidebar from '@/components/chat/SessionSidebar.vue'
 import RealtimeVoicePanel from '@/components/RealtimeVoicePanel.vue'
+import VoiceRecorder from '@/components/VoiceRecorder.vue' // 录音听写
 import SearchPalette from '@/components/chat/SearchPalette.vue'
 import ChatBreadcrumb from '@/components/chat/ChatBreadcrumb.vue'
 import ThinkingModeSwitch from '@/components/chat/ThinkingModeSwitch.vue'
@@ -142,9 +143,8 @@ const {
   isDragging,
   textareaRef,
   selectedImage,
-  imagePreviewUrl,
-  selectedFile,
-  realtimeVoiceOpen,
+  imagePreviewUrl, selectedFile, realtimeVoiceOpen,
+  voiceMode, onVoiceDictation, onRecordStart, onRecordStop, onRecordError,
   imageInputRef,
   fileInputRef,
   toolPanelOpen,
@@ -450,7 +450,7 @@ function formatAttachedTime(iso: string): string {
         <span>跳到最早</span>
       </button>
 
-      <!-- 实时语音对话（Qwen-Audio-3.1-Live） -->
+      <VoiceRecorder v-if="voiceMode" @record-start="onRecordStart" @record-stop="onRecordStop" @record-error="onRecordError" />
       <RealtimeVoicePanel v-model:open="realtimeVoiceOpen" />
 
       <!-- W100 +45 P3-VIRTUAL RETRY: 虚拟滚动分流
@@ -583,7 +583,7 @@ function formatAttachedTime(iso: string): string {
           @pick-image="triggerImageUpload"
           @pick-file="triggerFileUpload"
           @pick-from-drive="onPickFromKnowledge"
-          :web-search-on="webSearchOn"
+          :web-search-on="webSearchOn" @voice-dictation="onVoiceDictation"
           @toggle-web-search="onToggleWebSearch"
           @set-deep-research="onSetDeepResearch"
         />
