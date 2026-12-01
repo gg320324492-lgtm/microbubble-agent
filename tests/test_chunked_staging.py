@@ -107,6 +107,71 @@ def test_validate_chunk_indices_normal_missing_duplicate_and_empty():
     assert details["error"] == "empty"
 
 
+def test_validate_chunk_indices_missing_gap_uses_max_index_not_count():
+    """会议296: 805 片真实索引 0..809 缺 10..14 -> 只报 missing, 不误报 unexpected。
+
+    原实现用 `range(len(counts))` 当期望区间, 把合法的 805..809 判成 unexpected,
+    错误信息只列 unexpected 不列 missing, 把排查引向错误方向。
+    """
+    chunks = [{"chunk_index": i, "size": 100} for i in range(0, 10)]
+    chunks += [{"chunk_index": i, "size": 100} for i in range(15, 810)]
+    ok, details = svc.validate_chunk_indices(chunks)
+    assert ok is False
+    assert details["error"] == "missing_or_unexpected"
+    assert details["missing"] == [10, 11, 12, 13, 14]
+    assert details["unexpected"] == []
+    assert details["max_index"] == 809
+    assert details["expected_count"] == 810
+    assert details["count"] == 805
+
+
+def test_validate_chunk_indices_accepts_full_range_beyond_count():
+    """完整分片即使 max_index 远大于片数(0 片起连续)也必须通过。"""
+    ok, details = svc.validate_chunk_indices([
+        {"chunk_index": 0, "size": 100},
+        {"chunk_index": 1, "size": 100},
+    ])
+    assert ok is True
+    assert details["expected_count"] == 2
+
+
+def test_concat_raw_allow_gaps_only_waives_missing():
+    """显式 allow_gaps=True 只豁免 missing，重复/0字节仍是硬错。"""
+    from unittest.mock import AsyncMock, patch
+
+    chunks = [
+        {"chunk_index": 0, "object_name": "r/0.webm", "size": 100},
+        {"chunk_index": 2, "object_name": "r/2.webm", "size": 100},
+    ]
+    # 缺口 + allow_gaps=True → 放行（只拼存在的片）
+    with patch("app.services.chunked_upload_service.file_service") as fs:
+        fs.download_file = AsyncMock(side_effect=[bytes([0x1A, 0x45, 0xDF, 0xA3]) + b"a" * 100, b"b" * 100])
+        fs.upload_to_path = AsyncMock()
+        name = _run(svc._concat_raw(296, chunks, allow_gaps=True))
+    assert "merged" in name
+    assert fs.upload_to_path.await_count == 1
+
+    # 默认关闭 → 仍拒绝
+    try:
+        _run(svc._concat_raw(296, chunks))
+    except ValueError as e:
+        assert "missing" in str(e)
+    else:
+        raise AssertionError("默认必须拒绝缺口")
+
+    # 重复片即使 allow_gaps=True 也必须拒绝
+    dup = [
+        {"chunk_index": 0, "object_name": "r/0.webm", "size": 100},
+        {"chunk_index": 0, "object_name": "r/0b.webm", "size": 100},
+    ]
+    try:
+        _run(svc._concat_raw(296, dup, allow_gaps=True))
+    except ValueError as e:
+        assert "duplicate" in str(e)
+    else:
+        raise AssertionError("重复片不能豁免")
+
+
 def test_validate_chunk_indices_rejects_zero_size_object():
     ok, details = svc.validate_chunk_indices([
         {"chunk_index": 0, "size": 10},

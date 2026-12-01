@@ -405,7 +405,13 @@ jobs:
   visual:
     name: visual regression
     runs-on: ubuntu-24.04   # 钉死: latest 标签将于 2026-10-19 迁 Ubuntu 26, 勿改回
-    timeout-minutes: 40
+    timeout-minutes: 60
+    # 2026-12-01: 40 -> 60 分钟。PR #10 (run 46565501768) 实测预热第 14 轮才
+    # 收敛（此前 7-10 轮），耗掉大部分预算，52 个用例刚启动就撞 40 分钟被 cancel。
+    # 这是新增懒发现依赖把预热时间推长，不是测试本身 hang —— 日志显示
+    # "✓ vite 依赖集已收敛" 后紧跟着 "Running 52 tests"，随后 job 超时。
+    # 60 分钟 = 最坏预热 ~20min + 测试 ~10-20min + 前置 ~5min，留足余量。
+    #
     # 2026-10-09: 25 -> 40 分钟 (超时撞线, 不是 runner 竞争)。
     #
     #   判据 (run 37808071926 cancelled 复盘):

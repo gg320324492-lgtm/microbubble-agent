@@ -208,13 +208,20 @@ class ChunkedUploadService:
             counts[i] = counts.get(i, 0) + 1
         details["unique_count"] = len(counts)
         duplicates = sorted(i for i, n in counts.items() if n > 1)
-        # 下标可带网关/客户端重试产生的重复对象，先去重再判断是否覆盖 0..N-1。
-        expected = set(range(len(counts)))
+        # 2026-12-01 会议296修正：期望区间必须是 0..max(index)，不是 0..len(counts)-1。
+        # 原实现用 count 当上限，遇到「真实最大号 809、中途缺 5 片」的情况
+        # 会把 805..809 当成 unexpected（其实是合法的后段分片），
+        # 错误信息只报 unexpected 不报 missing，误导排查方向。
+        # 正确语义：分片从 0 开始、到 max_index 结束必须连续，允许缺号但必须列为 missing。
+        max_index = max(counts)
+        expected = set(range(max_index + 1))
         missing = sorted(expected.difference(counts))
-        unexpected = sorted(set(counts).difference(expected))
+        unexpected = sorted(i for i in counts if i < 0)  # 负号索引一律非法
         details["duplicates"] = duplicates
         details["missing"] = missing
         details["unexpected"] = unexpected
+        details["max_index"] = max_index
+        details["expected_count"] = max_index + 1
 
         if duplicates:
             details["error"] = "duplicate"
@@ -363,7 +370,7 @@ class ChunkedUploadService:
             return "mp3", "audio/mpeg"
         return "webm", "audio/webm"
 
-    async def merge_chunks_raw(self, meeting_id: int) -> str:
+    async def merge_chunks_raw(self, meeting_id: int, allow_gaps: bool = False) -> str:
         """字节级按序拼接所有 chunk（不做任何容器解析）。
 
         2026-09-15 P0 新增 (听会 09-14 事故): iOS Safari 不遵守
@@ -373,9 +380,16 @@ class ChunkedUploadService:
         ffmpeg concat demuxer 解析每一片会失败。此方法直接按 chunk_index 升序
         做字节拼接，对完整 blob 的字节区间是**无损且精确**的还原。
 
+        ⚠️ 2026-12-01: allow_gaps 默认 False —— 缺片照旧 fail-loud，防止把
+        「看起来合并成功但少了 5 秒」的产物静默送进转写流水线。只有调用方
+        **明确声明接受数据损失**（事故恢复 / 测试会议）才置 True；此时缺失
+        索引只记 warning，产物里那几秒音频不可恢复。
+
         返回合并后的 MinIO object_name（扩展名按嗅探结果决定）。
         """
-        return await self._concat_raw(meeting_id, await self.list_chunks(meeting_id))
+        return await self._concat_raw(
+            meeting_id, await self.list_chunks(meeting_id), allow_gaps=allow_gaps,
+        )
 
     async def merge_staged_raw(self, meeting_id: int) -> str:
         """拼接 staging 里的整段重传分片（2026-11-02 两阶段替换的合并步骤）。
@@ -385,10 +399,26 @@ class ChunkedUploadService:
         """
         return await self._concat_raw(meeting_id, await self.list_staged_chunks(meeting_id))
 
-    async def _concat_raw(self, meeting_id: int, chunks: list) -> str:
+    async def _concat_raw(self, meeting_id: int, chunks: list, allow_gaps: bool = False) -> str:
         ok, details = self.validate_chunk_indices(chunks)
         if not ok:
-            raise ValueError(f"会议 {meeting_id} 分片下标不完整，拒绝 raw 合并: {details}")
+            # allow_gaps 只豁免 missing —— duplicate / 0 字节 / 非法下标仍然是硬错。
+            # 否则会把重传覆盖产生的重复片拼进产物，造成比缺片更糟的错位。
+            hard_error = (
+                not allow_gaps
+                or details.get("error") != "missing_or_unexpected"
+                or details.get("duplicates")
+                or details.get("zero_size")
+                or details.get("invalid")
+                or details.get("unexpected")
+            )
+            if hard_error:
+                raise ValueError(f"会议 {meeting_id} 分片下标不完整，拒绝 raw 合并: {details}")
+            logger.warning(
+                f"会议 {meeting_id} 启用 allow_gaps: 缺失 {len(details['missing'])} 个分片 "
+                f"({details['missing'][:20]}{'...' if len(details['missing']) > 20 else ''})，"
+                f"产物将丢失这几秒音频"
+            )
 
         logger.info(f"开始原始字节拼接会议 {meeting_id} 的 {len(chunks)} 个 chunk")
 

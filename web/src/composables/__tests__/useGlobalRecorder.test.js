@@ -114,3 +114,25 @@ describe('useGlobalRecorder MediaRecorder 构造失败 (Step 1 配套)', () => {
 
 // useGlobalRecorder 在每个测试前 reset, 避免模块级单例状态污染
 import { useGlobalRecorder } from '@/composables/useGlobalRecorder'
+
+describe('useGlobalRecorder chunk 起始序号 (会议296 分片缺口防回退)', () => {
+  it('setChunkStartIndex 不接受比当前已发出序号更小的值', () => {
+    const { setChunkStartIndex, getChunkStartIndex, reset } = useGlobalRecorder()
+    reset()
+    // 模拟恢复路径：本模块已发出 chunk 15，后端 last_chunk_index 却只到 4
+    setChunkStartIndex(15)
+    expect(getChunkStartIndex()).toBe(15)
+
+    setChunkStartIndex(5)  // 后端滞后返回值，不能让序号回退
+    expect(getChunkStartIndex()).toBe(15)
+  })
+
+  it('新会话 reset 后允许从 0 重新开始', () => {
+    const { setChunkStartIndex, getChunkStartIndex, reset } = useGlobalRecorder()
+    setChunkStartIndex(99)
+    reset()
+    expect(getChunkStartIndex()).toBe(0)
+    setChunkStartIndex(3)
+    expect(getChunkStartIndex()).toBe(3)
+  })
+})

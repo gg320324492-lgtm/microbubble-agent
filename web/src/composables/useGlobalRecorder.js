@@ -318,8 +318,18 @@ function resumeFromStartedAt(isoDatetime) {
  */
 function setChunkStartIndex(startIndex) {
   const n = Math.max(0, Math.floor(Number(startIndex) || 0))
-  chunkIndex = n
-  console.warn('[useGlobalRecorder] 设置 chunk 起始 index =', n)
+  // 2026-12-01 会议296: 禁止序号回退。
+  // 现场日志: chunk 15 已在 meetingId 未就绪时被缓存, 随后恢复路径
+  // 调 setChunkStartIndex(5) 把序号回退 → 重新上传 5..14 覆盖旧片,
+  // 而 10..14 又因为某种时序没落盘 ⇒ MinIO 留下 0..9 + 15..809 的洞。
+  // 恢复路径拿到的 last_chunk_index 是"服务端已收到"的最大值,
+  // 本模块可能已经发出更大的号（存在 IDB/内存 buffer 里）, 此时必须取较大者。
+  const next = Math.max(chunkIndex, n)
+  if (next !== n) {
+    console.warn('[useGlobalRecorder] 拒绝 chunk 起始 index 回退:', n, '当前已发出 =', chunkIndex)
+  }
+  chunkIndex = next
+  console.warn('[useGlobalRecorder] 设置 chunk 起始 index =', chunkIndex)
 }
 
 /**
