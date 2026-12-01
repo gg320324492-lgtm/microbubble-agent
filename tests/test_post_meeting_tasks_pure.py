@@ -21,9 +21,39 @@ import pytest
 
 from app.services.post_meeting_tasks import (
     _apply_text_corrections,
+    _asr_failure_reason,
     _edit_distance,
     _numpy_to_wav_bytes,
 )
+
+
+# ==========================================================================
+# _asr_failure_reason (2026-12-01 会议297)
+# ==========================================================================
+
+
+class TestAsrFailureReason:
+    def test_both_backends_failed_says_unavailable(self):
+        msg = _asr_failure_reason(False, False, 14.0)
+        assert "ASR 全部后端不可用" in msg
+        assert "未检测到可转写的语音" not in msg
+
+    def test_minimax_ok_but_silent_says_no_speech(self):
+        """后端成功执行但 0 段文本 = 录音里没有语音，不是后端故障。"""
+        msg = _asr_failure_reason(True, False, 14.0)
+        assert "未检测到可转写的语音" in msg
+        assert "14.0s" in msg
+        assert "ASR 全部后端不可用" not in msg
+
+    def test_gpu_ok_but_silent_says_no_speech(self):
+        msg = _asr_failure_reason(False, True, 3.5)
+        assert "未检测到可转写的语音" in msg
+        assert "3.5s" in msg
+
+    def test_both_ok_still_says_no_speech(self):
+        msg = _asr_failure_reason(True, True, 0.8)
+        assert "未检测到可转写的语音" in msg
+        assert "ASR 全部后端不可用" not in msg
 
 
 # ==========================================================================
