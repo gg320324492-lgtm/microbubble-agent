@@ -23,20 +23,9 @@
 
       <!-- v78 UI-redesign: 搜索下沉到 SessionDrawer，header 不再显示搜索 button -->
       <!-- #043 兼容保留 search emit 但不渲染触发器 -->
-      <!-- 2026-11-30 实时语音对话入口（Qwen-Audio-3.1-Live）
-           移动端底部输入栏的麦克风是「长按录音→ASR」，与实时对话是两回事，
-           所以入口放在 header，避免抢同一个按钮。 -->
-      <button
-        id="mobile-header-voice"
-        name="mobile-header-voice"
-        type="button"
-        class="icon-btn voice-btn"
-        aria-label="实时语音对话"
-        title="实时语音对话"
-        @click="$emit('open-voice')"
-      >
-        <el-icon :size="20"><Microphone /></el-icon>
-      </button>
+      <!-- 2026-12-02 方案 A: 实时语音对话入口移到输入栏上方双语音按钮行
+           （MobileInputBar 的「实时对话」胶囊），header 不再有麦克风 ——
+           旧设计里 header 麦克风 + 输入栏长按录音是两个麦克风，反人类（主指挥 2026-11-30）。 -->
       <!-- W100 +29 上下文可见性面板 toggle -->
       <button
         id="mobile-header-context"
@@ -74,7 +63,7 @@
  * - 极简 ☰ menu / 标题 + 状态 / 🌙 三件套
  */
 
-import { Menu, Microphone, Moon, Sunny, View } from '@element-plus/icons-vue'
+import { Menu, Moon, Sunny, View } from '@element-plus/icons-vue'
 
 defineProps({
   title: { type: String, default: '小气' },
@@ -82,6 +71,8 @@ defineProps({
   isDark: { type: Boolean, default: false },
 })
 
+// 2026-12-02 方案 A: open-voice emit 保留（兼容旧引用）但 header 不再渲染触发器，
+// 实时语音入口在 MobileInputBar 的「实时对话」胶囊
 defineEmits(['open-menu', 'toggle-theme', 'search', 'open-context', 'open-voice'])
 </script>
 
