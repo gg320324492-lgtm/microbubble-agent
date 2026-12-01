@@ -2,13 +2,21 @@
  * 桌面端会议详情 —— 失败态 UI 回归测试 (2026-10-25)
  *
  * 背景: 会议 258 失败后, 桌面详情页只有一枚「处理失败」徽标 ——
- * 用户看不到原因、更不知道能做什么; 而后端早有 reprocess 补救能力, 前端一处都没调用。
+ * 用户看不到原因。
+ *
+ * ⚠️ 2026-12-01 契约变更（主指挥拍板）：
+ *   **一个会议结束就是结束了** —— 失败也是终态。
+ *   失败卡片只保留「可读原因 + 技术详情」，不再提供任何补救入口：
+ *     ❌ 重新处理（reprocess）
+ *     ❌ 补传录音到本会议
+ *     ❌ 重新录制
+ *   理由：这些入口会让用户在一个已结束的会议基础上继续操作/续录，
+ *   存在「从旧会议错误录制」的风险。
  *
  * 本测试 mount **真实视图** (shallowMount, 子组件 stub 掉), 覆盖:
- * ① status=error + 无音频(258 现场) ⇒ 失败卡片 + 可读标题 + 「去听会页面上传」入口
- * ② 「去听会页面上传」真的跳 /meetings/room (有音频时这条路径不适用)
- * ③ status=error + 有音频 ⇒ 「重新处理」点击真的打 POST /api/v1/meetings/{id}/reprocess
- * ④ status=completed ⇒ 不渲染失败卡片 (不误伤正常会议)
+ * ① status=error + 无音频 ⇒ 失败卡片 + 可读标题，且没有任何操作按钮
+ * ② status=error + 有音频 ⇒ 同样只有可读原因，不调 reprocess
+ * ③ status=completed ⇒ 不渲染失败卡片 (不误伤正常会议)
  */
 import { shallowMount, flushPromises } from '@vue/test-utils'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -82,12 +90,12 @@ async function mountView(meeting) {
   return wrapper
 }
 
-describe('MeetingDetailView 失败态 UI', () => {
+describe('MeetingDetailView 失败态 UI（终态，无补救入口）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  it('① status=error + 无音频(258 现场) ⇒ 失败卡片 + 可读标题 + 上传入口', async () => {
+  it('① status=error + 无音频 ⇒ 失败卡片 + 可读标题，无任何操作按钮', async () => {
     const wrapper = await mountView(MEETING_NO_AUDIO)
 
     const card = wrapper.find('.failure-banner')
@@ -99,52 +107,28 @@ describe('MeetingDetailView 失败态 UI', () => {
     expect(detail).not.toContain('last_chunk_index')
     expect(detail).not.toContain('未 stop')
 
-    // 无音频 ⇒ 不能给「重新处理」(后端会 400)，只能走补传/重录。
-    // ⚠️ 2026-11-16 契约变更（837e3be15）：原来是单个「去听会页面上传」跳转，
-    // 现改为就地「补传录音到本会议」（文件选择）+「重新录制」（跳转）两个按钮。
-    // 会议 278 现场证明：只有 4 个实时分片、合并后约 4 秒静音 ⇒ 用户手里有完整录音
-    // 却无处可传，必须先解决「传不进去」，跳转是次要路径。
-    const buttons = wrapper.findAll('.failure-actions button')
-    expect(buttons.length).toBe(2)
-    expect(buttons[0].text()).toContain('补传录音到本会议')
-    expect(buttons[1].text()).toContain('重新录制')
-
-    // 不得给「重新处理」—— 无 audio_url 时后端 reprocess 会 400
-    expect(buttons.map((b) => b.text()).join('|')).not.toContain('重新处理')
+    // 2026-12-01: 终态会议不给任何补救入口
+    expect(wrapper.find('.failure-actions').exists()).toBe(false)
+    const text = card.text()
+    expect(text).not.toContain('补传录音')
+    expect(text).not.toContain('重新录制')
+    expect(text).not.toContain('重新处理')
 
     wrapper.unmount()
   })
 
-  it('② 「重新录制」真的跳到 /meetings/room', async () => {
-    const wrapper = await mountView(MEETING_NO_AUDIO)
-
-    // 补传按钮会打开文件选择框（jsdom 下无真实文件），跳转在第二个按钮上
-    const buttons = wrapper.findAll('.failure-actions button')
-    await buttons[1].trigger('click')
-    expect(routerPush).toHaveBeenCalledWith('/meetings/room')
-
-    wrapper.unmount()
-  })
-
-  it('③ status=error + 有音频 ⇒ 「重新处理」点击真的调 reprocess', async () => {
+  it('② status=error + 有音频 ⇒ 只有可读原因，不调 reprocess', async () => {
     const wrapper = await mountView(MEETING_WITH_AUDIO)
 
     expect(wrapper.find('.failure-banner').exists()).toBe(true)
     expect(wrapper.find('.failure-title').text()).toBe('音频合并失败')
-
-    const btn = wrapper.find('.failure-actions button')
-    expect(btn.text()).toContain('重新处理')
-
-    axiosMock.post.mockResolvedValue({ data: { status: 'processing' } })
-    await btn.trigger('click')
-    await flushPromises()
-
-    expect(axiosMock.post).toHaveBeenCalledWith('/api/v1/meetings/260/reprocess')
+    expect(wrapper.find('.failure-actions').exists()).toBe(false)
+    expect(axiosMock.post).not.toHaveBeenCalled()
 
     wrapper.unmount()
   })
 
-  it('④ status=completed ⇒ 不渲染失败卡片', async () => {
+  it('③ status=completed ⇒ 不渲染失败卡片', async () => {
     const wrapper = await mountView(MEETING_OK)
     expect(wrapper.find('.failure-banner').exists()).toBe(false)
     wrapper.unmount()

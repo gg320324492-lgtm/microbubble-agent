@@ -8,8 +8,13 @@
  * status='error' 的补传 → merge-chunks → reprocess 三步链), 但前端一处都没调用
  * ⇒ 用户看到失败会议完全无法自救。
  *
- * 本模块是「后端状态字段 → 用户能看懂的下一步」的**唯一切换点**, 桌面端与移动端共用:
+ * 本模块是「后端状态字段 → 用户能看懂的失败原因」的**唯一切换点**, 桌面端与移动端共用:
  * 两个页面各写一份文案必然漂移 (类 20.220 —— 两个页面说法不一致, 等于状态字段在骗人)。
+ *
+ * ⚠️ 2026-12-01 契约变更（主指挥拍板）：**一个会议结束就是结束了**。
+ *   失败（status=error）也是终态，不再提供任何补救入口：
+ *     ❌ 重新处理 / ❌ 补传录音 / ❌ 重新录制
+ *   本模块只负责「把技术串翻译成可读原因」，不再判定补救动作。
  *
  * 契约:
  * - describeMeetingFailure(meeting) 永远返回对象, 不抛异常, 不返回 null
@@ -31,32 +36,6 @@ export const FAILURE_CODE = {
   UNKNOWN: 'unknown',
 }
 
-/** 补救动作 */
-export const FAILURE_ACTION = {
-  /** 音频还在(已合并或有分片) → 可以直接重跑流水线 */
-  REPROCESS: 'reprocess',
-  /** 音频没了 → 只能重新上传 */
-  REUPLOAD: 'reupload',
-}
-
-/**
- * 会议是否还留着可补救的音频数据。
- * 判据与后端 reprocess 守卫完全一致 (app/api/v1/meeting_recording.py):
- *   has_audio = bool(audio_url) or (last_chunk_index is not None and last_chunk_index >= 0)
- * 两边不一致就会出现「前端显示可重试, 后端回 400」的错位。
- */
-export function hasRecoverableAudio(meeting) {
-  if (!meeting) return false
-  if (meeting.audio_url) return true
-  const raw = meeting.last_chunk_index
-  // ⚠️ 不能直接 Number(raw): Number(null) === 0 → 会被误判成"有分片可补救",
-  // 而后端守卫是 `last_chunk_index is not None and >= 0` (null → False)。
-  // 两边判据必须一致, 否则前端显示"可重新处理"、后端回 400 (类 20.220)。
-  if (raw === null || raw === undefined || raw === '') return false
-  const idx = Number(raw)
-  return Number.isFinite(idx) && idx >= 0
-}
-
 /**
  * 规则表 —— 顺序敏感: 先具体后通用。
  * 每条规则的 detail 是**用户能据此行动**的话, 不是状态字段的复述 (类 20.229:
@@ -69,7 +48,7 @@ const RULES = [
     title: '录音没有正常结束',
     detail:
       '录音过程中手机息屏或切到后台，被系统挂起后没有发出结束信号，音频也没能上传。' +
-      '如果录音文件还在手机里，重新上传一次就能正常处理。',
+      '这条会议已结束，录音无法恢复。',
   },
   {
     code: FAILURE_CODE.NO_AUDIO,
@@ -77,42 +56,23 @@ const RULES = [
     title: '录音没有上传成功',
     detail:
       '录音结束了，但没有收到任何音频数据，通常是网络中断或页面被关闭导致分片没传上来。' +
-      '重新上传这段录音即可继续处理。',
+      '这条会议已结束，录音无法恢复。',
   },
   {
     code: FAILURE_CODE.MERGE_FAILED,
     match: (r) => /merge failed|合并失败/i.test(r),
     title: '音频合并失败',
     detail:
-      '上传的分片没能合并成一个可播放的音频文件。可以重试一次；若仍然失败，请重新上传录音。',
+      '上传的分片没能合并成一个可播放的音频文件，这条会议已结束，录音无法恢复。',
   },
 ]
 
 const PIPELINE_TITLE = '会议处理失败'
 const PIPELINE_DETAIL =
-  '处理这条会议时发生了错误。可以重试一次；若仍然失败，请重新上传录音后再次处理。'
+  '处理这条会议时发生了错误，这条会议已结束。'
 
 /**
- * 失败会议补救动作（2026-11-17 审核收紧）：
- * ① 只看 media_duration_seconds —— audio_duration 记的是"导入耗时"（类 20.220 状态说谎），
- *    拿它当时长会把"没音频/短音频"误判成可重处理；
- * ② 无 audio_url（仅 chunks、尚未合并）必须重新上传，不能靠 reprocess 兜底；
- * ③ duration <=0 或 <30s 一律 REUPLOAD —— 负数/0 不是"未知"，是坏数据；
- * ④ duration 未知（null/undefined/非有限值）按 REPROCESS，避免把未知误判成短音频。
- */
-export function chooseFailureAction(meeting) {
-  if (!meeting) return FAILURE_ACTION.REUPLOAD
-  if (!meeting.audio_url) return FAILURE_ACTION.REUPLOAD
-  const raw = meeting.media_duration_seconds
-  if (raw === null || raw === undefined || raw === '') return FAILURE_ACTION.REPROCESS
-  const seconds = Number(raw)
-  if (!Number.isFinite(seconds)) return FAILURE_ACTION.REPROCESS
-  if (seconds <= 0 || seconds < 30) return FAILURE_ACTION.REUPLOAD
-  return FAILURE_ACTION.REPROCESS
-}
-
-/**
- * 把一条失败会议翻译成 { code, title, detail, recoverable, action, actionLabel, hint, technical }
+ * 把一条失败会议翻译成 { code, title, detail, technical }
  *
  * @param {object|null} meeting 会议对象(至少含 status / error_reason / audio_url / last_chunk_index)
  * @returns {object} 永远非 null
@@ -124,22 +84,10 @@ export function describeMeetingFailure(meeting) {
   const code = rule ? rule.code : raw ? FAILURE_CODE.PIPELINE_FAILED : FAILURE_CODE.UNKNOWN
   const title = rule ? rule.title : PIPELINE_TITLE
   const detail = rule ? rule.detail : PIPELINE_DETAIL
-  const action = chooseFailureAction(meeting)
-  const isReupload = action === FAILURE_ACTION.REUPLOAD
-  const isReProcess = action === FAILURE_ACTION.REPROCESS
-
   return {
     code,
     title,
     detail,
-    /** 是否可直接重跑流水线 —— 必须等于 action===REPROCESS，避免"有分片但没 merged"时 UI 误报可重试 */
-    recoverable: isReProcess,
-    action,
-    actionLabel: isReupload ? '重新上传录音' : '重新处理',
-    /** 无音频时给出去处; 有音频时为空串 */
-    hint: isReupload
-      ? '当前音频不完整或时长过短。请点「补传录音到本会议」上传完整录音；也可回到听会页面重新录制。'
-      : '',
     /** 原始技术串, 供折叠展示/排查, 不作为主文案 */
     technical: raw,
   }
