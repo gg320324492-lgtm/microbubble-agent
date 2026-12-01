@@ -151,8 +151,9 @@ const InputToolPanelStub = {
     visible: { type: Boolean, default: false },
     webSearchOn: { type: Boolean, default: false },
   },
-  emits: ['update:visible', 'pick-image', 'pick-file', 'pick-from-drive', 'toggle-web-search', 'set-deep-research'],
+  emits: ['update:visible', 'pick-image', 'pick-file', 'pick-from-drive', 'toggle-web-search', 'set-deep-research', 'voice-dictation'],
   template: `<div class="stub-tool-panel">
+    <button class="stub-tool-dictation" type="button" @click="$emit('voice-dictation')">dictation</button>
     <button class="stub-tool-web" type="button" @click="$emit('toggle-web-search')">web</button>
     <button class="stub-tool-drive" type="button" @click="$emit('pick-from-drive')">drive</button>
     <button class="stub-tool-file" type="button" @click="$emit('pick-file')">file</button>
@@ -181,6 +182,11 @@ const ContextPanelStub = {
 
 // 2026-11-30: 实时语音面板 (Qwen-Audio-3.1-Live) — 只断言开关状态,
 // 不加载真实 composable (它会在挂载时申请麦克风, 测试环境没有)
+const VoiceRecorderStub = {
+  name: 'VoiceRecorder',
+  emits: ['record-start', 'record-stop', 'record-error'],
+  template: `<div class="stub-voice-recorder" />`,
+}
 const RealtimeVoicePanelStub = {
   name: 'RealtimeVoicePanel',
   props: { open: { type: Boolean, default: false } },
@@ -202,6 +208,7 @@ const mountView = () =>
         TagsEditor: true,
         ContextPanel: ContextPanelStub,
         RealtimeVoicePanel: RealtimeVoicePanelStub,
+        VoiceRecorder: VoiceRecorderStub,
         ThinkingModeSwitch: true,
         'el-icon': { template: '<i class="stub-icon"><slot /></i>' },
         'el-avatar': { template: '<div class="stub-avatar"><slot /></div>' },
@@ -531,6 +538,16 @@ describe('ChatViewSSE 顶栏与工具面板', () => {
     await nextTick()
     expect(wrapper.find('.stub-realtime-voice').attributes('data-open')).toBe('1')
     expect(ElMessage.info).not.toHaveBeenCalled()
+  })
+
+  it('录音听写入口 → 打开 VoiceRecorder，不影响实时语音面板', async () => {
+    wrapper = mountView()
+    expect(wrapper.find('.stub-voice-recorder').exists()).toBe(false)
+
+    await wrapper.find('.stub-tool-dictation').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.stub-voice-recorder').exists()).toBe(true)
+    expect(wrapper.find('.stub-realtime-voice').attributes('data-open')).toBe('0')
   })
 
   it('从资料库添加 → startSelecting + 跳转 /knowledge', async () => {

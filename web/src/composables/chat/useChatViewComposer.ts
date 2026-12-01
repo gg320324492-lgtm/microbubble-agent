@@ -73,6 +73,7 @@ export function useChatViewComposer(options: UseChatViewComposerOptions) {
   const imagePreviewUrl = ref('')
   const selectedFile = ref<File | null>(null)
   const realtimeVoiceOpen = ref(false) // Qwen-Audio-3.1-Live 实时语音面板
+  const voiceMode = ref(false) // 录音听写（工具面板入口，与实时语音 Button 分开）
   const imageInputRef = ref<HTMLInputElement | null>(null)
   const fileInputRef = ref<HTMLInputElement | null>(null)
   const loading = ref(false)
@@ -279,11 +280,8 @@ export function useChatViewComposer(options: UseChatViewComposerOptions) {
     }
   }
 
-  // 麦克风按钮 → 实时语音面板（Qwen-Audio-3.1-Live）。
-  // 旧实现是 ElMessage 占位 + 切出 VoiceRecorder；2026-11-30 改为直接开面板。
-  function onVoiceTrigger() {
-    realtimeVoiceOpen.value = true
-  }
+  function onVoiceTrigger() { realtimeVoiceOpen.value = true }
+  function onVoiceDictation() { realtimeVoiceOpen.value = false; voiceMode.value = true }
 
   // 2026-08-15 #P4: "从资料库添加" → 跳知识库并启动选择模式
   function onPickFromKnowledge() {
@@ -453,7 +451,9 @@ export function useChatViewComposer(options: UseChatViewComposerOptions) {
     onDragLeave,
     onDrop,
     realtimeVoiceOpen,
+    voiceMode,
     onVoiceTrigger,
+    onVoiceDictation,
     onPickFromKnowledge,
     onToggleWebSearch,
     onSetDeepResearch,
