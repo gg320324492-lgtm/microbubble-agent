@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方案 C · 输入框内嵌双按钮</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  :root {
+    --t-canvas: #efe7dc;
+    --t-bg: #faf6ef;
+    --t-text: #3a3129;
+    --t-text-soft: #8c7d6b;
+    --t-text-faint: #a99a86;
+    --t-on-user: #ffffff;
+    --t-on-toast: #ffffff;
+    --t-surface: #ffffff;
+    --t-field: #ffffff;
+    --t-sheet: #fffcf6;
+    --t-tabbar: rgba(255, 252, 246, 0.94);
+    --t-press: rgba(255, 122, 92, 0.12);
+    --t-toast: #3a3129;
+    --t-hairline: #e8dfd0;
+    --t-accent: #ff7a5c;
+    --t-ok: #2fa37a;
+    --t-danger: #d64545;
+    --t-bubble-ai: #ffffff;
+    --t-bubble-user: #ff7a5c;
+    --t-selected: rgba(255, 122, 92, 0.1);
+  }
+  .phone { background: #faf6ef; }
+  /* C 专属：两个按钮塞进输入行两端，输入框夹中间 */
+  .input-row .voice-inline {
+    flex-shrink: 0;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 50%;
+    border: 0;
+    background: var(--t-surface);
+    color: var(--t-text);
+    font-size: 1.05rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .input-row .voice-inline.live {
+    background: var(--t-accent);
+    color: #fff;
+  }
+  .voice-row { display: none; } /* C 不用上方行 */
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="stage-side">
+    <h1>方案 C · 输入框内嵌双按钮</h1>
+    <p class="stage-sub">暖橙纸感 · 两个圆钮夹住输入框</p>
+    <ul class="stage-notes">
+      <li><b>左 🎙 右 🔴</b>夹住输入框：左转文字、右实时对话。</li>
+      <li><b>无思考模式</b>。</li>
+      <li><b>首页 ≠ 任务</b>。</li>
+      <li><b>暖橙主色</b>与现有设计令牌同源。</li>
+    </ul>
+    <a class="stage-link" href="index.html">← 返回方案总览</a>
+  </aside>
+  <div class="phone" data-variant="C"></div>
+</div>
+
+<script src="shell.js"></script>
+<script>
+  const phone = document.querySelector('.phone')
+  window.MUIS.injectSkeleton(phone)
+  document.getElementById('voice-slot-a').innerHTML = `
+    <button class="voice-inline" id="btn-dictate" aria-label="语音转文字">🎙</button>
+  `
+  document.getElementById('voice-slot-b').innerHTML = `
+    <button class="voice-inline live" id="btn-live" aria-label="实时语音对话">🔴</button>
+  `
+  // C 把两个钮移进输入行
+  const row = document.querySelector('.input-row')
+  row.prepend(document.getElementById('btn-dictate'))
+  row.insertBefore(document.getElementById('btn-live'), document.getElementById('send-btn'))
+</script>
+<script>
+  window.__bindVoice = () => {
+    document.getElementById('btn-dictate').addEventListener('click', () => window.MUI.dictate())
+    document.getElementById('btn-live').addEventListener('click', () => window.MUI.openVoice())
+  }
+</script>
+<script src="app.js"></script>
+</body>
+</html>

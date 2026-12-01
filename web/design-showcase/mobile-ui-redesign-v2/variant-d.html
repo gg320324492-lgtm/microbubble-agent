@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方案 D · 位置分离双按钮</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  :root {
+    --t-canvas: #14111f;
+    --t-bg: #171325;
+    --t-text: #ece8f7;
+    --t-text-soft: #a79bc4;
+    --t-text-faint: #7f7398;
+    --t-on-user: #ffffff;
+    --t-on-toast: #1a1626;
+    --t-surface: #221d33;
+    --t-field: #221d33;
+    --t-sheet: #201b30;
+    --t-tabbar: rgba(23, 19, 37, 0.9);
+    --t-press: rgba(236, 232, 247, 0.1);
+    --t-toast: #ece8f7;
+    --t-hairline: #342d4b;
+    --t-accent: #8b7bd8;
+    --t-ok: #4ccf9a;
+    --t-danger: #ff7a7a;
+    --t-bubble-ai: #241f38;
+    --t-bubble-user: #7c6bd8;
+    --t-selected: rgba(139, 123, 216, 0.22);
+  }
+  .phone {
+    background:
+      radial-gradient(120% 60% at 80% -10%, rgba(124, 107, 216, 0.35) 0%, transparent 55%),
+      radial-gradient(120% 70% at 10% 110%, rgba(198, 107, 216, 0.24) 0%, transparent 55%),
+      #171325;
+  }
+  /* D：实时对话放 header，语音转文字放输入栏上方 */
+  .voice-row { justify-content: flex-start; }
+  .voice-row .voice-btn { flex: 0 0 auto; padding: 0.42rem 0.9rem; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="stage-side">
+    <h1>方案 D · 位置分离双按钮</h1>
+    <p class="stage-sub">深色 · 实时对话在顶部，语音转文字在输入栏上方</p>
+    <ul class="stage-notes">
+      <li><b>顶部「实时对话」</b>胶囊常驻 header，随时可喊。</li>
+      <li><b>输入栏上方「🎙 语音转文字」</b>单向填输入框，位置与顶部分开。</li>
+      <li><b>无思考模式</b>。</li>
+      <li><b>首页 ≠ 任务</b>。</li>
+      <li><b>深色夜航</b>。</li>
+    </ul>
+    <a class="stage-link" href="index.html">← 返回方案总览</a>
+  </aside>
+  <div class="phone" data-variant="D"></div>
+</div>
+
+<script src="shell.js"></script>
+<script>
+  const phone = document.querySelector('.phone')
+  window.MUIS.injectSkeleton(phone)
+  document.getElementById('hdr-extra').innerHTML = `
+    <button class="voice-btn live" id="btn-live">
+      <span class="vb-ico">🔴</span><span class="vb-name">实时对话</span>
+    </button>
+  `
+  document.getElementById('voice-slot-a').innerHTML = `
+    <button class="voice-btn" id="btn-dictate">
+      <span class="vb-ico">🎙</span><span class="vb-name">语音转文字</span>
+    </button>
+  `
+</script>
+<script>
+  window.__bindVoice = () => {
+    document.getElementById('btn-dictate').addEventListener('click', () => window.MUI.dictate())
+    document.getElementById('btn-live').addEventListener('click', () => window.MUI.openVoice())
+  }
+</script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方案 A · 双语音按钮（输入栏上方）</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  :root {
+    --t-canvas: #efe8fb;
+    --t-bg: #f6f1fe;
+    --t-text: #322940;
+    --t-text-soft: #8a7ba8;
+    --t-text-faint: #6b5fa8;
+    --t-on-user: #ffffff;
+    --t-on-toast: #ffffff;
+    --t-surface: rgba(255, 255, 255, 0.62);
+    --t-field: rgba(255, 255, 255, 0.75);
+    --t-sheet: rgba(252, 249, 255, 0.96);
+    --t-tabbar: rgba(255, 255, 255, 0.78);
+    --t-press: rgba(124, 107, 216, 0.14);
+    --t-toast: rgba(40, 28, 64, 0.92);
+    --t-hairline: rgba(124, 107, 216, 0.18);
+    --t-accent: #7c6bd8;
+    --t-ok: #34b785;
+    --t-danger: #e26a6a;
+    --t-bubble-ai: rgba(255, 255, 255, 0.72);
+    --t-bubble-user: linear-gradient(135deg, #7c6bd8 0%, #c66bd8 60%, #f08ac0 100%);
+    --t-selected: rgba(124, 107, 216, 0.12);
+  }
+  .phone {
+    background:
+      radial-gradient(130% 70% at 15% -10%, rgba(255, 201, 184, 0.5) 0%, transparent 55%),
+      radial-gradient(120% 80% at 95% 0%, rgba(205, 189, 245, 0.7) 0%, transparent 60%),
+      radial-gradient(120% 90% at 50% 120%, rgba(189, 235, 217, 0.45) 0%, transparent 60%),
+      #f4effb;
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="stage-side">
+    <h1>方案 A · 输入栏上方双按钮</h1>
+    <p class="stage-sub">液态毛玻璃 · 两个语音按钮并排在输入框上方</p>
+    <ul class="stage-notes">
+      <li><b>两个独立按钮</b>「🎙 语音转文字」（单向，填进输入框）与「🔴 实时对话」（双向，可打断）。</li>
+      <li><b>无思考模式</b>移动端对话页不出现快速/平衡/深度。</li>
+      <li><b>首页 ≠ 任务</b>首页是今日焦点 + 动态流；任务页是带优先级条的任务列表。</li>
+      <li><b>TabBar 真切换</b>五页独立。</li>
+      <li><b>无滚动条</b>隐藏系统滚动条。</li>
+    </ul>
+    <a class="stage-link" href="index.html">← 返回方案总览</a>
+  </aside>
+  <div class="phone" data-variant="A"></div>
+</div>
+
+<script src="shell.js"></script>
+<script>
+  const phone = document.querySelector('.phone')
+  window.MUIS.injectSkeleton(phone)
+  document.getElementById('voice-slot-a').innerHTML = `
+    <button class="voice-btn" id="btn-dictate">
+      <span class="vb-ico">🎙</span><span class="vb-name">语音转文字</span>
+    </button>
+  `
+  document.getElementById('voice-slot-b').innerHTML = `
+    <button class="voice-btn live" id="btn-live">
+      <span class="vb-ico">🔴</span><span class="vb-name">实时对话</span>
+    </button>
+  `
+</script>
+<script>
+  window.__bindVoice = () => {
+    document.getElementById('btn-dictate').addEventListener('click', () => window.MUI.dictate())
+    document.getElementById('btn-live').addEventListener('click', () => window.MUI.openVoice())
+  }
+</script>
+<script src="app.js"></script>
+</body>
+</html>

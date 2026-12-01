@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方案 B · 输入栏左右双按钮</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  :root {
+    --t-canvas: #e8e8ee;
+    --t-bg: #ffffff;
+    --t-text: #1a1a2e;
+    --t-text-soft: #6b6b80;
+    --t-text-faint: #9a9ab0;
+    --t-on-user: #ffffff;
+    --t-on-toast: #ffffff;
+    --t-surface: #f5f5fa;
+    --t-field: #f5f5fa;
+    --t-sheet: #ffffff;
+    --t-tabbar: #ffffff;
+    --t-press: rgba(26, 26, 46, 0.08);
+    --t-toast: #1a1a2e;
+    --t-hairline: #e6e6f0;
+    --t-accent: #1a1a2e;
+    --t-ok: #1f9d63;
+    --t-danger: #d64545;
+    --t-bubble-ai: #f5f5fa;
+    --t-bubble-user: #1a1a2e;
+    --t-selected: rgba(26, 26, 46, 0.07);
+  }
+  .phone { background: #fff; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="stage-side">
+    <h1>方案 B · 输入栏左右双按钮</h1>
+    <p class="stage-sub">极简白 · 两个语音按钮分居输入框两侧</p>
+    <ul class="stage-notes">
+      <li><b>左🎙右🔴</b>语音转文字在输入框左，实时对话在输入框右（发送键上方独立行时左右更清晰）。</li>
+      <li><b>无思考模式</b>。</li>
+      <li><b>首页 ≠ 任务</b>。</li>
+      <li><b>高对比</b>白底黑字。</li>
+    </ul>
+    <a class="stage-link" href="index.html">← 返回方案总览</a>
+  </aside>
+  <div class="phone" data-variant="B"></div>
+</div>
+
+<script src="shell.js"></script>
+<script>
+  const phone = document.querySelector('.phone')
+  window.MUIS.injectSkeleton(phone)
+  document.getElementById('voice-slot-a').innerHTML = `
+    <button class="voice-btn" id="btn-dictate">
+      <span class="vb-ico">🎙</span><span class="vb-name">语音转文字</span>
+    </button>
+  `
+  document.getElementById('voice-slot-b').innerHTML = `
+    <button class="voice-btn live" id="btn-live">
+      <span class="vb-ico">🔴</span><span class="vb-name">实时对话</span>
+    </button>
+  `
+</script>
+<script>
+  window.__bindVoice = () => {
+    document.getElementById('btn-dictate').addEventListener('click', () => window.MUI.dictate())
+    document.getElementById('btn-live').addEventListener('click', () => window.MUI.openVoice())
+  }
+</script>
+<script src="app.js"></script>
+</body>
+</html>

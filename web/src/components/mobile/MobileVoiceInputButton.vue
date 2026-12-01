@@ -5,6 +5,7 @@
       name="mobile-voice-input-btn"
       type="button"
       class="mvi-btn"
+      :class="{ 'has-label': !!label }"
       :aria-label="ariaLabel"
       :title="ariaLabel"
       :disabled="disabled"
@@ -16,6 +17,8 @@
       @mouseleave="onMouseUp"
     >
       <el-icon :size="20"><Microphone /></el-icon>
+      <!-- 2026-12-02 方案 A: 胶囊形态带文字标签（输入栏上方「语音转文字」双按钮之一） -->
+      <span v-if="label" class="mvi-btn-label">{{ label }}</span>
     </button>
 
     <!-- 录音中浮层: 波浪 + 时长 + 提示 -->
@@ -96,6 +99,8 @@ const props = defineProps({
   disabled: { type: Boolean, default: false },
   /** aria-label 覆盖 */
   ariaLabel: { type: String, default: '按住说话' },
+  /** 2026-12-02 方案 A: 胶囊形态文字标签（非空时按钮变为「图标+文字」胶囊） */
+  label: { type: String, default: '' },
   /** 父组件受控文本 (asr 完成后回写) */
   text: { type: String, default: '' },
   /** 上滑取消阈值 (px) */
@@ -278,6 +283,29 @@ defineExpose({
 .mvi-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* ===== 2026-12-02 方案 A: 胶囊形态（label 非空时） ===== */
+.mvi-btn.has-label {
+  width: auto;
+  height: 34px;
+  border-radius: var(--mg-radius-pill, 999px);
+  padding: 0 14px;
+  gap: 5px;
+  background: var(--mg-glass-bg-strong, rgba(255, 255, 255, 0.66));
+  color: var(--mg-text, #322940);
+  border: 1.5px solid var(--mg-glass-border, rgba(124, 107, 216, 0.18));
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 700;
+}
+.mvi-btn.has-label:active,
+.mvi-btn.has-label.is-recording {
+  transform: scale(0.97);
+}
+.mvi-btn-label {
+  white-space: nowrap;
+  line-height: 1;
 }
 
 .mvi-overlay {

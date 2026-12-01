@@ -68,6 +68,7 @@
       @voice-end="onVoiceEnd"
       @voice-transcribed="onVoiceTranscribed"
       @voice-state="onVoiceState"
+      @open-realtime-voice="realtimeVoiceOpen = true"
       @focus="onInputFocus"
       @clear-image="clearImage"
       @clear-file="clearFile"
