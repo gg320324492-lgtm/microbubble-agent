@@ -69,6 +69,21 @@ def _numpy_to_wav_bytes(audio: np.ndarray, sample_rate: int = 16000) -> bytes:
     return buf.getvalue()
 
 
+def _asr_failure_reason(minimax_ok: bool, gpu_ok: bool, audio_seconds: float) -> str:
+    """ASR 没产出任何文本时，给用户/日志一个**正确**的失败原因。
+
+    2026-12-01 会议297：两后端都成功执行但返回 0 段文本（14s 全程静音），
+    原实现用空列表的真值判断，误报成「ASR 全部后端不可用」。
+    这里把「后端不可用」与「录音里没有语音」分开，纯函数便于单测。
+    """
+    if minimax_ok or gpu_ok:
+        return (
+            f"录音中未检测到可转写的语音（{audio_seconds:.1f}s，"
+            "全程静音或麦克风未采集到声音），本场无法转写"
+        )
+    return "ASR 全部后端不可用（MiniMax + VibeVoice-7B），本场无法转写"
+
+
 def _apply_text_corrections(text: str, corrections: dict) -> str:
     """对文本应用纠错映射"""
     for ck, cv in corrections.items():
@@ -189,6 +204,10 @@ def post_meeting_process(self, meeting_id: int):
                 audio_total_sec = len(audio_pcm) / sample_rate
                 minimax_segments = None
                 gpu_segments = None
+                # 2026-12-01 会议297：用「后端是否成功执行」与「有没有文本」两个维度
+                # 分别判定。空列表是**成功但无语音**，不等于后端不可用。
+                minimax_ok = False
+                gpu_ok = False
 
                 # 2026-11-17 主拍: MiniMax asr-1.0 为主力; 失败/未配 key 时
                 # **只回退 VibeVoice-7B**（这次被替换下来的本地主力）。
@@ -216,6 +235,7 @@ def post_meeting_process(self, meeting_id: int):
                                 audio_pcm,
                                 sample_rate=sample_rate, language="zh",
                                 on_clip_done=lambda d, t: logger.info(f"  [minimax-asr] clip {d}/{t}"))
+                        minimax_ok = True
                         logger.info(
                             f"[minimax-asr] {mm_meta['clips']} 片, {len(minimax_segments)} 段文本, "
                             f"{mm_meta['elapsed_sec']}s, last_err={mm_meta.get('last_error')}")
@@ -241,6 +261,7 @@ def post_meeting_process(self, meeting_id: int):
                                     audio_pcm, sr=sample_rate, meeting_id=meeting_id,
                                     progress_cb=lambda msg: logger.info(f"  [gpu-asr] {msg}")),
                                 timeout=_settings.GPU_ASR_TIMEOUT)
+                            gpu_ok = True
                             logger.info(
                                 f"GPU 7B 回退转写完成: {len(gpu_segments or [])} 段")
                         else:
@@ -282,11 +303,12 @@ def post_meeting_process(self, meeting_id: int):
                                 "speaker_label": s.get("speaker_label") or "gpu_unknown",
                             })
                 else:
-                    # 两个后端都不可用 ⇒ fail loud（静默产出空转录会让质量门和
-                    # 用户都以为"这场没人说话"）
+                    # 2026-12-01 会议297：必须区分两种「0 段文本」——
+                    #   ① 后端**不可用**（异常/未配 key/不健康）：fail loud
+                    #   ② 后端**成功执行**但整段音频没有语音（静音/麦克风没采到）：
+                    #      报明确的「未检测到语音」，不要误报成后端故障。
                     raise RuntimeError(
-                        "ASR 全部后端不可用（MiniMax + VibeVoice-7B），"
-                        "本场无法转写"
+                        _asr_failure_reason(minimax_ok, gpu_ok, audio_total_sec)
                     )
 
                 _mm_mode = (mm_meta or {}).get("mode", "clip") if minimax_segments else None

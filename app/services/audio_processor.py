@@ -104,6 +104,11 @@ class AudioProcessor:
         Returns:
             AudioSegment 列表，每段包含音频数据和时间戳
         """
+        # 2026-12-01 会议297：证据必须**每次调用清零**。
+        # last_segment_report 是单例字段，而下面「VAD 未检测到语音」会提前 return，
+        # 不经过 _rescue_low_energy_windows ⇒ 上一场的长空窗证据会残留。
+        # 实测 297 的阶段指标里出现 end=3987s 的空窗，而该会议音频只有 14s。
+        self.last_segment_report = {}
         import os
 
         # 2026-10-22：torch.hub 的默认缓存是 ~/.cache/torch/hub —— 在 Windows 宿主上
