@@ -17,6 +17,12 @@
 
 /* ---------- 1. 根字号与中文排版 ---------- */
 
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 html {
   font-size: clamp(15px, 0.4rem + 0.5vw, 17px);
   -webkit-text-size-adjust: 100%;
@@ -580,22 +586,175 @@ button, input, textarea { font: inherit; letter-spacing: normal; }
   min-width: 0;
 }
 
-/* 方案 A 输入栏唯一麦克风 */
-#quick-mic {
-  flex-shrink: 0;
-  width: 2.35rem;
-  height: 2.35rem;
-  border-radius: 50%;
-  border: 0;
-  background: transparent;
-  color: var(--t-text-soft);
-  font-size: 1.2rem;
+/* ---------- 输入栏上方两个语音按钮（主指挥 2026-12-01） ---------- */
+.voice-row {
+  display: flex;
+  gap: 0.45rem;
+  min-height: 2.1rem;
+  flex-wrap: wrap;
+}
+.voice-btn {
+  flex: 1;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0.4rem;
+  border: 1px solid var(--t-hairline);
+  background: var(--t-surface);
+  color: var(--t-text);
+  border-radius: 2rem;
+  padding: 0.45rem 0.6rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.voice-btn:active { background: var(--t-selected); transform: scale(0.98); }
+.voice-btn .vb-ico { font-size: 1rem; flex-shrink: 0; }
+.voice-btn .vb-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.voice-btn.live {
+  background: var(--t-accent);
+  color: #fff;
+  border-color: transparent;
+}
+.voice-btn.live:active { opacity: 0.88; }
+
+/* 首页焦点卡 / 快捷入口 / 任务条 / 听会开始卡 / 分组标题 */
+.focus-card {
+  background: var(--t-surface);
+  border: 1px solid var(--t-hairline);
+  border-radius: 1.1rem;
+  padding: 0.9rem;
+  flex-shrink: 0;
+}
+.focus-card .fc-label {
+  font-size: 0.7rem;
+  color: var(--t-accent);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.focus-card .fc-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin: 0.25rem 0 0.15rem;
+}
+.focus-card .fc-sub {
+  font-size: 0.78rem;
+  color: var(--t-text-soft);
+  margin-bottom: 0.6rem;
+}
+.focus-card .fc-btn {
+  border: 0;
+  background: var(--t-accent);
+  color: #fff;
+  border-radius: 2rem;
+  padding: 0.4rem 1rem;
+  font-size: 0.8rem;
+  font-weight: 600;
   cursor: pointer;
 }
-#quick-mic:active { background: var(--t-press); color: var(--t-accent); }
+.sec-title {
+  font-size: 0.78rem;
+  color: var(--t-text-soft);
+  font-weight: 700;
+  padding: 0.3rem 0.1rem 0;
+}
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+.quick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  border: 1px solid var(--t-hairline);
+  background: var(--t-surface);
+  color: var(--t-text);
+  border-radius: 0.9rem;
+  padding: 0.65rem 0.2rem;
+  font-size: 0.72rem;
+  cursor: pointer;
+  min-width: 0;
+}
+.quick span:first-child { font-size: 1.15rem; }
+.start-meet {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: var(--t-accent);
+  color: #fff;
+  border-radius: 1.1rem;
+  padding: 0.85rem 0.9rem;
+  cursor: pointer;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.start-meet .sm-ico { font-size: 1.4rem; flex-shrink: 0; }
+.start-meet .sm-body { min-width: 0; flex: 1; }
+.start-meet .sm-title { font-weight: 700; font-size: 0.95rem; display: block; }
+.start-meet .sm-sub { font-size: 0.75rem; opacity: 0.85; display: block; }
+.start-meet .r-go { flex-shrink: 0; }
+.filter-row { display: flex; gap: 0.4rem; flex-shrink: 0; }
+.f-chip {
+  border: 1px solid var(--t-hairline);
+  background: var(--t-surface);
+  color: var(--t-text);
+  border-radius: 2rem;
+  padding: 0.32rem 0.8rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.f-chip.on { background: var(--t-accent); color: #fff; border-color: transparent; font-weight: 600; }
+.row-item.tk { position: relative; padding-left: 0.85rem; }
+.tk-bar {
+  position: absolute;
+  left: 0;
+  top: 0.5rem;
+  bottom: 0.5rem;
+  width: 0.22rem;
+  border-radius: 0.3rem;
+  flex-shrink: 0;
+}
+.tk-bar.high { background: var(--t-danger, #e26a6a); }
+.tk-bar.mid { background: var(--t-accent); }
+.tk-bar.ok { background: var(--t-ok, #34b785); }
+.tk-ava {
+  flex-shrink: 0;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 50%;
+  background: var(--t-selected);
+  color: var(--t-accent);
+  font-size: 0.7rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.new-task {
+  border: 1px dashed var(--t-hairline);
+  background: transparent;
+  color: var(--t-accent);
+  border-radius: 1rem;
+  padding: 0.75rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.r-ico-kb, .r-ico-mt, .r-ico-tk { font-size: 1.1rem; }
 
 /* 方案 C 文字胶囊 */
 .voice-chip {

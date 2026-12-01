@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>移动端 UI 重设计 · 4 版可交互方案 v2</title>
+<title>移动端 UI 重设计 · 4 版方案 v3</title>
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; }
@@ -19,18 +19,18 @@
     overflow-wrap: break-word;
   }
   .wrap { max-width: 72rem; margin: 0 auto; padding: 2.2rem 1.4rem 3.5rem; }
-  h1 { font-size: 1.8rem; letter-spacing: 0.01em; margin: 0 0 0.4rem; }
-  .sub { color: #8a7ba8; margin: 0 0 1.5rem; font-size: 0.95rem; }
-  .fix {
+  h1 { font-size: 1.8rem; margin: 0 0 0.4rem; }
+  .sub { color: #8a7ba8; margin: 0 0 1.4rem; font-size: 0.95rem; }
+  .adj {
     background: #fff;
     border: 1px solid rgba(124,107,216,0.25);
     border-radius: 1rem;
     padding: 1.1rem 1.3rem;
-    margin-bottom: 1.6rem;
+    margin-bottom: 1.5rem;
     font-size: 0.9rem;
   }
-  .fix h3 { margin: 0 0 0.5rem; font-size: 1rem; }
-  .fix li { margin: 0.3rem 0; color: #5b4a7a; overflow-wrap: break-word; }
+  .adj h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+  .adj li { margin: 0.3rem 0; color: #5b4a7a; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1.1rem; }
   a.card {
     display: block;
@@ -41,7 +41,6 @@
     border-radius: 1rem;
     padding: 1.3rem;
     transition: transform 0.15s, box-shadow 0.15s;
-    overflow-wrap: break-word;
   }
   a.card:hover, a.card:focus-visible {
     transform: translateY(-0.22rem);
@@ -69,63 +68,60 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>移动端 UI 重设计 · 4 版方案 v2</h1>
-  <p class="sub">2026-12-01 · 上一版的三个硬伤已修，重新出的 4 版。每版都是完整可点的界面。</p>
+  <h1>移动端 UI 重设计 · 4 版方案 v3</h1>
+  <p class="sub">按主指挥 2026-12-01 调整重做：去思考模式 · 首页/任务分开 · 对话页两个独立语音按钮</p>
 
-  <div class="fix">
-    <h3>上一版三个问题，这版的修法</h3>
+  <div class="adj">
+    <h3>本轮调整（对应你提的三点）</h3>
     <ul>
-      <li><b>TabBar 不切换</b>——根因：<code>.page { display:flex }</code> 覆盖了 <code>hidden</code> 属性，所有页面一直叠着。现在用 <code>.page.on</code> 显式控制，只有当前 tab 显示。</li>
-      <li><b>内容显示不完整</b>——根因：手机壳写死 840px，屏幕矮就截掉底部。现在高度 <code>min(840px, 100dvh)</code> 自适应，TabBar 永远在屏内；每页内容各自滚动，不再互相叠。</li>
-      <li><b>侧面"进度条"</b>——那是浏览器滚动条。全部隐藏（<code>scrollbar-width:none</code> + <code>::-webkit-scrollbar</code>），滚动只发生在内容区内部，移动端观感。</li>
+      <li><b>去掉思考模式</b>——移动端对话页不再出现「快速 / 平衡 / 深度」选择器。</li>
+      <li><b>首页与任务分开</b>——首页是今日焦点 + 动态流 + 快捷入口；任务页是带优先级条、负责人头像、筛选 chip 的任务列表，内容完全不同。</li>
+      <li><b>对话页两个独立语音按钮</b>——「🎙 语音转文字」（单向，转写填进输入框）与「🔴 实时对话」（双向，可打断，打开底部抽屉），四版只是**摆放位置**不同，功能都是这两个。</li>
     </ul>
   </div>
 
   <div class="grid">
     <a class="card" href="variant-a.html">
       <span class="tag a">A · 推荐</span>
-      <h2>统一语音入口</h2>
-      <p>液态毛玻璃（现状体系）· 改动最小</p>
+      <h2>输入栏上方双按钮</h2>
+      <p>液态毛玻璃 · 两个语音按钮并排在输入框上方</p>
       <ul>
-        <li>输入栏唯一 🎤：短按听写，长按实时对话</li>
-        <li>header 只剩「会话」一个图标，顶部单行</li>
-        <li>「AI 记住了什么 / 主题」撤到「我的」</li>
+        <li>🎙 语音转文字 ｜ 🔴 实时对话</li>
+        <li>首页：今日焦点 + 动态流 + 快捷入口</li>
+        <li>任务：优先级条 + 负责人头像 + 筛选</li>
       </ul>
       <span class="go">打开体验 →</span>
     </a>
 
     <a class="card" href="variant-b.html">
       <span class="tag b">B</span>
-      <h2>TabBar 中央悬浮语音</h2>
-      <p>极简白 · 语音是一等公民</p>
+      <h2>输入栏上方双按钮 · 极简白</h2>
+      <p>同样的双按钮，白底黑字高对比</p>
       <ul>
-        <li>底部导航中央凸起 🎙，对话 tab 让位</li>
-        <li>输入栏零麦克风（＋/文本/发送）</li>
-        <li>任何页面都能一键唤起语音</li>
+        <li>与 A 同构，换极简皮肤</li>
+        <li>适合不喜欢玻璃感的场景</li>
       </ul>
       <span class="go">打开体验 →</span>
     </a>
 
     <a class="card" href="variant-c.html">
       <span class="tag c">C</span>
-      <h2>文字语义双入口</h2>
-      <p>暖橙纸感 · 零图标歧义</p>
+      <h2>输入框内嵌双圆钮</h2>
+      <p>暖橙纸感 · 🎙 和 🔴 夹住输入框</p>
       <ul>
-        <li>输入栏只有文本框 + 发送</li>
-        <li>「听写·快」「实时对话·双向」文字胶囊</li>
-        <li>珊瑚橙主色，与现有令牌同源</li>
+        <li>左转文字、右实时对话，占位更省</li>
+        <li>输入栏更紧凑</li>
       </ul>
       <span class="go">打开体验 →</span>
     </a>
 
     <a class="card" href="variant-d.html">
       <span class="tag d">D</span>
-      <h2>位置分离 + 双标签</h2>
-      <p>深色夜航 · 两种语音各占其位</p>
+      <h2>位置分离 · 深色</h2>
+      <p>实时对话在顶部 header，语音转文字在输入栏上方</p>
       <ul>
-        <li>顶部常驻「实时对话」胶囊（绿活点）</li>
-        <li>输入栏「🎙 录音转写」文字按钮</li>
-        <li>长录音夜间场景舒适</li>
+        <li>两个功能物理分开，最不容易混</li>
+        <li>深色夜航，长录音夜间舒适</li>
       </ul>
       <span class="go">打开体验 →</span>
     </a>

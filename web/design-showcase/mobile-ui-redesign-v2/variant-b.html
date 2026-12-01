@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>方案 B · TabBar 中央悬浮语音</title>
+<title>方案 B · 输入栏左右双按钮</title>
 <link rel="stylesheet" href="base.css">
 <style>
   :root {
@@ -34,14 +34,13 @@
 <body>
 <div class="stage">
   <aside class="stage-side">
-    <h1>方案 B · 中央悬浮语音</h1>
-    <p class="stage-sub">语音是一等公民：任何页面都能一键唤起</p>
+    <h1>方案 B · 输入栏左右双按钮</h1>
+    <p class="stage-sub">极简白 · 两个语音按钮分居输入框两侧</p>
     <ul class="stage-notes">
-      <li><b>TabBar 中央凸起 🎙</b>全局唯一语音入口，对话 tab 让位。</li>
-      <li><b>输入栏零麦克风</b>只有 ＋ / 文本 / 发送。</li>
-      <li><b>高对比极简</b>白底黑字，无玻璃。</li>
-      <li><b>TabBar 真切换</b>五页独立，内容完整。</li>
-      <li><b>无滚动条</b>隐藏系统滚动条。</li>
+      <li><b>左🎙右🔴</b>语音转文字在输入框左，实时对话在输入框右（发送键上方独立行时左右更清晰）。</li>
+      <li><b>无思考模式</b>。</li>
+      <li><b>首页 ≠ 任务</b>。</li>
+      <li><b>高对比</b>白底黑字。</li>
     </ul>
     <a class="stage-link" href="index.html">← 返回方案总览</a>
   </aside>
@@ -52,12 +51,22 @@
 <script>
   const phone = document.querySelector('.phone')
   window.MUIS.injectSkeleton(phone)
-  const nav = phone.querySelector('.tabbar')
-  const dock = document.createElement('button')
-  dock.id = 'voice-dock'
-  dock.setAttribute('aria-label', '语音：短按听写，长按实时对话')
-  dock.textContent = '🎙'
-  nav.appendChild(dock)
+  document.getElementById('voice-slot-a').innerHTML = `
+    <button class="voice-btn" id="btn-dictate">
+      <span class="vb-ico">🎙</span><span class="vb-name">语音转文字</span>
+    </button>
+  `
+  document.getElementById('voice-slot-b').innerHTML = `
+    <button class="voice-btn live" id="btn-live">
+      <span class="vb-ico">🔴</span><span class="vb-name">实时对话</span>
+    </button>
+  `
+</script>
+<script>
+  window.__bindVoice = () => {
+    document.getElementById('btn-dictate').addEventListener('click', () => window.MUI.dictate())
+    document.getElementById('btn-live').addEventListener('click', () => window.MUI.openVoice())
+  }
 </script>
 <script src="app.js"></script>
 </body>

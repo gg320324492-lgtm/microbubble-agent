@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>方案 A · 统一语音入口</title>
+<title>方案 A · 双语音按钮（输入栏上方）</title>
 <link rel="stylesheet" href="base.css">
 <style>
   :root {
@@ -40,15 +40,14 @@
 <body>
 <div class="stage">
   <aside class="stage-side">
-    <h1>方案 A · 统一语音入口</h1>
-    <p class="stage-sub">推荐 · 沿用液态毛玻璃，改动最小，用户零学习成本</p>
+    <h1>方案 A · 输入栏上方双按钮</h1>
+    <p class="stage-sub">液态毛玻璃 · 两个语音按钮并排在输入框上方</p>
     <ul class="stage-notes">
-      <li><b>一个麦克风</b>输入栏唯一 🎤：短按听写、长按实时对话。header 不再有第二个麦克风。</li>
-      <li><b>顶部单行</b>「小气」与「在线」同行，不再上下错位。</li>
-      <li><b>低频按钮收纳</b>「AI 记住了什么」「主题」撤出顶部 → 「我的」页。</li>
-      <li><b>TabBar 真切换</b>五页独立，内容各自完整滚动。</li>
-      <li><b>无滚动条</b>隐藏系统滚动条，滚动只发生在内容区。</li>
-      <li><b>模型文案</b>MiniMax M3.1 线上模型。</li>
+      <li><b>两个独立按钮</b>「🎙 语音转文字」（单向，填进输入框）与「🔴 实时对话」（双向，可打断）。</li>
+      <li><b>无思考模式</b>移动端对话页不出现快速/平衡/深度。</li>
+      <li><b>首页 ≠ 任务</b>首页是今日焦点 + 动态流；任务页是带优先级条的任务列表。</li>
+      <li><b>TabBar 真切换</b>五页独立。</li>
+      <li><b>无滚动条</b>隐藏系统滚动条。</li>
     </ul>
     <a class="stage-link" href="index.html">← 返回方案总览</a>
   </aside>
@@ -57,11 +56,24 @@
 
 <script src="shell.js"></script>
 <script>
-  // 先注入骨架，再加载 app.js —— 否则 app.js 绑不到还没出现的按钮
   const phone = document.querySelector('.phone')
   window.MUIS.injectSkeleton(phone)
-  document.getElementById('row-extra').innerHTML =
-    '<button id="quick-mic" aria-label="语音：短按听写，长按实时对话">🎤</button>'
+  document.getElementById('voice-slot-a').innerHTML = `
+    <button class="voice-btn" id="btn-dictate">
+      <span class="vb-ico">🎙</span><span class="vb-name">语音转文字</span>
+    </button>
+  `
+  document.getElementById('voice-slot-b').innerHTML = `
+    <button class="voice-btn live" id="btn-live">
+      <span class="vb-ico">🔴</span><span class="vb-name">实时对话</span>
+    </button>
+  `
+</script>
+<script>
+  window.__bindVoice = () => {
+    document.getElementById('btn-dictate').addEventListener('click', () => window.MUI.dictate())
+    document.getElementById('btn-live').addEventListener('click', () => window.MUI.openVoice())
+  }
 </script>
 <script src="app.js"></script>
 </body>
