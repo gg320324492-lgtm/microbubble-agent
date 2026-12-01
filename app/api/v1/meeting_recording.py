@@ -331,6 +331,13 @@ async def merge_chunks_endpoint(
     # 的判断仍然成立，但传参语义不直观；这里手动校验。
     source: str = "live",
     auto_stop: bool = False,
+    # 2026-12-01 会议296: 显式允许合并分片缺口（默认 False）。
+    # 只在调用方明确接受"丢失几秒音频"时置 True —— 例如测试会议/事故恢复，
+    # 不能让自动兜底路径悄悄启用，否则缺片会被静默拼进正式会议。
+    allow_gaps: bool = Query(
+        False,
+        description="显式允许分片编号缺口 (产物会丢失缺失的那几秒音频)，默认关闭",
+    ),
     current_user: Member = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -415,7 +422,9 @@ async def merge_chunks_endpoint(
         if source == "staging":
             merged_object_name = await chunked_upload_service.merge_staged_raw(meeting_id)
         elif effective_mode == "raw":
-            merged_object_name = await chunked_upload_service.merge_chunks_raw(meeting_id)
+            merged_object_name = await chunked_upload_service.merge_chunks_raw(
+                meeting_id, allow_gaps=allow_gaps,
+            )
         else:
             try:
                 merged_object_name = await chunked_upload_service.merge_chunks(meeting_id)
@@ -425,7 +434,9 @@ async def merge_chunks_endpoint(
                     f"ffmpeg 合并失败, 回退字节拼接 (会议 {meeting_id}): {ffmpeg_err}"
                 )
                 effective_mode = "raw"
-                merged_object_name = await chunked_upload_service.merge_chunks_raw(meeting_id)
+                merged_object_name = await chunked_upload_service.merge_chunks_raw(
+                    meeting_id, allow_gaps=allow_gaps,
+                )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
