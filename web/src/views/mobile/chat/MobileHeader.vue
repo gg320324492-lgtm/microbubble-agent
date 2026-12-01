@@ -23,6 +23,20 @@
 
       <!-- v78 UI-redesign: 搜索下沉到 SessionDrawer，header 不再显示搜索 button -->
       <!-- #043 兼容保留 search emit 但不渲染触发器 -->
+      <!-- 2026-11-30 实时语音对话入口（Qwen-Audio-3.1-Live）
+           移动端底部输入栏的麦克风是「长按录音→ASR」，与实时对话是两回事，
+           所以入口放在 header，避免抢同一个按钮。 -->
+      <button
+        id="mobile-header-voice"
+        name="mobile-header-voice"
+        type="button"
+        class="icon-btn voice-btn"
+        aria-label="实时语音对话"
+        title="实时语音对话"
+        @click="$emit('open-voice')"
+      >
+        <el-icon :size="20"><Microphone /></el-icon>
+      </button>
       <!-- W100 +29 上下文可见性面板 toggle -->
       <button
         id="mobile-header-context"
@@ -60,7 +74,7 @@
  * - 极简 ☰ menu / 标题 + 状态 / 🌙 三件套
  */
 
-import { Menu, Moon, Sunny, View } from '@element-plus/icons-vue'
+import { Menu, Microphone, Moon, Sunny, View } from '@element-plus/icons-vue'
 
 defineProps({
   title: { type: String, default: '小气' },
@@ -68,7 +82,7 @@ defineProps({
   isDark: { type: Boolean, default: false },
 })
 
-defineEmits(['open-menu', 'toggle-theme', 'search', 'open-context'])
+defineEmits(['open-menu', 'toggle-theme', 'search', 'open-context', 'open-voice'])
 </script>
 
 <style scoped>

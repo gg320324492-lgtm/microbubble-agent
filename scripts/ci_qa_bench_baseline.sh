@@ -5,7 +5,10 @@
 #
 #   bash scripts/ci_qa_bench_baseline.sh
 #
-# The nine-file suite is the historical 78-test contract: 71 pass and 7 skip.
+# The nine-file suite is a fixed conservation contract: 76 pass and 7 skip
+# (as of 2026-11-30; was 71+7 before two recording-recovery commits added 5 tests
+#  to tests/test_orphan_meeting_cleanup_audio_chunks.py — see the EXPECTED_PASS
+#  comment below for the exact commits).
 # Redis is required by two transcript-buffer tests; set REDIS_URL when running
 # outside the CI service container (for example, redis://localhost:6379/0).
 set -Eeuo pipefail
@@ -30,7 +33,17 @@ BASELINE_FILES=(
   tests/test_kb_dedup_admin_cli.py
   tests/scripts/test_kb_dedup_admin_cli_e2e.py
 )
-EXPECTED_PASS=71
+# ⚠️ 这是「守恒闸」而不是「大概齐」：数字必须等于实测值，否则 CI 直接红。
+# 变更历史（改这里之前先跑一遍确认新数字）：
+#   71 → 76 (2026-11-30)
+#     +2  from 528c57e09 "fix(recording): 深度加固会议录音恢复链路"
+#           (test_upload_finalizing_grace_skips_cleanup / test_recording_ended_at_is_written_on_cleanup)
+#     +3  from 2b3a874b0 "fix(recording): 音频完整的卡住会议自动补发后处理"
+#           (test_audio_complete_auto_finalize / ..._dispatch_failure_keeps_recording /
+#            ..._incomplete_still_marked_error)
+#   两次都是**新增覆盖**（会议 278/279 事故），不是删改既有用例。
+#   复核命令：bash scripts/ci_qa_bench_baseline.sh（会自己打印实际 passed/skipped）
+EXPECTED_PASS=76
 EXPECTED_SKIP=7
 FAILED=0
 

@@ -24,6 +24,23 @@ test.describe('a11y baseline 比对 (5 页面 × 5 project = 25 case)', () => {
       await page.goto(`${BASE_URL}${pageDef.path}`, { waitUntil: 'domcontentloaded' })
       await page.waitForTimeout(1500)
 
+      // ⚠️ 2026-12-01: 等页面**真的渲染出内容**再扫，而不是固定 sleep 后直接判。
+      //
+      // 实测 CI run 46516352016：01-chat/mobile-iphone14 拿到 render-evidence=0:1
+      // （正文 0 字符 / 1 个可见元素），而同一次 run 的其余 24 个用例正常。
+      // 那是 SPA 首屏 + app-test 就绪的竞态 —— 固定 1500ms 在冷启动时不够。
+      //
+      // 用条件式等待（与 route-warm.mjs / visual-regression.spec.mjs 同一手法）：
+      // 快机器立即返回，慢机器等到内容出现为止，不引入新的固定 sleep。
+      // 若 15s 仍空白，交给下面的可见元素守卫报明确的错（而不是记成基线）。
+      await page
+        .waitForFunction(
+          () => (document.body.innerText || '').trim().length > 0,
+          null,
+          { timeout: 15_000 },
+        )
+        .catch(() => { /* 交给下方守卫报错，那里文案更清楚 */ })
+
       // W93: SPA 路由跳转 (→/dashboard) 可能与 axe 注入竞态 → retry
       let results
       for (let attempt = 1; attempt <= 3; attempt++) {
@@ -64,6 +81,28 @@ test.describe('a11y baseline 比对 (5 页面 × 5 project = 25 case)', () => {
         }).length
         return `${(document.body.innerText || '').trim().length}:${visible}`
       })
+
+      // ⚠️ 2026-11-30 新增守卫：空白页必须**明确报错**，不能被记成基线。
+      //
+      // 实测 CI run 46444877438：desktop-chrome 的 01-chat 拿到 `0:1`
+      // （正文 0 字符 / 1 个可见元素），而同一次 run 的其余 24 个用例正常。
+      // 那是 app-test 尚未就绪时的**竞态**，不是代码漂移 —— 但 spec 只报了
+      // `-render-evidence: 468:223 / +render-evidence: 0:1`，
+      // 读日志的人无法分辨"页面改了"与"页面没出来"，只能靠人去猜。
+      //
+      // 判据取 20 个可见元素：实测真实内容页最小 55（04-task-trash 移动端），
+      // 登录页 26–50，空白页 0–1。取 20 既不会误伤真实页，也能挡住空白页。
+      // 注意这里**不能**把空白页写进快照 —— 那等于把"没渲染"固化成基线。
+      const visibleCount = Number(evidence.split(':')[1] || 0)
+      if (visibleCount < 20) {
+        throw new Error(
+          `[a11y] ${pageDef.name}/${testInfo.project.name} 页面疑似未渲染: ` +
+            `render-evidence=${evidence}（可见元素 ${visibleCount} < 20）。\n` +
+            `  这不是代码漂移，通常是测试环境竞态（app-test 未就绪 / 登录态失效）。\n` +
+            `  当前 URL: ${page.url()}\n` +
+            `  不要通过 --update-snapshots 把空白页写进基线。`,
+        )
+      }
 
       // W98 debug: 临时加 target 看 CI 上真实违规元素
       const targets = results.violations.flatMap(v => v.nodes.map(n => `  ${v.id} → ${JSON.stringify(n.target)}`))

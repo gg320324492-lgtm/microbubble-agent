@@ -497,6 +497,14 @@ export default defineConfig({
   server: {
     port: 3000,
     proxy: {
+      // ⚠️ 顺序重要：vite 按声明顺序匹配，WS 规则必须在 /api 之前
+      // 2026-11-30: /api/v1/ws/* 是 WebSocket 端点，若被下面的 /api 规则吃掉
+      // （它没有 ws:true）会导致握手挂起 —— 表现为 onopen 永不触发、静默超时。
+      '/api/v1/ws': {
+        target: (process.env.VITE_API_PROXY_TARGET || 'http://localhost:8000').replace('http', 'ws'),
+        ws: true,
+        changeOrigin: true,
+      },
       '/api': {
         // W93: CI 可覆盖 (app-test 在 8001, 本地 dev 在 8000)
         target: process.env.VITE_API_PROXY_TARGET || 'http://localhost:8000',

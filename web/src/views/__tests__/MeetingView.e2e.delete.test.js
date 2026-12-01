@@ -30,7 +30,10 @@ vi.mock('@/composables/useMeeting', () => ({
     dateFrom: ref(''),
     dateTo: ref(''),
     currentMeeting: ref(null),
-    fetchMeetings: () => {},
+    // ⚠️ 必须返回 Promise：MeetingView.vue:444 是
+    //   `fetchMeetings().then(scheduleListRefresh)`（59a053751 起为收尾轮询排期）。
+    // 返回 undefined 会让 onMounted 抛 TypeError —— 那不是实现回归，是 mock 太薄。
+    fetchMeetings: () => Promise.resolve(),
     createMeeting: () => {},
     updateMeeting: () => {},
     deleteMeeting: deleteSpy,

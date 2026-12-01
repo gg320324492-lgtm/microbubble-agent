@@ -13,7 +13,7 @@ import requests
 
 SERVER = "https://agent.mnb-lab.cn"
 PASSWORD = "123456"  # W2 +N 重置后默认密码
-MAX_WAIT_SEC = 600
+MAX_WAIT_SEC = int(os.getenv("REPLAY_MAX_WAIT_SEC", "0") or 0)  # 0 = 不设超时；长会议不要固定 10min 判死
 POLL_INTERVAL = 30
 
 audio_file = sys.argv[1] if len(sys.argv) > 1 else ""
@@ -43,7 +43,7 @@ token = data.get("access_token")
 if not token:
     print(f"ERROR: {r.text}")
     sys.exit(1)
-print(f"      Token: {token[:30]}...")
+print(f"      Token: [redacted] ({len(token)} chars)")
 
 # 2. Start recording
 print()
@@ -79,13 +79,14 @@ print(f"      HTTP {r.status_code}: {r.text[:200]}")
 
 # 5. Poll
 print()
-print(f"[5/6] Polling status (max {MAX_WAIT_SEC}s, every {POLL_INTERVAL}s)...")
+wait_desc = f"{MAX_WAIT_SEC}s" if MAX_WAIT_SEC > 0 else "unlimited"
+print(f"[5/6] Polling status (max {wait_desc}, every {POLL_INTERVAL}s)...")
 start_ts = time.time()
 last_status = ""
 while True:
     elapsed = int(time.time() - start_ts)
-    if elapsed > MAX_WAIT_SEC:
-        print(f"      [TIMEOUT {MAX_WAIT_SEC}s] last_status={last_status}")
+    if MAX_WAIT_SEC > 0 and elapsed > MAX_WAIT_SEC:
+        print(f"      [STILL_RUNNING after {MAX_WAIT_SEC}s] last_status={last_status}")
         break
 
     r = requests.get(f"{SERVER}/api/v1/meetings/{meeting_id}",
@@ -110,8 +111,8 @@ while True:
     if status == "completed":
         print(f"      ✓ completed at {elapsed}s")
         break
-    if status == "failed":
-        print(f"      ✗ failed")
+    if status in ("failed", "error"):
+        print(f"      ✗ {status}")
         break
 
     time.sleep(POLL_INTERVAL)

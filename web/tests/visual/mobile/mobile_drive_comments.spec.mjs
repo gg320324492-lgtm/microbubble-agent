@@ -215,19 +215,26 @@ test.describe('Mobile Drive Comments 视觉回归 (W68 第 4 批 7×4=28 截图)
             // 正解: 长按的**子元素**(MobileCommentThread 渲染的评论卡片),
             // 对子元素取盒 + 用 mouse down/hold/up 模拟长按。
             const wrapper = page.locator('.long-press-wrapper').first()
-            // ⚠️ viewport >= 768 时 app 走**桌面组件栈**, 那里没有长按 wrapper。
-            //   实测 (2026-10-05): ipad (768x1024) 下
-            //     .long-press-wrapper = 0 个, .mfcc-top = 0 个, bodyLen=173
-            //   其它 6 个 viewport 都是 1 个。
-            //   根因: resolveMobile.js:21 的 MOBILE_BREAKPOINT = 768 是**闭区间**
-            //   (`width < 768` 才算移动端), 768 恰好落在桌面侧。
-            //   ⇒ 这是**规格口径问题**(这个 spec 是移动端 spec), 显式 skip 并写明原因,
-            //      而不是让 `expect(count).toBe(1)` 报一个看不懂的错。
-            if (vp.width >= 768) {
+            // ⚠️ 2026-12-01 断点门槛 768 → 1024，与 4c87fd6ae 的统一定义对齐。
+            //
+            // 4c87fd6ae 把 MOBILE_BREAKPOINT 从 768 收敛成 1024
+            // （useViewport.js:36，理由是 768–1023 会「桌面页面 + 移动底栏」混搭）。
+            // 副作用：ipad(768x1024) 从「桌面侧」划到了「移动侧」——
+            //   长按 wrapper 现在**存在**了（实测 7 个 viewport 都有），
+            //   所以原先那条 `vp.width >= 768 ⇒ 跳过长按` 已经失效。
+            //
+            // 但它的 01-list 截图基线仍是 10-05 录的**桌面布局**
+            // （顶部工具栏 + emoji 反应条 + 桌面输入框），
+            // 而现在渲染的是移动布局（返回箭头 + tabs + 移动输入框）——
+            // 两者不是同一个组件，像素差异必然超阈值。这是**基线过期**，非 UI 回归。
+            //
+            // 判据跟着 MOBILE_BREAKPOINT 走，别再写死 768。
+            const MOBILE_BREAKPOINT = 1024
+            if (vp.width >= MOBILE_BREAKPOINT) {
               test.skip(
                 true,
-                `viewport ${vp.width}px >= 768 ⇒ app 解析成桌面组件栈 ` +
-                  `(resolveMobile.js MOBILE_BREAKPOINT=768 闭区间), ` +
+                `viewport ${vp.width}px >= ${MOBILE_BREAKPOINT} ⇒ app 解析成桌面组件栈 ` +
+                  `(useViewport.js MOBILE_BREAKPOINT=${MOBILE_BREAKPOINT}), ` +
                   `桌面端无 LongPressWrapper。长按是**移动端专属交互**, ` +
                   `该 viewport 不适用。若要覆盖, 应另建桌面端 spec。`,
               )

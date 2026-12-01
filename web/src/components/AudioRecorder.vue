@@ -568,7 +568,8 @@ defineExpose({
   padding-bottom: 6px;
   border-bottom: 1px dashed var(--color-border-light, #eee);
   white-space: pre-wrap;
-  word-break: break-word;
+  /* overflow-wrap: anywhere 等价且不废弃；break-word 已废弃（stylelint 规则） */
+  overflow-wrap: anywhere;
 }
 .live-transcript-line:last-child {
   border-bottom: none;

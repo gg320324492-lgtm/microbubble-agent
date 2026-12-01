@@ -142,6 +142,11 @@ tunnel/*.pid
 tunnel/*.log
 tunnel/start-ssh-tunnel.vbs.tmp
 
+# FRP 客户端二进制与配置（2026-11-30 补）
+# frpc.toml 内含鉴权 token；scripts/frp-guard.ps1 的注释也写明「禁止提交到 git」。
+# 换机时需自行放置，不入库。
+tunnel/frp/
+
 # Ollama 本地 LLM 部署残留（2026-07-02 v3 benchmark + Ollama container bind mount）
 # 含 id_ed25519 SSH 私钥 + cache/ (qwen3:8b ~5GB GGUF 模型 manifest + blob) + models/
 # 教训: 2026-07-02 .ollama/id_ed25519 是 OpenSSH PRIVATE KEY (387 字节), 不入库等于凭据泄漏

@@ -7,6 +7,8 @@ FRP 客户端判活守护: 确保 frpc.exe 常驻, 异常退出自动重启。
 (配置含鉴权 token, 禁止提交到 git; 换机需自行放置这两个文件)。
 计划任务: MicroBubble-FRP-Guard, 每 5 分钟触发本脚本。
 #>
+# 以系统服务身份运行时(计划任务默认)不加载用户 profile, 避免交互式会话里闪现控制台窗口
+if (-not $env:USERPROFILE) { $env:USERPROFILE = $env:PUBLIC }
 $ErrorActionPreference = 'Stop'
 $repo = 'E:\microbubble-agent'
 $exe  = Join-Path $repo 'tunnel\frp\frpc.exe'

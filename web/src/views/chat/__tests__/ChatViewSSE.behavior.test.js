@@ -179,10 +179,13 @@ const ContextPanelStub = {
   template: `<div class="stub-context-panel" :data-count="messages.length" />`,
 }
 
-const VoiceRecorderStub = {
-  name: 'VoiceRecorder',
-  emits: ['record-start', 'record-stop', 'record-error'],
-  template: `<div class="stub-voice-recorder" />`,
+// 2026-11-30: 实时语音面板 (Qwen-Audio-3.1-Live) — 只断言开关状态,
+// 不加载真实 composable (它会在挂载时申请麦克风, 测试环境没有)
+const RealtimeVoicePanelStub = {
+  name: 'RealtimeVoicePanel',
+  props: { open: { type: Boolean, default: false } },
+  emits: ['update:open'],
+  template: `<div class="stub-realtime-voice" :data-open="open ? '1' : '0'" />`,
 }
 
 const mountView = () =>
@@ -198,7 +201,7 @@ const mountView = () =>
         ExportDialog: true,
         TagsEditor: true,
         ContextPanel: ContextPanelStub,
-        VoiceRecorder: VoiceRecorderStub,
+        RealtimeVoicePanel: RealtimeVoicePanelStub,
         ThinkingModeSwitch: true,
         'el-icon': { template: '<i class="stub-icon"><slot /></i>' },
         'el-avatar': { template: '<div class="stub-avatar"><slot /></div>' },
@@ -519,13 +522,15 @@ describe('ChatViewSSE 顶栏与工具面板', () => {
     expect(wrapper.find('.websearch-flag').exists()).toBe(false)
   })
 
-  it('语音入口 → ElMessage.info + 录音面板挂载', async () => {
+  it('语音入口 → 打开实时语音面板（不再是「开发中」占位）', async () => {
     wrapper = mountView()
-    expect(wrapper.find('.stub-voice-recorder').exists()).toBe(false)
+    // 面板常驻挂载, 关闭态由 open prop 控制
+    expect(wrapper.find('.stub-realtime-voice').attributes('data-open')).toBe('0')
+
     await wrapper.find('#chat-voice-trigger').trigger('click')
     await nextTick()
-    expect(ElMessage.info).toHaveBeenCalledWith(expect.stringContaining('语音对话功能开发中'))
-    expect(wrapper.find('.stub-voice-recorder').exists()).toBe(true)
+    expect(wrapper.find('.stub-realtime-voice').attributes('data-open')).toBe('1')
+    expect(ElMessage.info).not.toHaveBeenCalled()
   })
 
   it('从资料库添加 → startSelecting + 跳转 /knowledge', async () => {

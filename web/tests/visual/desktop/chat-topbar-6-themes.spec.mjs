@@ -182,9 +182,19 @@ for (const theme of THEMES) {
           url.endsWith('/login'),
           `登录态失效: 被重定向到 ${url} (环境问题, 应重试而不是跳过)`,
         )
+        // ⚠️ 2026-12-01 断点从 768 改成 1024，与 4c87fd6ae 的统一定义对齐。
+        //
+        // 4c87fd6ae 把 MOBILE_BREAKPOINT 收敛成 1024（useViewport.js:36），
+        // 理由是 768–1023 原先会「桌面页面 + 移动底栏」混搭。副作用是：
+        // **900px 的 tablet 现在按设计走移动端组件栈**，而 MobileChatView
+        // 没有 .chat-header —— 于是本 spec 的 tablet 用例从"跳过"变成"报红"。
+        //
+        // 那是**口径过期**，不是 UI 回归：桌面顶栏在 >=1024 仍完好（desktop 用例绿）。
+        // 判据跟着 MOBILE_BREAKPOINT 走，别再写死 768 —— 否则下次调断点又会重演。
+        const MOBILE_BREAKPOINT = 1024
         test.skip(
-          vp.width < 768,
-          `viewport ${vp.width}px < 768 ⇒ router 解析成 MobileChatView, ` +
+          vp.width < MOBILE_BREAKPOINT,
+          `viewport ${vp.width}px < ${MOBILE_BREAKPOINT} ⇒ router 解析成 MobileChatView, ` +
             `该组件无 .chat-header。此 viewport 不适用于**桌面端**顶栏回归 ` +
             `(口径错误, 非回归)。如需覆盖移动端顶栏, 应另建 spec 断言 ` +
             `MobileChatView 自己的顶栏类名。`,

@@ -48,7 +48,7 @@ import { ChatDotRound, ArrowDown, ArrowUp, Search, Fold, Expand, Plus, Picture, 
 
 // ===== 3. 项目内组件 =====
 import SessionSidebar from '@/components/chat/SessionSidebar.vue'
-import VoiceRecorder from '@/components/VoiceRecorder.vue'
+import RealtimeVoicePanel from '@/components/RealtimeVoicePanel.vue'
 import SearchPalette from '@/components/chat/SearchPalette.vue'
 import ChatBreadcrumb from '@/components/chat/ChatBreadcrumb.vue'
 import ThinkingModeSwitch from '@/components/chat/ThinkingModeSwitch.vue'
@@ -144,7 +144,7 @@ const {
   selectedImage,
   imagePreviewUrl,
   selectedFile,
-  voiceMode,
+  realtimeVoiceOpen,
   imageInputRef,
   fileInputRef,
   toolPanelOpen,
@@ -154,6 +154,7 @@ const {
   closeLightbox,
   quotedMessage,
   clearQuote,
+  onQuote,
   clearSelectedImage,
   clearSelectedFile,
   formatFileSize,
@@ -175,9 +176,6 @@ const {
   onPickFromKnowledge,
   onToggleWebSearch,
   onSetDeepResearch,
-  onRecordStart,
-  onRecordStop,
-  onRecordError,
   playTTSWrap,
   regenerate,
   onUserEditSend,
@@ -451,13 +449,9 @@ function formatAttachedTime(iso: string): string {
         <el-icon><ArrowUp /></el-icon>
         <span>跳到最早</span>
       </button>
-      <!-- 录音面板 -->
-      <VoiceRecorder
-        v-if="voiceMode"
-        @record-start="onRecordStart"
-        @record-stop="onRecordStop"
-        @record-error="onRecordError"
-      />
+
+      <!-- 实时语音对话（Qwen-Audio-3.1-Live） -->
+      <RealtimeVoicePanel v-model:open="realtimeVoiceOpen" />
 
       <!-- W100 +45 P3-VIRTUAL RETRY: 虚拟滚动分流
            ≤ VIRTUAL_THRESHOLD 全量渲染 (与原 v-for 行为 0 差异)

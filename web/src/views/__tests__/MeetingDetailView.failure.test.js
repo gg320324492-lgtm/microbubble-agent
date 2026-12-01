@@ -99,18 +99,28 @@ describe('MeetingDetailView 失败态 UI', () => {
     expect(detail).not.toContain('last_chunk_index')
     expect(detail).not.toContain('未 stop')
 
-    // 无音频 ⇒ 不能给「重新处理」(后端会 400), 只能引导去上传
+    // 无音频 ⇒ 不能给「重新处理」(后端会 400)，只能走补传/重录。
+    // ⚠️ 2026-11-16 契约变更（837e3be15）：原来是单个「去听会页面上传」跳转，
+    // 现改为就地「补传录音到本会议」（文件选择）+「重新录制」（跳转）两个按钮。
+    // 会议 278 现场证明：只有 4 个实时分片、合并后约 4 秒静音 ⇒ 用户手里有完整录音
+    // 却无处可传，必须先解决「传不进去」，跳转是次要路径。
     const buttons = wrapper.findAll('.failure-actions button')
-    expect(buttons.length).toBe(1)
-    expect(buttons[0].text()).toContain('去听会页面上传')
+    expect(buttons.length).toBe(2)
+    expect(buttons[0].text()).toContain('补传录音到本会议')
+    expect(buttons[1].text()).toContain('重新录制')
+
+    // 不得给「重新处理」—— 无 audio_url 时后端 reprocess 会 400
+    expect(buttons.map((b) => b.text()).join('|')).not.toContain('重新处理')
 
     wrapper.unmount()
   })
 
-  it('② 「去听会页面上传」真的跳到 /meetings/room', async () => {
+  it('② 「重新录制」真的跳到 /meetings/room', async () => {
     const wrapper = await mountView(MEETING_NO_AUDIO)
 
-    await wrapper.find('.failure-actions button').trigger('click')
+    // 补传按钮会打开文件选择框（jsdom 下无真实文件），跳转在第二个按钮上
+    const buttons = wrapper.findAll('.failure-actions button')
+    await buttons[1].trigger('click')
     expect(routerPush).toHaveBeenCalledWith('/meetings/room')
 
     wrapper.unmount()

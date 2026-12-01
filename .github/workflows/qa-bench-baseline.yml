@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   baseline:
-    name: D7 baseline (71 passed, 7 skipped)
+    name: D7 baseline (76 passed, 7 skipped)
     runs-on: ubuntu-24.04   # 钉死: latest 标签将于 2026-10-19 迁 Ubuntu 26, 勿改回
     timeout-minutes: 20
     env:
@@ -97,7 +97,7 @@ jobs:
       #     state wins; the smoke check is gone, not merely satisfied.
       #   - What it verifies now: that the file is still archived as declared. It does
       #     NOT verify the audit definitions -- those assertions never execute.
-      #   - The real 71 PASS + 7 SKIP conservation gate is the next step
+      #   - The real 76 PASS + 7 SKIP conservation gate is the next step
       #     (scripts/ci_qa_bench_baseline.sh); all nine files it guards are live.
       #
       # Both invocations stay fail-loud for genuine breakage:
@@ -139,7 +139,7 @@ jobs:
             fi
           fi
 
-      - name: Run nine-file baseline (71 PASS + 7 SKIP)
+      - name: Run nine-file baseline (76 PASS + 7 SKIP)
         run: bash scripts/ci_qa_bench_baseline.sh
 
       - name: Verify app import
@@ -167,7 +167,7 @@ jobs:
             at ${{ github.sha }}. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set +e
-          MESSAGE="qa-bench D7 baseline failed: expected 71 passed + 7 skipped."
+          MESSAGE="qa-bench D7 baseline failed: expected 76 passed + 7 skipped."
           PR_NUMBER="${{ github.event.pull_request.number }}"
           REPO="${{ github.repository }}"
 

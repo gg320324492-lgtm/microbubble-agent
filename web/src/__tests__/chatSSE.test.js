@@ -103,6 +103,13 @@ describe('sseFetch', () => {
 // ============================================================
 
 describe('RichContent registry', () => {
+  // ⚠️ 这个 describe 块会首次 import registry.ts，而 registry 静态 import 了
+  // 全部 block 组件 —— 其中 ChartBlock 拉进整包 echarts（charts + components +
+  // renderers）。单文件跑约 2s，全量并行跑时 CPU 争抢下会超过默认 5s 超时，
+  // 表现为「偶发 TypeError/超时」而不是断言失败。
+  // 这里测的是映射关系，不是加载性能 ⇒ 显式放宽超时，别让冷加载时间伪装成缺陷。
+  const SLOW_IMPORT_TIMEOUT = 20000
+
   it('type 映射到正确组件', async () => {
     const { resolveBlock } = await import('@/components/chat/blocks/registry')
     expect(resolveBlock('meeting')).toBeDefined()
@@ -110,7 +117,7 @@ describe('RichContent registry', () => {
     expect(resolveBlock('knowledge_ref')).toBeDefined()
     expect(resolveBlock('member')).toBeDefined()
     expect(resolveBlock('fallback')).toBeDefined()
-  })
+  }, SLOW_IMPORT_TIMEOUT)
 
   it('未知 type fallback 到 FallbackBlock', async () => {
     const { resolveBlock } = await import('@/components/chat/blocks/registry')
@@ -119,14 +126,14 @@ describe('RichContent registry', () => {
     // fallback 和未知 type 应该是同一个组件
     const fallback = resolveBlock('fallback')
     expect(fb).toBe(fallback)
-  })
+  }, SLOW_IMPORT_TIMEOUT)
 
   it('registerBlock 动态注册新 type', async () => {
     const { resolveBlock, registerBlock } = await import('@/components/chat/blocks/registry')
     const TestComponent = defineComponent({ name: 'TestComp', render: () => h('div', 'test') })
     registerBlock('test_custom_type', TestComponent)
     expect(resolveBlock('test_custom_type')).toBe(TestComponent)
-  })
+  }, SLOW_IMPORT_TIMEOUT)
 })
 
 

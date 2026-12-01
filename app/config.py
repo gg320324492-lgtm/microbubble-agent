@@ -187,6 +187,37 @@ class Settings(BaseSettings):
     GPU_STREAMING_ASR_ENABLED: bool = True
     GPU_STREAMING_ASR_URL: str = "http://host.docker.internal:8006"
 
+    # ===== 2026-11-30 Qwen-Audio-3.1-Live 实时语音对话 =====
+    # 实测协议细节见 docs/research/2026-11-30-qwen-audio-live-integration-plan.md §1.3
+    # ⚠️ 计费按**连接墙钟时间**（实测：零音频挂 15s 也扣 15s）⇒ 单会话硬超时是必需的保护。
+    REALTIME_VOICE_ENABLED: bool = True
+    REALTIME_VOICE_URL: str = (
+        "wss://maas.qianwenaiapi.com/api-ws/v1/realtime?model=qwen-audio-3.1-live"
+    )
+    # ⚠️ 与 URL 里的 model **不是同一个名字**，写错报 unknown frontend model
+    REALTIME_VOICE_SESSION_MODEL: str = "qwen-audio-3.1-realtime-flash"
+    # API Key 只在 .env（**未入库**）里配，代码与本文件不落任何密钥。
+    # ⚠️ 换机 / 重建 .env 时必须手动同步这一行，否则语音功能静默不可用。
+    REALTIME_VOICE_API_KEY: str = ""
+    # 单条连接的墙钟上限（秒）。按墙钟计费，到点必须强制断开。
+    # 2026-11-30 多轮改造：一次连接内可连续多轮对话。
+    # 300s → 180s（主指挥定）：上游自己就有 180s 用户空闲超时
+    # （`error: user_idle_timeout`），设成 300 也到不了，等于白留一段计费风险；
+    # 取 180 与上游对齐，成本上限明确。
+    # ⚠️ 计费按墙钟，这个值直接决定单次会话的成本上限。
+    REALTIME_VOICE_MAX_SECONDS: int = 180
+    # 轮次空闲上限（秒）：这么久没有任何上游事件 ⇒ 判定本轮结束（连接保持）。
+    # ⚠️ 上游不发任何「本轮结束」事件，只能靠静默判定。
+    REALTIME_VOICE_IDLE_SECONDS: int = 30
+    # 单用户每 5 分钟最多建连次数（防刷）
+    REALTIME_VOICE_MAX_SESSIONS_PER_5MIN: int = 10
+    # 允许语音调用的工具白名单（逗号分隔）。空 = 全部禁用工具调用。
+    REALTIME_VOICE_TOOLS: str = (
+        "query_tasks,query_all_member_tasks,get_task_stats,"
+        "query_meetings,get_recent_meeting_conclusions,get_meeting_detail,"
+        "search_knowledge,query_members,get_member_profile"
+    )
+
     # 2026-10-30 声纹 margin 判据 (CLAUDE.md 类 20.243)
     #
     # 【问题】生产判据是「离**最近**的 anchor < MATCH_THRESHOLD(0.65) 就认」,
