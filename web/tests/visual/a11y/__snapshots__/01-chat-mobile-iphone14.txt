@@ -2,5 +2,5 @@ page: 01-chat  route: /chat
 target: ChatViewSSE.vue
 project: mobile-iphone14
 authed: yes   redirected-to-login: no
-render-evidence: 129:108
+render-evidence: 132:105
 violations: 0

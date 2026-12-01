@@ -324,7 +324,7 @@ watch(
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--mg-on-primary, #fff);
   box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.55);
   animation: lv-pulse 2s infinite;
 }
