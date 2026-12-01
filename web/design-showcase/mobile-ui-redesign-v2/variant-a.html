@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方案 A · 统一语音入口（推荐）</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  /* ===== 方案 A 皮肤层：液态毛玻璃（沿用现有 mg-* 体系，用户已熟悉） ===== */
+  :root {
+    --t-canvas: #efe8fb;
+    --t-bg: #f6f1fe;
+    --t-text: #322940;
+    --t-text-soft: #8a7ba8;
+    --t-text-faint: #6b5fa8;
+    --t-on-user: #ffffff;
+    --t-surface: rgba(255, 255, 255, 0.55);
+    --t-field: rgba(255, 255, 255, 0.7);
+    --t-sheet: rgba(252, 249, 255, 0.94);
+    --t-tabbar: rgba(255, 255, 255, 0.72);
+    --t-press: rgba(124, 107, 216, 0.14);
+    --t-toast: rgba(40, 28, 64, 0.92);
+    --t-hairline: rgba(124, 107, 216, 0.18);
+    --t-accent: #7c6bd8;
+    --t-ok: #34b785;
+    --t-danger: #e26a6a;
+    --t-bubble-ai: rgba(255, 255, 255, 0.66);
+    --t-bubble-user: linear-gradient(135deg, #7c6bd8 0%, #c66bd8 60%, #f08ac0 100%);
+    --t-selected: rgba(124, 107, 216, 0.12);
+  }
+  /* 极光背景：与现有 mg-page 一致 */
+  .phone {
+    background:
+      radial-gradient(130% 70% at 15% -10%, rgba(255, 201, 184, 0.55) 0%, transparent 55%),
+      radial-gradient(120% 80% at 95% 0%, rgba(205, 189, 245, 0.75) 0%, transparent 60%),
+      radial-gradient(120% 90% at 50% 120%, rgba(189, 235, 217, 0.5) 0%, transparent 60%),
+      #f4effb;
+  }
+  /* A 专属：输入栏唯一麦克风按钮（点按听写 / 长按实时） */
+  #quick-mic {
+    flex-shrink: 0;
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: 50%;
+    border: 0;
+    background: transparent;
+    color: var(--t-text-soft);
+    font-size: 1.25rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  #quick-mic:active { background: var(--t-press); color: var(--t-accent); }
+</style>
+</head>
+<body data-variant="A">
+<div class="stage">
+  <aside class="stage-side">
+    <h1>方案 A · 统一语音入口</h1>
+    <p class="stage-sub">推荐 · 沿用液态毛玻璃，视觉最贴近现状，改动最小</p>
+    <ul class="stage-notes">
+      <li><b>一个麦克风，两种交互</b>删掉 header 上的重复麦克风。输入栏唯一 🎤：短按 = 快速听写（ASR→文字），长按 = 实时语音对话（Qwen Live）。语义不混、按钮唯一。</li>
+      <li><b>顶部单行</b>标题「小气」与「在线/生成中」同行排布，状态点不再上下错位。</li>
+      <li><b>低频按钮收纳</b>「AI 记住了什么」「主题切换」从顶部撤下，收进模式面板与设置页，顶部只剩「会话」一个图标。</li>
+      <li><b>模型文案订正</b>三档统一 MiniMax M3.1 线上模型，不再出现 Qwen3-8B / DeepSeek-R1。</li>
+      <li><b>排版抗缩放</b>全 rem + clamp 根字号 + flex 子项 min-width:0 截断三件套，系统放大字号不重叠。</li>
+    </ul>
+    <a class="stage-link" href="index.html">← 返回方案总览</a>
+  </aside>
+
+  <div class="phone">
+    <div class="statusbar"><span>09:58</span><span>5G · ▮▮▮▮</span></div>
+
+    <!-- 聊天页 -->
+    <section class="page page-chat" data-page="chat">
+      <header class="hdr">
+        <button class="icon-btn" id="mobile-header-menu" aria-label="打开会话列表" data-toast="打开会话列表（演示）"><span>☰</span></button>
+        <div class="hdr-titleblock">
+          <div class="hdr-title">小气</div>
+          <div class="hdr-status"><span class="dot" id="hdr-status-dot"></span><span id="hdr-status-text">在线</span></div>
+        </div>
+      </header>
+
+      <main class="chat" id="messages" aria-label="消息列表"></main>
+
+      <footer class="inputbar">
+        <div class="chip-row">
+          <button class="mode-chip" id="mode-chip" aria-label="切换思考模式">
+            <span>🖥</span><span class="chip-name">平衡</span>
+            <span class="chip-model">MiniMax M3.1</span><span class="chip-caret">▾</span>
+          </button>
+        </div>
+        <div class="input-row">
+          <button class="attach-btn" id="attach-btn" aria-label="添加附件">＋</button>
+          <textarea id="input-text" rows="1" placeholder="问问小气…（短按 🎤 听写 / 长按实时对话）" aria-label="消息输入"></textarea>
+          <button id="quick-mic" aria-label="语音：短按听写，长按实时对话">🎤</button>
+          <button class="send-btn is-off" id="send-btn" aria-label="发送">➤</button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- 首页 -->
+    <section class="page" data-page="dashboard" hidden>
+      <div class="page-head"><h1>首页</h1><p class="page-sub">12月01日 · 星期一</p></div>
+      <div class="page-body">
+        <div class="stat-grid">
+          <div class="stat"><div class="s-num">3</div><div class="s-lab">进行中</div></div>
+          <div class="stat"><div class="s-num">12</div><div class="s-lab">已完成</div></div>
+          <div class="stat"><div class="s-num">1</div><div class="s-lab">逾期</div></div>
+        </div>
+        <div class="card"><h2>待办速览</h2></div>
+        <button class="row-item"><span class="r-ico">🧪</span><span class="r-body"><span class="r-title">正式实验（臭氧中试）</span><span class="r-sub">高优先级 · 9/15 截止</span></span><span class="r-go">›</span></button>
+        <button class="row-item"><span class="r-ico">📝</span><span class="r-body"><span class="r-title">周会纪要整理</span><span class="r-sub">进行中 · 今天截止</span></span><span class="r-go">›</span></button>
+      </div>
+    </section>
+
+    <!-- 听会 -->
+    <section class="page" data-page="meetings" hidden>
+      <div class="page-head"><h1>会议管理</h1></div>
+      <button class="rec-pill" data-toast="正在听会（ID 298），点击回到录音页"><span class="rec-dot"></span>正在听会 · 12:34</button>
+      <div class="page-body">
+        <button class="row-item"><span class="r-ico">🕘</span><span class="r-body"><span class="r-title">例行组会</span><span class="r-sub">12月01日 09:58 · 已完成</span></span><span class="r-go">›</span></button>
+        <button class="row-item"><span class="r-ico">🕘</span><span class="r-body"><span class="r-title">超声功率对照组评审</span><span class="r-sub">11月23日 · 已完成</span></span><span class="r-go">›</span></button>
+      </div>
+    </section>
+
+    <!-- 任务 -->
+    <section class="page" data-page="tasks" hidden>
+      <div class="page-head"><h1>任务</h1></div>
+      <div class="page-body">
+        <button class="row-item"><span class="r-ico">▢</span><span class="r-body"><span class="r-title">搭建膜法、电化学、超声实验平台</span><span class="r-sub">进行中 · 高</span></span><span class="r-go">›</span></button>
+        <button class="row-item"><span class="r-ico">▢</span><span class="r-body"><span class="r-title">臭氧气泡杀菌率统计</span><span class="r-sub">进行中 · 中</span></span><span class="r-go">›</span></button>
+      </div>
+    </section>
+
+    <!-- 我的 -->
+    <section class="page" data-page="settings" hidden>
+      <div class="page-head"><h1>我的</h1></div>
+      <div class="page-body">
+        <button class="row-item"><span class="r-ico">🧠</span><span class="r-body"><span class="r-title">AI 记住了什么</span><span class="r-sub">上下文与长期记忆</span></span><span class="r-go">›</span></button>
+        <button class="row-item"><span class="r-ico">🌙</span><span class="r-body"><span class="r-title">外观</span><span class="r-sub">跟随系统 · 深色</span></span><span class="r-go">›</span></button>
+        <button class="row-item"><span class="r-ico">🔑</span><span class="r-body"><span class="r-title">声纹录入</span><span class="r-sub">已录入</span></span><span class="r-go">›</span></button>
+      </div>
+    </section>
+
+    <!-- TabBar：对话居中 -->
+    <nav class="tabbar" aria-label="主导航">
+      <button class="tab" data-tab="dashboard" aria-label="首页"><span class="t-ico">⌂</span><span class="t-lab">首页</span></button>
+      <button class="tab" data-tab="meetings" aria-label="听会"><span class="t-ico">🎙</span><span class="t-lab">听会</span></button>
+      <button class="tab active" data-tab="chat" aria-label="对话"><span class="t-ico">💬</span><span class="t-lab">对话</span></button>
+      <button class="tab" data-tab="tasks" aria-label="任务"><span class="t-ico">☰</span><span class="t-lab">任务</span></button>
+      <button class="tab" data-tab="settings" aria-label="我的"><span class="t-ico">👤</span><span class="t-lab">我的</span></button>
+    </nav>
+
+    <!-- 弹层 -->
+    <div class="sheet-mask" id="sheet-mask"></div>
+    <div class="sheet" data-sheet="mode">
+      <div class="sheet-grab"></div>
+      <h3>思考模式</h3>
+      <button class="mode-opt" data-key="fast"><span class="m-ico">⚡</span><span class="m-body"><span class="m-name">快速</span><span class="m-desc" style="display:block">跳过计划与工具循环 · 响应最快</span></span><span class="m-check"></span></button>
+      <button class="mode-opt selected" data-key="balanced"><span class="m-ico">🖥</span><span class="m-body"><span class="m-name">平衡</span><span class="m-desc" style="display:block">完整 Agent 流程 + 自评 · 默认档</span></span><span class="m-check">✓</span></button>
+      <button class="mode-opt" data-key="deep"><span class="m-ico">✨</span><span class="m-body"><span class="m-name">深度</span><span class="m-desc" style="display:block">深度推理 + 质量控制 · 每小时限 30 次</span></span><span class="m-check"></span></button>
+      <p style="font-size:0.75rem;color:var(--t-text-soft);text-align:center;margin:0.6rem 0 0">三档均为线上模型 · MiniMax M3.1 Flash</p>
+    </div>
+
+    <div class="sheet" data-sheet="attach">
+      <div class="sheet-grab"></div>
+      <h3>添加内容</h3>
+      <button class="attach-item row-item" data-label="图片"><span class="r-ico">🖼</span><span class="r-title">上传图片</span><span class="r-go">›</span></button>
+      <button class="attach-item row-item" data-label="文件"><span class="r-ico">📎</span><span class="r-title">上传文件</span><span class="r-go">›</span></button>
+      <button class="attach-item row-item" data-label="知识库"><span class="r-ico">📚</span><span class="r-title">从知识库引用</span><span class="r-go">›</span></button>
+    </div>
+
+    <div class="sheet voice-drawer" data-sheet="voice">
+      <div class="sheet-grab"></div>
+      <div class="v-head">
+        <div class="v-orb stopped" id="v-orb">🎙</div>
+        <div style="min-width:0"><div class="v-title">实时语音对话</div><div class="v-sub">Qwen 线上实时模型 · 可打断</div></div>
+        <button class="icon-btn v-close" id="v-end" aria-label="关闭">✕</button>
+      </div>
+      <div class="v-transcript" id="v-transcript"><p class="v-line">点下方「开始说话」，我会实时听到你并回答。</p></div>
+      <div class="v-actions">
+        <button class="v-act" id="v-stop"><span class="v-act-ico">⏹</span>结束并转写</button>
+        <button class="v-act primary" id="v-start"><span class="v-act-ico">🎙</span>开始说话</button>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status"></div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

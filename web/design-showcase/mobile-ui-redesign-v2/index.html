@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>移动端 UI 重设计 · 4 版可交互方案</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "PingFang SC", "HarmonyOS Sans SC", "Noto Sans CJK SC", system-ui, sans-serif;
+    background: #f2eefb;
+    color: #322940;
+    letter-spacing: normal;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 72rem; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
+  h1 { font-size: 2rem; letter-spacing: 0.01em; margin: 0 0 0.4rem; }
+  .sub { color: #8a7ba8; margin: 0 0 1.8rem; font-size: 1rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1.2rem; }
+  a.card {
+    display: block;
+    text-decoration: none;
+    color: inherit;
+    background: #fff;
+    border: 1px solid rgba(124,107,216,0.22);
+    border-radius: 1rem;
+    padding: 1.4rem;
+    transition: transform 0.15s, box-shadow 0.15s;
+    overflow-wrap: break-word;
+  }
+  a.card:hover, a.card:focus-visible {
+    transform: translateY(-0.25rem);
+    box-shadow: 0 1rem 2.4rem rgba(124,107,216,0.22);
+    outline: none;
+  }
+  .tag {
+    display: inline-block;
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 0.2rem 0.6rem;
+    border-radius: 2rem;
+    margin-bottom: 0.6rem;
+  }
+  .tag.a { background: rgba(124,107,216,0.16); color: #5b4cb8; }
+  .tag.b { background: rgba(26,26,46,0.1); color: #1a1a2e; }
+  .tag.c { background: rgba(255,122,92,0.15); color: #d05a3a; }
+  .tag.d { background: rgba(139,123,216,0.18); color: #4a3e85; }
+  .card h2 { font-size: 1.2rem; margin: 0 0 0.5rem; letter-spacing: normal; }
+  .card p { font-size: 0.9rem; color: #8a7ba8; margin: 0 0 0.8rem; }
+  .card ul { margin: 0; padding-left: 1.1rem; font-size: 0.85rem; color: #6b5f8a; }
+  .card li { margin: 0.2rem 0; }
+  .card .go { margin-top: 0.9rem; font-weight: 700; color: #5b4cb8; font-size: 0.9rem; }
+  .rule {
+    margin-top: 2.2rem;
+    background: #fff;
+    border: 1px solid rgba(124,107,216,0.22);
+    border-radius: 1rem;
+    padding: 1.4rem 1.6rem;
+    font-size: 0.9rem;
+  }
+  .rule h3 { margin: 0 0 0.6rem; font-size: 1rem; }
+  .rule ol { margin: 0; padding-left: 1.3rem; color: #6b5f8a; }
+  .rule li { margin: 0.35rem 0; overflow-wrap: break-word; }
+  .rule code {
+    background: #f2eefb;
+    border-radius: 0.3rem;
+    padding: 0.05rem 0.35rem;
+    font-size: 0.85em;
+    color: #5b4cb8;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>移动端 UI 重设计 · 4 版可交互方案</h1>
+  <p class="sub">2026-12-01 · 每版都是完整可点的界面：TabBar 切页、输入发送、思考模式、实时语音抽屉、附件面板全部可操作。定稿后按对应方案落实功能。</p>
+
+  <div class="grid">
+    <a class="card" href="variant-a.html">
+      <span class="tag a">A · 推荐</span>
+      <h2>统一语音入口</h2>
+      <p>液态毛玻璃（现状体系）· 改动最小、用户零学习成本</p>
+      <ul>
+        <li>输入栏唯一 🎤：短按听写，长按实时对话</li>
+        <li>header 只剩「会话」一个图标，顶部单行不错位</li>
+        <li>「AI 记住了什么 / 主题」撤出顶部 → 我的 / 设置</li>
+      </ul>
+      <span class="go">打开体验 →</span>
+    </a>
+
+    <a class="card" href="variant-b.html">
+      <span class="tag b">B</span>
+      <h2>TabBar 中央悬浮语音</h2>
+      <p>极简白 · 语音升级为一等公民，全应用任何页面一键唤起</p>
+      <ul>
+        <li>底部导航中央凸起 🎙，对话 tab 让位</li>
+        <li>输入栏彻底无麦克风（＋/文本/发送 三件）</li>
+        <li>高对比去玻璃，白底黑字</li>
+      </ul>
+      <span class="go">打开体验 →</span>
+    </a>
+
+    <a class="card" href="variant-c.html">
+      <span class="tag c">C</span>
+      <h2>文字语义双入口</h2>
+      <p>温暖纸感 · 零图标歧义，每个入口直接告诉你是谁</p>
+      <ul>
+        <li>输入栏只有文本框 + 发送，零图标</li>
+        <li>「听写 · 快」与「实时对话 · 双向」文字胶囊并排</li>
+        <li>珊瑚橙主色，与现有设计令牌同源</li>
+      </ul>
+      <span class="go">打开体验 →</span>
+    </a>
+
+    <a class="card" href="variant-d.html">
+      <span class="tag d">D</span>
+      <h2>位置分离 + 双标签</h2>
+      <p>深色夜航 · 两种语音各占其位，双保险不混淆</p>
+      <ul>
+        <li>顶部常驻「实时对话」胶囊（绿活点，随时可喊）</li>
+        <li>输入栏「🎙 录音转写」文字按钮（单向快）</li>
+        <li>暗色主题，长录音夜间场景舒适</li>
+      </ul>
+      <span class="go">打开体验 →</span>
+    </a>
+  </div>
+
+  <div class="rule">
+    <h3>四版共用的底层排版纪律（你要求的「从底层选好语法」）</h3>
+    <ol>
+      <li><b>全 rem 排版</b>：所有尺寸走 <code>rem</code>，根字号 <code>clamp(15px, 0.4rem + 0.5vw, 17px)</code> 随屏幕流动 —— 系统/浏览器放大字号时，图标、触控目标、卡片等比缩放，不会重叠。</li>
+      <li><b>flex 子项截断三件套</b>：凡 flex 内文字容器 <code>min-width:0 + white-space:nowrap + text-overflow:ellipsis</code>，长标题（如「实验系统建设、无人船识别与阶段评审准备」）绝不撑破、绝不叠字。</li>
+      <li><b>中文字距 = 0</b>：<code>letter-spacing: normal</code>（不加字距，中文加字距会破坏字体度量、放大后更散）；正文行高 1.55，标题 1.3。</li>
+      <li><b>触控目标 ≥ 44px</b>（2.75rem），<code>-webkit-tap-highlight-color: transparent</code>，iOS 安全区 <code>env(safe-area-inset-bottom)</code> 兜底。</li>
+      <li><b>语义不混</b>：单向听写（ASR→文字→发送）与双向实时对话（可打断）是两种功能，任何方案都不允许用同一个无标签的麦克风图标指代两者；低频功能（AI 记忆、主题）不进聊天顶部。</li>
+      <li><b>模型文案</b>：思考模式三档统一为线上模型（MiniMax M3.1 Flash），移除 Qwen3-8B / DeepSeek-R1 旧文案。</li>
+    </ol>
+  </div>
+</div>
+</body>
+</html>

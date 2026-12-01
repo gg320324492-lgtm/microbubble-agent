@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方案 D · 位置分离 + 双标签</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  /* ===== 方案 D 皮肤层：深色夜航（暗色，语音常驻顶部） ===== */
+  :root {
+    --t-canvas: #14111f;
+    --t-bg: #171325;
+    --t-text: #ece8f7;
+    --t-text-soft: #a79bc4;
+    --t-text-faint: #7f7398;
+    --t-on-user: #ffffff;
+    --t-surface: #221d33;
+    --t-field: #221d33;
+    --t-sheet: #201b30;
+    --t-tabbar: rgba(23, 19, 37, 0.86);
+    --t-press: rgba(236, 232, 247, 0.1);
+    --t-toast: #ece8f7;
+    --t-hairline: #342d4b;
+    --t-accent: #8b7bd8;
+    --t-ok: #4ccf9a;
+    --t-danger: #ff7a7a;
+    --t-bubble-ai: #241f38;
+    --t-bubble-user: #7c6bd8;
+    --t-selected: rgba(139, 123, 216, 0.22);
+    /* 深色下 toast 文字反白 */
+  }
+  .phone {
+    background:
+      radial-gradient(120% 60% at 80% -10%, rgba(124, 107, 216, 0.4) 0%, transparent 55%),
+      radial-gradient(120% 70% at 10% 110%, rgba(198, 107, 216, 0.28) 0%, transparent 55%),
+      #171325;
+  }
+  .toast { color: #1a1626; }
+  .v-orb { background: var(--t-accent); }
+
+  /* D 核心：顶部「实时对话」常驻胶囊（明确文字 + 麦克风图标，位置在 header 右侧）
+     与输入栏的「录音转写」（文字标注按钮）空间分离，各自带标签，杜绝双图标混淆 */
+  .hdr {
+    justify-content: flex-start;
+  }
+  #hdr-live {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    border: 0;
+    background: linear-gradient(135deg, #7c6bd8, #c66bd8);
+    color: #fff;
+    border-radius: 2rem;
+    padding: 0.45rem 0.9rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    cursor: pointer;
+    min-width: 0;
+    box-shadow: 0 0.4rem 1.1rem rgba(124, 107, 216, 0.45);
+  }
+  #hdr-live .live-dot {
+    width: 0.45rem; height: 0.45rem; border-radius: 50%;
+    background: #4ccf9a; flex-shrink: 0;
+    box-shadow: 0 0 0 0 rgba(76, 207, 154, 0.6);
+    animation: live-pulse 1.6s ease-out infinite;
+  }
+  @keyframes live-pulse { 70% { box-shadow: 0 0 0 0.5rem rgba(76,207,154,0); } }
+  #hdr-live:active { transform: scale(0.97); }
+
+  /* 输入栏里的「录音转写」文字按钮（单向快） */
+  .dictate-btn {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    border: 1px solid var(--t-hairline);
+    background: var(--t-field);
+    color: var(--t-text);
+    border-radius: 2rem;
+    padding: 0.4rem 0.7rem;
+    font-size: 0.75rem;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .dictate-btn .d-hint {
+    color: var(--t-text-soft);
+    font-size: 0.6875rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dictate-btn:active { background: var(--t-selected); }
+</style>
+</head>
+<body data-variant="D">
+<div class="stage">
+  <aside class="stage-side">
+    <h1>方案 D · 位置分离 + 双标签</h1>
+    <p class="stage-sub">两种语音放在**不同位置**、各自带文字标签，双保险不混淆</p>
+    <ul class="stage-notes">
+      <li><b>顶部常驻「实时对话」胶囊</b>带绿色活点，强调"随时能喊"（呼应设计文档 Phase 2 会中助手表态）。点它打开实时双向面板。</li>
+      <li><b>输入栏保留「🎙 录音转写」文字按钮</b>（单向、快）。位置与语义都和顶部胶囊分开 —— 顶部=双向对话，底部=单向听写。</li>
+      <li><b>深色夜航主题</b>，长录音/夜间场景舒适，语音胶囊在暗色下最醒目。</li>
+      <li><b>模型文案订正</b>MiniMax M3.1 线上模型。</li>
+    </ul>
+    <a class="stage-link" href="index.html">← 返回方案总览</a>
+  </aside>
+
+  <div class="phone">
+    <div class="statusbar"><span>09:58</span><span>5G · ▮▮▮▮</span></div>
+
+    <section class="page page-chat" data-page="chat">
+      <header class="hdr">
+        <button class="icon-btn" aria-label="打开会话列表" data-toast="打开会话列表（演示）">☰</button>
+        <div class="hdr-titleblock">
+          <div class="hdr-title">小气</div>
+          <div class="hdr-status"><span class="dot" id="hdr-status-dot"></span><span id="hdr-status-text">在线</span></div>
+        </div>
+        <button id="hdr-live" aria-label="实时语音对话"><span class="live-dot"></span>实时对话</button>
+      </header>
+
+      <main class="chat" id="messages" aria-label="消息列表"></main>
+
+      <footer class="inputbar">
+        <div class="chip-row">
+          <button class="mode-chip" id="mode-chip" aria-label="切换思考模式">
+            <span>🖥</span><span class="chip-name">平衡</span>
+            <span class="chip-model">MiniMax M3.1</span><span class="chip-caret">▾</span>
+          </button>
+          <button class="dictate-btn" id="chip-dictate"><span>🎙</span><span>录音转写</span><span class="d-hint">单向 · 快</span></button>
+        </div>
+        <div class="input-row">
+          <button class="attach-btn" id="attach-btn" aria-label="添加附件">＋</button>
+          <textarea id="input-text" rows="1" placeholder="问问小气…（右上「实时对话」双向 / 上方「录音转写」单向）" aria-label="消息输入"></textarea>
+          <button class="send-btn is-off" id="send-btn" aria-label="发送">➤</button>
+        </div>
+      </footer>
+    </section>
+
+    <section class="page" data-page="dashboard" hidden>
+      <div class="page-head"><h1>首页</h1><p class="page-sub">12月01日 · 星期一</p></div>
+      <div class="page-body">
+        <div class="stat-grid">
+          <div class="stat"><div class="s-num">3</div><div class="s-lab">进行中</div></div>
+          <div class="stat"><div class="s-num">12</div><div class="s-lab">已完成</div></div>
+          <div class="stat"><div class="s-num">1</div><div class="s-lab">逾期</div></div>
+        </div>
+        <button class="row-item"><span class="r-ico">🧪</span><span class="r-body"><span class="r-title">正式实验（臭氧中试）</span><span class="r-sub">高优先级 · 9/15 截止</span></span><span class="r-go">›</span></button>
+      </div>
+    </section>
+
+    <section class="page" data-page="meetings" hidden>
+      <div class="page-head"><h1>会议管理</h1></div>
+      <button class="rec-pill" data-toast="正在听会（ID 298），点击回到录音页"><span class="rec-dot"></span>正在听会 · 12:34</button>
+      <div class="page-body">
+        <button class="row-item"><span class="r-ico">🕘</span><span class="r-body"><span class="r-title">例行组会</span><span class="r-sub">12月01日 · 已完成</span></span><span class="r-go">›</span></button>
+      </div>
+    </section>
+
+    <section class="page" data-page="tasks" hidden>
+      <div class="page-head"><h1>任务</h1></div>
+      <div class="page-body">
+        <button class="row-item"><span class="r-ico">▢</span><span class="r-body"><span class="r-title">搭建膜法、电化学、超声实验平台</span><span class="r-sub">进行中 · 高</span></span><span class="r-go">›</span></button>
+      </div>
+    </section>
+
+    <section class="page" data-page="settings" hidden>
+      <div class="page-head"><h1>我的</h1></div>
+      <div class="page-body">
+        <button class="row-item"><span class="r-ico">🧠</span><span class="r-body"><span class="r-title">AI 记住了什么</span><span class="r-sub">上下文与长期记忆</span></span><span class="r-go">›</span></button>
+        <button class="row-item"><span class="r-ico">☀️</span><span class="r-body"><span class="r-title">外观</span><span class="r-sub">深色</span></span><span class="r-go">›</span></button>
+      </div>
+    </section>
+
+    <nav class="tabbar" aria-label="主导航">
+      <button class="tab" data-tab="dashboard" aria-label="首页"><span class="t-ico">⌂</span><span class="t-lab">首页</span></button>
+      <button class="tab" data-tab="meetings" aria-label="听会"><span class="t-ico">🎙</span><span class="t-lab">听会</span></button>
+      <button class="tab active" data-tab="chat" aria-label="对话"><span class="t-ico">💬</span><span class="t-lab">对话</span></button>
+      <button class="tab" data-tab="tasks" aria-label="任务"><span class="t-ico">☰</span><span class="t-lab">任务</span></button>
+      <button class="tab" data-tab="settings" aria-label="我的"><span class="t-ico">👤</span><span class="t-lab">我的</span></button>
+    </nav>
+
+    <div class="sheet-mask" id="sheet-mask"></div>
+    <div class="sheet" data-sheet="mode">
+      <div class="sheet-grab"></div>
+      <h3>思考模式</h3>
+      <button class="mode-opt" data-key="fast"><span class="m-ico">⚡</span><span class="m-body"><span class="m-name">快速</span><span class="m-desc" style="display:block">跳过计划与工具循环 · 响应最快</span></span><span class="m-check"></span></button>
+      <button class="mode-opt selected" data-key="balanced"><span class="m-ico">🖥</span><span class="m-body"><span class="m-name">平衡</span><span class="m-desc" style="display:block">完整 Agent 流程 + 自评 · 默认档</span></span><span class="m-check">✓</span></button>
+      <button class="mode-opt" data-key="deep"><span class="m-ico">✨</span><span class="m-body"><span class="m-name">深度</span><span class="m-desc" style="display:block">深度推理 + 质量控制 · 每小时限 30 次</span></span><span class="m-check"></span></button>
+      <p style="font-size:0.75rem;color:var(--t-text-soft);text-align:center;margin:0.6rem 0 0">三档均为线上模型 · MiniMax M3.1 Flash</p>
+    </div>
+
+    <div class="sheet" data-sheet="attach">
+      <div class="sheet-grab"></div>
+      <h3>添加内容</h3>
+      <button class="attach-item row-item" data-label="图片"><span class="r-ico">🖼</span><span class="r-title">上传图片</span><span class="r-go">›</span></button>
+      <button class="attach-item row-item" data-label="文件"><span class="r-ico">📎</span><span class="r-title">上传文件</span><span class="r-go">›</span></button>
+    </div>
+
+    <div class="sheet voice-drawer" data-sheet="voice">
+      <div class="sheet-grab"></div>
+      <div class="v-head">
+        <div class="v-orb stopped" id="v-orb">🎙</div>
+        <div style="min-width:0"><div class="v-title">实时语音对话</div><div class="v-sub">Qwen 线上实时模型 · 可打断</div></div>
+        <button class="icon-btn v-close" id="v-end" aria-label="关闭">✕</button>
+      </div>
+      <div class="v-transcript" id="v-transcript"><p class="v-line">点下方「开始说话」，我会实时听到你并回答。</p></div>
+      <div class="v-actions">
+        <button class="v-act" id="v-stop"><span class="v-act-ico">⏹</span>结束并转写</button>
+        <button class="v-act primary" id="v-start"><span class="v-act-ico">🎙</span>开始说话</button>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status"></div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

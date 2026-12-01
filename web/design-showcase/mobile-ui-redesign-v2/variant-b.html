@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方案 B · TabBar 中央悬浮语音</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  /* ===== 方案 B 皮肤层：极简白（去玻璃感，高对比） ===== */
+  :root {
+    --t-canvas: #e8e8ee;
+    --t-bg: #ffffff;
+    --t-text: #1a1a2e;
+    --t-text-soft: #6b6b80;
+    --t-text-faint: #9a9ab0;
+    --t-on-user: #ffffff;
+    --t-surface: #f5f5fa;
+    --t-field: #f5f5fa;
+    --t-sheet: #ffffff;
+    --t-tabbar: #ffffff;
+    --t-press: rgba(26, 26, 46, 0.08);
+    --t-toast: #1a1a2e;
+    --t-hairline: #e6e6f0;
+    --t-accent: #1a1a2e;
+    --t-ok: #1f9d63;
+    --t-danger: #d64545;
+    --t-bubble-ai: #f5f5fa;
+    --t-bubble-user: #1a1a2e;
+    --t-selected: rgba(26, 26, 46, 0.07);
+  }
+  .phone { background: #fff; }
+  .chat { background:
+    linear-gradient(180deg, #fafaff 0%, #ffffff 30%); }
+
+  /* B 专属：TabBar 中央凸起语音按钮 —— 全应用唯一语音入口，悬浮于 TabBar 之上 */
+  .tabbar { position: relative; }
+  #voice-dock {
+    position: absolute;
+    left: 50%;
+    top: -1.15rem;
+    transform: translateX(-50%);
+    width: 3.9rem;
+    height: 3.9rem;
+    border-radius: 50%;
+    border: 4px solid #fff;
+    background: #1a1a2e;
+    color: #fff;
+    font-size: 1.45rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 3;
+    box-shadow: 0 0.6rem 1.6rem rgba(26, 26, 46, 0.35);
+    transition: transform 0.15s;
+  }
+  #voice-dock:active { transform: translateX(-50%) scale(0.94); }
+  /* 中央 tab（对话）给悬浮按钮让位：下移标签 */
+  .tab[data-tab="chat"] { padding-top: 1rem; }
+</style>
+</head>
+<body data-variant="B">
+<div class="stage">
+  <aside class="stage-side">
+    <h1>方案 B · 中央悬浮语音</h1>
+    <p class="stage-sub">语音是全应用一级入口，物理上唯一</p>
+    <ul class="stage-notes">
+      <li><b>TabBar 中央凸起 🎙</b>是全局唯一语音按钮（长按说话 → 实时对话），对话 tab 让位。任何页面（首页/听会/任务）都能一键唤起语音，符合「会中随时可喊」的设计意图。</li>
+      <li><b>输入栏无麦克风</b>只有 ＋附件 / 输入框 / 发送，双麦克风冲突从结构上消失。</li>
+      <li><b>高对比极简</b>去掉毛玻璃，白底黑字，阅读最舒服；状态点与标题同行。</li>
+      <li><b>模型文案订正</b>MiniMax M3.1 线上模型。</li>
+    </ul>
+    <a class="stage-link" href="index.html">← 返回方案总览</a>
+  </aside>
+
+  <div class="phone">
+    <div class="statusbar"><span>09:58</span><span>5G · ▮▮▮▮</span></div>
+
+    <section class="page page-chat" data-page="chat">
+      <header class="hdr" style="border-bottom:1px solid var(--t-hairline)">
+        <button class="icon-btn" aria-label="打开会话列表" data-toast="打开会话列表（演示）">☰</button>
+        <div class="hdr-titleblock">
+          <div class="hdr-title">小气</div>
+          <div class="hdr-status"><span class="dot" id="hdr-status-dot"></span><span id="hdr-status-text">在线</span></div>
+        </div>
+      </header>
+      <main class="chat" id="messages" aria-label="消息列表"></main>
+      <footer class="inputbar">
+        <div class="chip-row">
+          <button class="mode-chip" id="mode-chip" aria-label="切换思考模式">
+            <span>🖥</span><span class="chip-name">平衡</span>
+            <span class="chip-model">MiniMax M3.1</span><span class="chip-caret">▾</span>
+          </button>
+        </div>
+        <div class="input-row">
+          <button class="attach-btn" id="attach-btn" aria-label="添加附件">＋</button>
+          <textarea id="input-text" rows="1" placeholder="问问小气…（底部 🎤 语音，长按实时对话）" aria-label="消息输入"></textarea>
+          <button class="send-btn is-off" id="send-btn" aria-label="发送">➤</button>
+        </div>
+      </footer>
+    </section>
+
+    <section class="page" data-page="dashboard" hidden>
+      <div class="page-head"><h1>首页</h1><p class="page-sub">12月01日 · 星期一</p></div>
+      <div class="page-body">
+        <div class="stat-grid">
+          <div class="stat"><div class="s-num">3</div><div class="s-lab">进行中</div></div>
+          <div class="stat"><div class="s-num">12</div><div class="s-lab">已完成</div></div>
+          <div class="stat"><div class="s-num">1</div><div class="s-lab">逾期</div></div>
+        </div>
+        <button class="row-item"><span class="r-ico">🧪</span><span class="r-body"><span class="r-title">正式实验（臭氧中试）</span><span class="r-sub">高优先级 · 9/15 截止</span></span><span class="r-go">›</span></button>
+      </div>
+    </section>
+
+    <section class="page" data-page="meetings" hidden>
+      <div class="page-head"><h1>会议管理</h1></div>
+      <button class="rec-pill" data-toast="正在听会（ID 298），点击回到录音页"><span class="rec-dot"></span>正在听会 · 12:34</button>
+      <div class="page-body">
+        <button class="row-item"><span class="r-ico">🕘</span><span class="r-body"><span class="r-title">例行组会</span><span class="r-sub">12月01日 · 已完成</span></span><span class="r-go">›</span></button>
+      </div>
+    </section>
+
+    <section class="page" data-page="tasks" hidden>
+      <div class="page-head"><h1>任务</h1></div>
+      <div class="page-body">
+        <button class="row-item"><span class="r-ico">▢</span><span class="r-body"><span class="r-title">搭建膜法、电化学、超声实验平台</span><span class="r-sub">进行中 · 高</span></span><span class="r-go">›</span></button>
+      </div>
+    </section>
+
+    <section class="page" data-page="settings" hidden>
+      <div class="page-head"><h1>我的</h1></div>
+      <div class="page-body">
+        <button class="row-item"><span class="r-ico">🧠</span><span class="r-body"><span class="r-title">AI 记住了什么</span><span class="r-sub">上下文与长期记忆</span></span><span class="r-go">›</span></button>
+        <button class="row-item"><span class="r-ico">🌙</span><span class="r-body"><span class="r-title">外观</span><span class="r-sub">跟随系统</span></span><span class="r-go">›</span></button>
+      </div>
+    </section>
+
+    <nav class="tabbar" aria-label="主导航">
+      <button class="tab" data-tab="dashboard" aria-label="首页"><span class="t-ico">⌂</span><span class="t-lab">首页</span></button>
+      <button class="tab" data-tab="meetings" aria-label="听会"><span class="t-ico">🎙</span><span class="t-lab">听会</span></button>
+      <button class="tab active" data-tab="chat" aria-label="对话"><span class="t-ico"></span><span class="t-lab">对话</span></button>
+      <button class="tab" data-tab="tasks" aria-label="任务"><span class="t-ico">☰</span><span class="t-lab">任务</span></button>
+      <button class="tab" data-tab="settings" aria-label="我的"><span class="t-ico">👤</span><span class="t-lab">我的</span></button>
+      <button id="voice-dock" aria-label="语音：短按听写，长按实时对话">🎙</button>
+    </nav>
+
+    <div class="sheet-mask" id="sheet-mask"></div>
+    <div class="sheet" data-sheet="mode">
+      <div class="sheet-grab"></div>
+      <h3>思考模式</h3>
+      <button class="mode-opt" data-key="fast"><span class="m-ico">⚡</span><span class="m-body"><span class="m-name">快速</span><span class="m-desc" style="display:block">跳过计划与工具循环 · 响应最快</span></span><span class="m-check"></span></button>
+      <button class="mode-opt selected" data-key="balanced"><span class="m-ico">🖥</span><span class="m-body"><span class="m-name">平衡</span><span class="m-desc" style="display:block">完整 Agent 流程 + 自评 · 默认档</span></span><span class="m-check">✓</span></button>
+      <button class="mode-opt" data-key="deep"><span class="m-ico">✨</span><span class="m-body"><span class="m-name">深度</span><span class="m-desc" style="display:block">深度推理 + 质量控制 · 每小时限 30 次</span></span><span class="m-check"></span></button>
+      <p style="font-size:0.75rem;color:var(--t-text-soft);text-align:center;margin:0.6rem 0 0">三档均为线上模型 · MiniMax M3.1 Flash</p>
+    </div>
+
+    <div class="sheet" data-sheet="attach">
+      <div class="sheet-grab"></div>
+      <h3>添加内容</h3>
+      <button class="attach-item row-item" data-label="图片"><span class="r-ico">🖼</span><span class="r-title">上传图片</span><span class="r-go">›</span></button>
+      <button class="attach-item row-item" data-label="文件"><span class="r-ico">📎</span><span class="r-title">上传文件</span><span class="r-go">›</span></button>
+    </div>
+
+    <div class="sheet voice-drawer" data-sheet="voice">
+      <div class="sheet-grab"></div>
+      <div class="v-head">
+        <div class="v-orb stopped" id="v-orb">🎙</div>
+        <div style="min-width:0"><div class="v-title">实时语音对话</div><div class="v-sub">Qwen 线上实时模型 · 可打断</div></div>
+        <button class="icon-btn v-close" id="v-end" aria-label="关闭">✕</button>
+      </div>
+      <div class="v-transcript" id="v-transcript"><p class="v-line">点下方「开始说话」，我会实时听到你并回答。</p></div>
+      <div class="v-actions">
+        <button class="v-act" id="v-stop"><span class="v-act-ico">⏹</span>结束并转写</button>
+        <button class="v-act primary" id="v-start"><span class="v-act-ico">🎙</span>开始说话</button>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status"></div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
