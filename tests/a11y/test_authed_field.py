@@ -128,6 +128,29 @@ def test_baseline_files_have_real_violations():
 #   - 有人用登录页/空白页 --update-snapshots 重录 -> 证据对不上 -> 红 (有牙)
 #   - 页面真改版导致证据漂移 -> 红, 提示重新标定 (这正是门禁该报的漂移)
 #   - 违规真修好了 (violations 0) -> 证据不变 -> 绿 (不再误报)
+# ⚠️ 2026-12-01 重新标定（PR #7 合并后的补记）
+#
+# 这张表与 web/tests/visual/a11y/__snapshots__/*.txt 的 render-evidence
+# 是**同一事实的两处登记** —— 基线重录后必须同步改这里，否则
+# server-tests-baseline 的 shard 1 会红（实测 run 46549859265，10/25 不符）。
+# 而 axe-core a11y 只比对基线文件自身，不受本表影响 ⇒ 会出现
+# 「PR 上 a11y 绿、合并后后端测试红」的错位。
+#
+# 本次 10 张变化（5 个键覆盖 10 文件），逐项依据：
+#   01-chat-narrow / 03-mobile-chat-narrow: 129:104 → 129:108
+#     PR #7 新增移动端语音入口按钮（button + el-icon + svg + path = +4 可见元素）。
+#   02-drive desktop-chrome: 476:239 → 468:240
+#   02-drive desktop-comments: 476:240 → 468:241
+#     a6f6b8e7b「去掉网盘配额显示」删掉配额徽章文案（-8 字符）；
+#     同时大图标视图切换新增 1 个可见元素。
+#   05-file-comments: 295:137 → 299:137
+#     PR #7 把桌面评论框的 currentUserId 从一次性 ref 改为 computed，
+#     文案从「请先登录后再评论」(8 字) 变成
+#     「写评论... @username 提醒 · Cmd/Ctrl + Enter 发送」(+4 字)。
+#
+# 全部是**有意为之的 UI 变更**，不是登录页/空白页假绿：
+# 25 张文件仍全部 `authed: yes / redirected-to-login: no / violations: 0`。
+
 EXPECTED_RENDER_EVIDENCE = {
     # 桌面视口 (desktop-chrome / desktop-comments, 均 1280 宽)
     #
@@ -166,11 +189,11 @@ EXPECTED_RENDER_EVIDENCE = {
     "02-drive": "476:239",
     "03-mobile-chat": "468:223",
     "04-task-trash": "232:103",
-    "05-file-comments": "295:137",
+    "05-file-comments": "299:137",
     # 窄视口 (mobile-iphone14 390 / mobile-comments 390 / harmonyos-arkweb 720)
-    "01-chat-narrow": "129:104",
+    "01-chat-narrow": "129:108",
     "02-drive-narrow": "88:74",
-    "03-mobile-chat-narrow": "129:104",
+    "03-mobile-chat-narrow": "129:108",
     "04-task-trash-narrow": "71:55",
     "05-file-comments-narrow": "68:66",
 }
@@ -184,8 +207,8 @@ NARROW_PROJECTS = {"mobile-iphone14", "mobile-comments", "harmonyos-arkweb"}
 
 # 唯一需要按 project 区分的页面 (实测 3 轮稳定, 非抖动)
 PER_PROJECT_EVIDENCE = {
-    ("02-drive", "desktop-chrome"): "476:239",
-    ("02-drive", "desktop-comments"): "476:240",
+    ("02-drive", "desktop-chrome"): "468:240",
+    ("02-drive", "desktop-comments"): "468:241",
 }
 
 
