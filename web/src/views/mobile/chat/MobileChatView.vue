@@ -15,7 +15,6 @@
       @open-menu="showDrawer = true"
       @toggle-theme="onToggleTheme"
       @search="onOpenSearch"
-      @open-context="showContextPanel = true"
       @open-voice="realtimeVoiceOpen = true"
     />
 
@@ -155,16 +154,8 @@
       v-model="showTagsEditor"
       :session="dialogSession"
     />
-    <!-- W100 +29 上下文可见性面板 (移动端 bottom sheet) -->
-    <el-drawer
-      v-model="showContextPanel"
-      title="AI 记住了什么"
-      direction="btt"
-      size="60vh"
-      :destroy-on-close="true"
-    >
-      <ContextPanel :messages="messages" />
-    </el-drawer>
+    <!-- 2026-12-02 主指挥反馈: 「眼睛」入口已删，ContextPanel 移动端 bottom sheet 一并摘除
+         （无入口的死代码不保留；桌面端 ChatViewSSE 仍独立使用 ContextPanel） -->
   </div>
   </MobileSwipeNavigation>
 </template>
@@ -205,7 +196,6 @@ import MobileSearchSheet from '@/components/mobile/MobileSearchSheet.vue'
 import ShareDialog from '@/components/chat/ShareDialog.vue'
 import ExportDialog from '@/components/chat/ExportDialog.vue'
 import TagsEditor from '@/components/chat/TagsEditor.vue'
-import ContextPanel from '@/components/chat/ContextPanel.vue'  // W100 +29 上下文可见性面板
 import RealtimeVoicePanel from '@/components/RealtimeVoicePanel.vue'  // 2026-11-30 实时语音对话
 import { ElMessageBox } from 'element-plus'
 
@@ -239,7 +229,6 @@ const showSearch = ref(false)
 const showShareDialog = ref(false)
 const showExportDialog = ref(false)
 const showTagsEditor = ref(false)
-const showContextPanel = ref(false)  // W100 +29 上下文可见性面板
 // 2026-11-30: Qwen-Audio-3.1-Live 实时语音面板开关
 const realtimeVoiceOpen = ref(false)
 const dialogSession = ref(null)
@@ -331,9 +320,10 @@ const sessionsList = computed(() => sessionsStore.sortedSessions)
 const currentTitle = computed(() => {
   const session = sessionsStore.currentSession()
   const title = session?.title || '小气'
-  // 2026-06-25: 限制 MobileHeader 标题最多 10 字 + 截断符
+  // 2026-06-25: 限制 MobileHeader 标题 + 截断符
   // 防止 localStorage 残留 session.title 是用户消息全文
-  return title.length > 10 ? title.slice(0, 10) + '…' : title
+  // 2026-12-02 主指挥反馈「标题看不清/看不全」: 10 字 → 12 字（17px 字号下仍单行）
+  return title.length > 12 ? title.slice(0, 12) + '…' : title
 })
 
 const actionSheet = ref({

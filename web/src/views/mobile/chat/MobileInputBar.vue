@@ -1,6 +1,7 @@
 <template>
   <footer
     class="mobile-input-bar glass glass-lg mg-glass-strong"
+    :class="{ 'is-expanded': plusOpen || selectedImage || selectedFile }"
     :style="{ paddingBottom: inputPaddingBottom }"
   >
     <!-- 选中预览 -->
@@ -17,58 +18,76 @@
       </span>
     </div>
 
-    <!-- 2026-12-02 方案 A: 输入栏上方双语音按钮行（语音转文字 / 实时对话）
-         移动端对话页不提供思考模式（主指挥 2026-12-01 拍板） -->
-    <div class="voice-row">
-      <MobileVoiceInputButton
-        :text="modelValue"
-        :disabled="isSending"
-        :auto-send="false"
-        label="语音转文字"
-        aria-label="语音转文字（按住说话，松开转写填入输入框）"
-        @update:text="$emit('update:modelValue', $event)"
-        @transcribed="onTranscribed"
-        @recording="onVoiceRecordingState"
-        @send="onVoiceAutoSend"
-      />
-      <button
-        id="mobile-input-live-voice"
-        name="mobile-input-live-voice"
-        type="button"
-        class="live-voice-btn"
-        aria-label="实时语音对话"
-        title="实时语音对话"
-        :disabled="isSending"
-        @click="$emit('open-realtime-voice')"
-      >
-        <span class="lv-dot" aria-hidden="true" />
-        <span>实时对话</span>
-      </button>
-    </div>
+    <!-- + 号展开面板: 语音转文字 / 实时对话 / 图片 / 文件（单行 4 项, 展开在输入行上方） -->
+    <Transition name="plus-panel">
+      <div v-if="plusOpen" class="plus-panel" role="menu" aria-label="更多功能面板">
+        <MobileVoiceInputButton
+          class="plus-item"
+          :text="modelValue"
+          :disabled="isSending"
+          :auto-send="false"
+          label="语音转文字"
+          aria-label="语音转文字（按住说话，松开转写填入输入框）"
+          @update:text="$emit('update:modelValue', $event)"
+          @transcribed="onTranscribed"
+          @recording="onVoiceRecordingState"
+          @send="onVoiceAutoSend"
+        />
+        <button
+          id="mobile-input-live-voice"
+          name="mobile-input-live-voice"
+          type="button"
+          class="plus-item plus-action"
+          role="menuitem"
+          aria-label="实时语音对话"
+          :disabled="isSending"
+          @click="onLiveVoice"
+        >
+          <el-icon :size="18"><Connection /></el-icon>
+          <span>实时对话</span>
+        </button>
+        <button
+          id="mobile-input-image"
+          name="mobile-input-image"
+          type="button"
+          class="plus-item plus-action"
+          role="menuitem"
+          aria-label="上传图片"
+          @click="onPick('image')"
+        >
+          <el-icon :size="18"><Picture /></el-icon>
+          <span>图片</span>
+        </button>
+        <button
+          id="mobile-input-file"
+          name="mobile-input-file"
+          type="button"
+          class="plus-item plus-action"
+          role="menuitem"
+          aria-label="上传文件"
+          @click="onPick('file')"
+        >
+          <el-icon :size="18"><Paperclip /></el-icon>
+          <span>文件</span>
+        </button>
+      </div>
+    </Transition>
 
     <div class="input-row">
+      <!-- 2026-12-02 主指挥拍板: 输入栏简化为「+ 输入框 发送」。
+           语音转文字 / 实时对话 / 图片 / 文件全部收进 + 号弹出面板 -->
       <button
-        id="mobile-input-image"
-        name="mobile-input-image"
+        id="mobile-input-plus"
+        name="mobile-input-plus"
         type="button"
-        class="action-btn"
-        aria-label="上传图片"
-        title="图片"
-        @click="$emit('image')"
+        class="plus-btn"
+        :class="{ 'is-open': plusOpen }"
+        aria-label="更多功能（语音转文字 / 实时对话 / 图片 / 文件）"
+        title="更多功能"
+        :aria-expanded="plusOpen"
+        @click="plusOpen = !plusOpen"
       >
-        <el-icon :size="20"><Picture /></el-icon>
-      </button>
-
-      <button
-        id="mobile-input-file"
-        name="mobile-input-file"
-        type="button"
-        class="action-btn"
-        aria-label="上传文件"
-        title="文件"
-        @click="$emit('file')"
-      >
-        <el-icon :size="20"><Paperclip /></el-icon>
+        <el-icon :size="22"><Plus /></el-icon>
       </button>
 
       <textarea
@@ -108,14 +127,8 @@
       >
         <el-icon :size="20"><Promotion /></el-icon>
       </button>
-      <!-- 2026-12-02 方案 A: 输入为空时显示占位圆钮（与 40px 发送钮同位，避免行高跳变） -->
+      <!-- 输入为空时显示占位圆钮（与 40px 发送钮同位，避免行高跳变） -->
       <span v-else class="send-placeholder" aria-hidden="true" />
-    </div>
-
-    <!-- 录音提示 (W68 路线 G-1: 现在由 MobileVoiceInputButton 浮层显示, 此处保留 fallback) -->
-    <div v-if="voiceRecording" class="voice-tip">
-      <span class="rec-dot" />
-      正在录音... 松开发送
     </div>
   </footer>
 </template>
@@ -124,21 +137,16 @@
 /**
  * MobileInputBar.vue — 移动端输入栏（贴底 + 键盘自适应）
  *
- * PR #3:
- * - position: fixed; bottom: 0
- * - padding-bottom 动态跟随键盘高度（useKeyboardInset）
- * - 选中图片/文件预览
- * - 长按麦克风录音（移动端原生交互）
- * - 输入框 textarea 自适应高度
+ * 2026-12-02 第二轮（主指挥截图反馈拍板）:
+ * - 输入栏简化为「+ 号 + 输入框 + 发送」单行
+ * - 语音转文字 / 实时对话 / 图片 / 文件收进 + 号弹出面板（单行 4 项）
+ * - 原 voice-row 双胶囊行删除（气泡重叠 + 视觉拥挤的根源）
  *
- * 2026-12-02 方案 A（移动端 UI 重设计定稿）:
- * - 移除思考模式选择（快速/平衡/深度）—— 移动端不提供思考模式（主指挥 2026-12-01）
- * - 输入栏上方双语音按钮：「语音转文字」（按住说话→ASR 填输入框）+
- *   「实时对话」（打开 RealtimeVoicePanel，Qwen-Audio-3.1-Live）
+ * 历史方案 A（同日首轮）: 双语音按钮行 + 图片/文件直排 —— 已被本轮替代
  */
 
 import { ref, watch } from 'vue'
-import { Picture, Paperclip, Promotion, VideoPause } from '@element-plus/icons-vue'
+import { Picture, Paperclip, Promotion, VideoPause, Plus, Connection } from '@element-plus/icons-vue'
 import MobileVoiceInputButton from '@/components/mobile/MobileVoiceInputButton.vue'
 
 const props = defineProps({
@@ -171,7 +179,7 @@ const emit = defineEmits([
 ])
 
 const textareaRef = ref(null)
-const voiceRecording = ref(false)
+const plusOpen = ref(false)
 
 function onInput(e) {
   emit('update:modelValue', e.target.value)
@@ -193,19 +201,6 @@ function autoResize() {
   el.style.height = Math.min(el.scrollHeight, 100) + 'px'
 }
 
-function onVoiceStart(e) {
-  voiceRecording.value = true
-  emit('voice-start', e)
-  // 2026-07-24 W68 G-1: 新路径通过 MobileVoiceInputButton 内部 start(), 这里只保留老路径兼容
-  emit('voice-state', 'start')
-}
-function onVoiceEnd(e) {
-  if (voiceRecording.value) {
-    voiceRecording.value = false
-    emit('voice-end', e)
-  }
-}
-
 function onTranscribed(text) {
   // ASR 完成后透传 (父组件已通过 v-model:text 收到 update:text, 这里只用于钩子)
   emit('voice-transcribed', text)
@@ -216,10 +211,18 @@ function onVoiceAutoSend(text) {
 }
 
 function onVoiceRecordingState(state) {
-  // 2026-12-02 方案 A: 录音浮层提示只服务「语音转文字」胶囊（state: start/cancel/error）
-  if (state === 'start') voiceRecording.value = true
-  else voiceRecording.value = false
+  // state: start/cancel/error —— 录音浮层提示由 MobileVoiceInputButton 自身 Teleport 显示
   emit('voice-state', state)
+}
+
+function onLiveVoice() {
+  plusOpen.value = false
+  emit('open-realtime-voice')
+}
+
+function onPick(kind) {
+  plusOpen.value = false
+  emit(kind)
 }
 
 function clearImage() {
@@ -241,32 +244,37 @@ watch(
 <style scoped>
 .mobile-input-bar {
   position: fixed;
-  /* 悬浮玻璃面板: 左右让位与 TabBar 胶囊对齐, bottom 避开 TabBar
-     2026-12-02 方案 A 修正: 原 border-radius: pill(999px) 会让圆弧半径(≈半个容器高, ~56px)
-     远大于行内边距(10px), 顶部「语音转文字/实时对话」按钮端部被弧线切出胶囊外(主指挥截图实锤)。
-     两行内容的面板不该用全 pill —— 改大圆角矩形(radius-lg=16px), 内容与弧线不再冲突。
-     overflow 只裁横向兜底: overflow:hidden 会把 voice-tip(top:-40px 悬浮提示)一起裁掉,
-     clip 组合既兜住横向溢出又放行纵向浮层。 */
+  /* 2026-12-02 第二轮: 单行结构（+ 输入框 发送）。
+     左右让位与 TabBar 胶囊对齐, bottom 避开 TabBar;
+     padding-bottom 由 inputPaddingBottom prop 动态控制（键盘高度 + safe-area）。
+     单行(高≈54px)用 pill 圆角弧线不会切到内容（内容内缩 8px 已够）;
+     面板展开时容器变两行 —— border-radius 动态降为 radius-lg, 见 .is-expanded。
+     overflow 保持 visible: 面板/浮层都在容器内部, 无需裁剪。 */
   left: var(--mg-tabbar-float, 14px);
   right: var(--mg-tabbar-float, 14px);
   bottom: var(--tabbar-height, 76px);
   z-index: 1100; /* 高于 TabBar 内容（TabBar 容器 z=2500，input bar 视觉在上层） */
   background: var(--mg-glass-bg-strong);
   border: 1.5px solid var(--mg-glass-border);
-  border-radius: var(--mg-radius-lg, 16px);
-  overflow-x: clip;
+  border-radius: var(--mg-radius-pill, 999px);
+  overflow: visible;
   -webkit-backdrop-filter: blur(24px);
   backdrop-filter: blur(24px);
   box-shadow: var(--mg-shadow-lg);
-  /* 底部 padding 由 inputPaddingBottom prop 动态控制（键盘高度 + safe-area） */
   padding-top: 6px;
+}
+
+/* 面板展开时容器变两行 —— pill 弧线会切角, 降为 radius-lg 大圆角矩形 */
+.mobile-input-bar.is-expanded {
+  border-radius: var(--mg-radius-lg, 16px);
 }
 
 .attachment-preview {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 0 10px 6px;
+  padding: 4px 16px 0;
+  margin-bottom: 2px;
 }
 .attachment-tag {
   display: inline-flex;
@@ -293,97 +301,43 @@ watch(
   line-height: 1;
 }
 
-/* ===== 2026-12-02 方案 A: 输入栏上方双语音按钮行 ===== */
-.voice-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  /* 2026-12-02 修正: 左右 14px(与容器 radius-lg 的弧线起点留距) — 原 10px 时
-     「语音转文字」胶囊端部顶进圆弧切割区, 视觉上戳出面板 */
-  padding: 0 14px 6px;
-}
-.live-voice-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: var(--mg-radius-pill, 999px);
-  border: none;
-  background: var(--mg-gradient-btn);
-  color: var(--mg-on-primary, #fff);
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  white-space: nowrap;
-  box-shadow: var(--mg-primary-shadow);
-  transition: transform 150ms ease, opacity 150ms ease;
-  flex-shrink: 0;
-}
-.live-voice-btn:active {
-  transform: scale(0.97);
-}
-.live-voice-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.lv-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--mg-on-primary, #fff);
-  box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.55);
-  animation: lv-pulse 2s infinite;
-}
-@keyframes lv-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.55); }
-  70% { box-shadow: 0 0 0 6px rgba(255, 255, 255, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .lv-dot { animation: none; }
-}
-
-/* 2026-12-02 方案 A: 输入为空时发送位占位（40px，与发送钮同位防行高跳变） */
-.send-placeholder {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
+/* ===== 单行输入行: + 输入框 发送 ===== */
 .input-row {
   display: flex;
   align-items: flex-end;
   gap: 6px;
-  padding: 0 8px 6px;
+  padding: 0 8px 8px;
 }
 
-.action-btn {
+.plus-btn {
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: transparent;
+  background: var(--mg-tint);
   border: none;
-  font-size: 20px;
+  color: var(--mg-primary);
   cursor: pointer;
-  color: var(--mg-text-soft);
   -webkit-tap-highlight-color: transparent;
   flex-shrink: 0;
-  transition: transform 150ms ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 150ms ease, background 150ms ease;
 }
-.action-btn:active {
-  background: var(--mg-gradient-soft);
-  color: var(--mg-primary);
-  transform: scale(0.97);
+.plus-btn:active {
+  transform: scale(0.94);
+}
+.plus-btn.is-open {
+  transform: rotate(45deg);
+  background: var(--mg-gradient-btn);
+  color: var(--mg-on-primary, #fff);
 }
 
 .input-textarea {
   flex: 1;
   min-height: 40px;
   max-height: 100px;
-  padding: 10px 12px;
+  padding: 10px 14px;
   border: 1px solid var(--mg-glass-border);
   border-radius: var(--mg-radius-pill);
   background: var(--mg-glass-bg);
@@ -406,8 +360,7 @@ watch(
 }
 
 .send-btn,
-.stop-btn,
-.voice-btn {
+.stop-btn {
   width: 40px;
   height: 40px;
   border-radius: 50%;
@@ -427,33 +380,88 @@ watch(
   transition: transform 150ms ease;
 }
 .send-btn:active,
-.stop-btn:active,
-.voice-btn:active {
+.stop-btn:active {
   transform: scale(0.95);
 }
 
-.voice-tip {
-  position: absolute;
-  top: -40px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--mg-glass-bg-strong);
-  border: 1px solid var(--mg-glass-border);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  color: var(--mg-text);
-  padding: 6px 14px;
-  border-radius: var(--mg-radius-pill);
-  font-size: 12px;
+/* 输入为空时发送位占位（40px，与发送钮同位防行高跳变） */
+.send-placeholder {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* ===== + 号弹出面板: 单行 4 项（语音转文字 / 实时对话 / 图片 / 文件） =====
+   DOM 顺序在 input-row 之前 ⇒ 展开在输入行上方（把输入行往下推, footer 整体变高,
+   bottom 锚点不变 ⇒ 面板向上生长, 与消息区无重叠）。 */
+.plus-panel {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--mg-divider);
+  margin: 0 2px;
 }
-.rec-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--mg-danger);
-  animation: pulse 1s infinite;
+
+.plus-item {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 40px;
+  border-radius: var(--mg-radius-pill, 999px);
+  border: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.plus-item:active { transform: scale(0.96); }
+
+/* 语音转文字: 复用 MobileVoiceInputButton 但重置其胶囊为面板项形态 */
+.plus-item.mvi-wrap {
+  background: transparent;
+}
+.plus-item :deep(.mvi-btn) {
+  width: 100%;
+  height: 40px;
+  border-radius: var(--mg-radius-pill, 999px);
+  background: var(--mg-tint);
+  color: var(--mg-primary);
+  border: none;
+  justify-content: center;
+  gap: 5px;
+}
+.plus-item :deep(.mvi-btn-label) {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.plus-action {
+  background: var(--mg-tint);
+  color: var(--mg-primary);
+}
+.plus-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 面板展开/收起过渡 */
+.plus-panel-enter-active,
+.plus-panel-leave-active {
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+.plus-panel-enter-from,
+.plus-panel-leave-to {
+  opacity: 0;
+  transform: translateY(6px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .plus-panel-enter-active,
+  .plus-panel-leave-active { transition: none; }
 }
 </style>

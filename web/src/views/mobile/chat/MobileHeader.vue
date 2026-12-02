@@ -26,18 +26,8 @@
       <!-- 2026-12-02 方案 A: 实时语音对话入口移到输入栏上方双语音按钮行
            （MobileInputBar 的「实时对话」胶囊），header 不再有麦克风 ——
            旧设计里 header 麦克风 + 输入栏长按录音是两个麦克风，反人类（主指挥 2026-11-30）。 -->
-      <!-- W100 +29 上下文可见性面板 toggle -->
-      <button
-        id="mobile-header-context"
-        name="mobile-header-context"
-        type="button"
-        class="icon-btn context-btn"
-        aria-label="AI 记住了什么"
-        title="AI 记住了什么"
-        @click="$emit('open-context')"
-      >
-        <el-icon :size="20"><View /></el-icon>
-      </button>
+      <!-- 2026-12-02 主指挥反馈: 删「眼睛」(AI 记住了什么)入口 —— 图标语义太隐晦。
+           ContextPanel 移动端入口整体移除（桌面端 ChatViewSSE 仍用）。 -->
       <button
         id="mobile-header-theme"
         name="mobile-header-theme"
@@ -63,7 +53,7 @@
  * - 极简 ☰ menu / 标题 + 状态 / 🌙 三件套
  */
 
-import { Menu, Moon, Sunny, View } from '@element-plus/icons-vue'
+import { Menu, Moon, Sunny } from '@element-plus/icons-vue'
 
 defineProps({
   title: { type: String, default: '小气' },
@@ -115,7 +105,10 @@ defineEmits(['open-menu', 'toggle-theme', 'search', 'open-context', 'open-voice'
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: var(--header-mobile-height, 52px);
+  /* 2026-12-02 主指挥反馈「页眉 UI 错位」: 固定 height 在 padding-top(var(--sat))
+     的父容器里会把 inner 推出下缘 —— 改 min-height + 盒模型随父容器伸缩 */
+  min-height: var(--header-mobile-height, 52px);
+  box-sizing: border-box;
   padding: 0 var(--mobile-padding-x, 16px);
   gap: 8px;
 }
@@ -148,8 +141,10 @@ defineEmits(['open-menu', 'toggle-theme', 'search', 'open-context', 'open-voice'
 }
 
 .title-text {
-  font-size: var(--font-size-md, 15px);
-  font-weight: var(--font-weight-semibold, 600);
+  /* 2026-12-02 主指挥反馈「标题看不清」: 15px→17px 加粗提对比; 12 字截断在
+     MobileChatView.currentTitle（同处已同步） */
+  font-size: 17px;
+  font-weight: 700;
   color: var(--mg-text-strong);
 }
 

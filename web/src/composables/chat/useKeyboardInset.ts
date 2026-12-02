@@ -66,11 +66,16 @@ export function useKeyboardInset() {
     () => `calc(${keyboardHeight.value}px + var(--sab, 0px))`
   )
 
-  /** 消息区需要的 padding-bottom（输入栏 72px + TabBar 56px + 键盘 + safe-area）
-      输入栏现在浮在 TabBar 上方（bottom: var(--tabbar-height)），所以消息区要把
-      两个高度都留出来，否则最后几条消息会被输入栏盖住 */
+  /** 消息区需要的 padding-bottom（输入栏实际高度 + TabBar 56px + 键盘 + safe-area）
+      输入栏浮在 TabBar 上方（bottom: var(--tabbar-height)），消息区要把两个高度都
+      留出来，否则最后几条消息会被输入栏盖住。
+      2026-12-02 主指挥截图实锤「消息气泡与输入栏胶囊重叠」: 旧值 72px 是方案 A
+      双行输入栏时代的估算（实际 ~128px 也早就不够）；第二轮输入栏简化回单行
+      （pill ≈ 54px + padding-top 6px），这里取 64px 安全余量（输入栏最高态 =
+      单行 pill 内容 54px + 展开面板时由 footer 自身把 bottom 锚点内容顶上去，
+      消息区只需覆盖收起态高度）。 */
   const messagesPaddingBottom = computed(
-    () => `calc(72px + var(--tabbar-height, 56px) + ${keyboardHeight.value}px + var(--sab, 0px))`
+    () => `calc(64px + var(--tabbar-height, 56px) + ${keyboardHeight.value}px + var(--sab, 0px))`
   )
 
   return {
