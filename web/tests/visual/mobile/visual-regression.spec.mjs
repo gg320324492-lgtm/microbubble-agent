@@ -46,6 +46,17 @@ const CORE_ROUTES = [
 test.describe('Mobile 核心页面视觉回归 (v77 P2.6-C 6 路由 baseline 对比)', () => {
   test.use({ viewport: VIEWPORT })
 
+  // 2026-12-03: 单测预算 30s → 90s。
+  //
+  // 实测依据 (CI run 46868216467 / 46918648211): 本 spec 每个用例内部是**串行**的
+  // "预热 goto(domcontentloaded) + 挂载等待(≤20s) + 二次 goto + 挂载等待(≤20s)
+  //  + 截图(10s) + 文本守卫", 最坏预算 ≈ 51s, 而 Playwright 默认单测超时只有 30s。
+  // vite 依赖再优化一旦命中(冷 dedupe 分 14 轮才收敛, 见 run-visual.sh 的
+  // wait_for_deps_stable), 20s 挂载等待打满 ⇒ 两次重试都在 30s 处腰斩,
+  // 日志只留 "Test timeout of 30000ms exceeded", 真实信号(挂载慢)被超时掩盖。
+  // 不提高内部等待(它们是条件式等待, 快慢都正确), 只给外层一个够用的预算。
+  test.describe.configure({ timeout: 90_000 })
+
   // 公共登录态注入 helper (v77 P2.6-C 双注入修复)
   async function injectAuth(page) {
     const token = process.env.TEST_TOKEN || 'mock-token'
@@ -307,7 +318,7 @@ test.describe('Mobile 核心页面视觉回归 (v77 P2.6-C 6 路由 baseline 对
           { timeout: 20_000 },
         )
         .catch(() => {
-          // 不 throw: 让下面的 bodyText >= 80 断言去报红, 那里有更清楚的报错文案
+          // 不 throw: 让下面的 bodyText >= 65 断言去报红, 那里有更清楚的报错文案
           console.warn(`[visual] 路由组件未在 20s 内挂载: ${route.path}`)
         })
 
@@ -332,15 +343,22 @@ test.describe('Mobile 核心页面视觉回归 (v77 P2.6-C 6 路由 baseline 对
       //       "会议管理🔍+全部今天本周本月8月2023:00例行组会已完成📍 主楼 305
       //        8月2117:30超声功率对照组评审录制中📍 实验楼 201
       //        8月2822:00月度组会 (8月)已预约📍 主楼 305正在听会..."
-      //     ⇒ 真实最小值 119, 纯白 51。取 **80** = 两者之间的宽裕中点:
-      //       离纯白页 +29 字符余量, 离真实最小值 -39 字符余量。
-      //   另一条独立防线 (不靠字符数): toHaveScreenshot 本身在纯色页上
-      //   什么都不剩, 但那正是我们**要拦住**的 —— 所以字符数断言是必要的。
+      //     ⇒ 真实最小值 119, 纯白 51。取 **80** = 两者之间的宽裕中点。
+      //
+      // 2026-12-03 重标定 80 → 65 (CI run 46918648211 实测):
+      //   第一轮首页焕新把 emoji(🔔🫧💬✅🎤📚👤🎉, 每个都是 1-2 个 UTF-16 字符)
+      //   换成了 SVG 图标(零文本) —— 首页 body text 从 ~119 降到 **78**。
+      //   同一 run 里首页截图与基线**完全一致**(像素对比通过), 这 78 就是
+      //   当前真实渲染值, 不是空页 —— 阈值 80 反而成了假红。
+      //   ⇒ 取 **65** = 纯白 51 与新实测最小 78 之间的中点:
+      //     离纯白 +14 字符余量, 离真实最小值 -13 字符余量。
+      //   ⚠️ 将来任何页面把 emoji 换成图标/图标换成 emoji, 必须重新跑一次
+      //      这条断言并回来更新标定 —— 字符数随 emoji 数量漂移, 这是已知性质。
       const bodyText = (await page.textContent('body')) ?? ''
       expect(
         bodyText.trim().length,
-        `${route.name} 页面应渲染内容 (阈值 80 由实测标定: 纯白页 51 / 真实最小 119)`,
-      ).toBeGreaterThanOrEqual(80)
+        `${route.name} 页面应渲染内容 (阈值 65 由实测标定: 纯白页 51 / 真实最小 78)`,
+      ).toBeGreaterThanOrEqual(65)
     })
   }
 
