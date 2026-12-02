@@ -241,14 +241,20 @@ watch(
 <style scoped>
 .mobile-input-bar {
   position: fixed;
-  /* 悬浮玻璃胶囊: 左右让位与 TabBar 胶囊对齐, bottom 避开 TabBar */
+  /* 悬浮玻璃面板: 左右让位与 TabBar 胶囊对齐, bottom 避开 TabBar
+     2026-12-02 方案 A 修正: 原 border-radius: pill(999px) 会让圆弧半径(≈半个容器高, ~56px)
+     远大于行内边距(10px), 顶部「语音转文字/实时对话」按钮端部被弧线切出胶囊外(主指挥截图实锤)。
+     两行内容的面板不该用全 pill —— 改大圆角矩形(radius-lg=16px), 内容与弧线不再冲突。
+     overflow 只裁横向兜底: overflow:hidden 会把 voice-tip(top:-40px 悬浮提示)一起裁掉,
+     clip 组合既兜住横向溢出又放行纵向浮层。 */
   left: var(--mg-tabbar-float, 14px);
   right: var(--mg-tabbar-float, 14px);
   bottom: var(--tabbar-height, 76px);
   z-index: 1100; /* 高于 TabBar 内容（TabBar 容器 z=2500，input bar 视觉在上层） */
   background: var(--mg-glass-bg-strong);
   border: 1.5px solid var(--mg-glass-border);
-  border-radius: var(--mg-radius-pill);
+  border-radius: var(--mg-radius-lg, 16px);
+  overflow-x: clip;
   -webkit-backdrop-filter: blur(24px);
   backdrop-filter: blur(24px);
   box-shadow: var(--mg-shadow-lg);
@@ -292,7 +298,9 @@ watch(
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 10px 6px;
+  /* 2026-12-02 修正: 左右 14px(与容器 radius-lg 的弧线起点留距) — 原 10px 时
+     「语音转文字」胶囊端部顶进圆弧切割区, 视觉上戳出面板 */
+  padding: 0 14px 6px;
 }
 .live-voice-btn {
   display: inline-flex;

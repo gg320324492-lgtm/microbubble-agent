@@ -97,15 +97,24 @@ function handleSwitch(name) {
 }
 
 .tabbar-label {
-  font-size: 10.5px;
+  /* 2026-12-02 iOS 专项焕新: 与玻璃胶囊统一的排版节奏 —
+     字号收一档 + 字距, 未激活字重提为 600 保证胶囊底上可读 */
+  font-size: 10px;
+  letter-spacing: 0.2px;
   line-height: 1.2;
   margin-top: 2px;
+  font-weight: 600;
 }
 
 /* NutUI icon 占位（emoji fallback） */
 :deep(.nut-tabbar-item-icon) {
-  font-size: 21px;
-  line-height: 21px;
+  font-size: 20px;
+  line-height: 20px;
+}
+
+/* 2026-12-02 iOS 专项焕新: 激活项轻浮起, 与胶囊内 dot 反馈同节奏 */
+:deep(.nut-tabbar-item:not(.nut-tabbar-item__icon--unactive) .tabbar-label) {
+  transform: translateY(-1px);
 }
 </style>
 

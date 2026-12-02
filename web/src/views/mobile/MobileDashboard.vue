@@ -9,7 +9,7 @@
           title="通知"
           @click="onBellClick"
         >
-          🔔
+          <svg class="s notif-bell-icon" aria-hidden="true"><use href="#i-bell" /></svg>
           <span v-if="unreadCount > 0" class="notif-badge">
             {{ unreadCount > 99 ? '99+' : unreadCount }}
           </span>
@@ -27,7 +27,7 @@
           <div class="greeting">{{ greeting }}，{{ username }}！</div>
           <div class="date">{{ currentDate }}</div>
         </div>
-        <div class="welcome-emoji">🫧</div>
+        <svg class="welcome-icon" aria-hidden="true"><use href="#i-bunny" /></svg>
       </section>
 
       <!-- 快捷入口 -->
@@ -40,7 +40,7 @@
           @click="$router.push(action.path)"
         >
           <div class="quick-icon" :class="action.colorClass">
-            {{ action.icon }}
+            <svg class="s" aria-hidden="true"><use :href="`#${action.iconId}`" /></svg>
           </div>
           <div class="quick-label">{{ action.label }}</div>
         </button>
@@ -48,7 +48,7 @@
 
       <!-- 数据统计 -->
       <section v-if="!loading && summary" class="stats-section mg-rise mg-stagger-2">
-        <h3 class="section-title">📊 团队动态</h3>
+        <h3 class="section-title">团队动态</h3>
         <div class="stats-grid">
           <button
             type="button"
@@ -89,7 +89,7 @@
       <!-- 待办任务（最近 5 条） -->
       <section v-if="recentTasks.length > 0" class="recent-section mg-rise mg-stagger-3">
         <div class="section-header">
-          <h3 class="section-title">🚀 待办任务</h3>
+          <h3 class="section-title">待办任务</h3>
           <button type="button" class="view-all-btn" @click="$router.push('/tasks')">
             全部 →
           </button>
@@ -119,7 +119,7 @@
       </section>
 
       <section v-else class="empty-section mg-rise">
-        <div class="empty-icon">🎉</div>
+        <svg class="empty-icon" aria-hidden="true"><use href="#i-aim" /></svg>
         <div class="empty-title">今日任务已完成！</div>
       </section>
     </main>
@@ -187,12 +187,14 @@ const currentDate = computed(() => {
 
 // 快捷入口
 // v77 P2.6-E.1: bg → colorClass（_runtime-style-tokens.scss .quick-icon--*）
+// 2026-12-02 iOS 专项焕新: emoji → G 稿 SVG 精灵 (LayoutIconSprite 已在 MainLayout 全局挂载);
+// 快捷入口/统计/待办的色相走 mg-* 语义 token, 不再各写一套 emoji 配色
 const quickActions = [
-  { icon: '💬', label: '智能对话', path: '/chat', colorClass: 'quick-icon--chat' },
-  { icon: '✅', label: '我的任务', path: '/tasks', colorClass: 'quick-icon--task' },
-  { icon: '🎤', label: '会议', path: '/meetings', colorClass: 'quick-icon--meeting' },
-  { icon: '📚', label: '知识库', path: '/knowledge', colorClass: 'quick-icon--knowledge' },
-  { icon: '👤', label: '我的', path: '/settings', colorClass: 'quick-icon--me' },
+  { iconId: 'i-chat', label: '智能对话', path: '/chat', colorClass: 'quick-icon--chat' },
+  { iconId: 'i-list', label: '我的任务', path: '/tasks', colorClass: 'quick-icon--task' },
+  { iconId: 'i-camera', label: '会议', path: '/meetings', colorClass: 'quick-icon--meeting' },
+  { iconId: 'i-files', label: '知识库', path: '/knowledge', colorClass: 'quick-icon--knowledge' },
+  { iconId: 'i-user', label: '我的', path: '/settings', colorClass: 'quick-icon--me' },
 ]
 
 // 加载数据
@@ -276,9 +278,12 @@ onMounted(() => {
   font-size: 12px;
   opacity: 0.9;
 }
-.welcome-emoji {
-  font-size: 46px;
-  opacity: 0.9;
+/* 2026-12-02 iOS 专项焕新: emoji → SVG 精灵 (线条继承 currentColor, 与品牌渐变同调) */
+.welcome-icon {
+  width: 46px;
+  height: 46px;
+  opacity: 0.92;
+  flex-shrink: 0;
 }
 
 /* 快捷入口 — 玻璃盘 */
@@ -315,11 +320,27 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 22px;
   background: var(--mg-glass-bg-strong);
   border: 1px solid var(--mg-glass-border);
   box-shadow: var(--mg-shadow-sm);
 }
+/* 2026-12-02 iOS 专项焕新: SVG 精灵图标尺寸 (线条继承 currentColor) */
+.quick-icon .s {
+  width: 21px;
+  height: 21px;
+}
+.quick-icon--chat svg,
+.quick-icon--me svg { color: var(--mg-primary); }
+.quick-icon--task svg { color: var(--mg-success); }
+.quick-icon--meeting svg { color: var(--mg-warning); }
+.quick-icon--knowledge svg { color: var(--mg-info); }
+/* 2026-12-02 iOS 专项焕新: 覆盖 _runtime-style-tokens.scss 的硬编码渐变底,
+   统一成 mg 语义 soft 底 (scoped 属性选择器特异性高于全局类, 覆盖生效) */
+.quick-icon--chat { background: var(--mg-tint); }
+.quick-icon--task { background: var(--mg-success-soft); }
+.quick-icon--meeting { background: var(--mg-warning-soft); }
+.quick-icon--knowledge { background: var(--mg-info-soft); }
+.quick-icon--me { background: var(--mg-tint); }
 .quick-label {
   font-size: 11px;
   color: var(--mg-text);
@@ -332,6 +353,10 @@ onMounted(() => {
   font-weight: 800;
   color: var(--mg-text-strong);
   margin: 0 0 10px;
+  /* 2026-12-02 iOS 专项焕新: 标题前不再缀 emoji, 改 4px 品牌竖标 */
+  padding-left: 10px;
+  border-left: 4px solid var(--mg-primary);
+  border-radius: 2px;
 }
 .section-header {
   display: flex;
@@ -469,13 +494,23 @@ onMounted(() => {
   color: var(--mg-text-faint);
 }
 
+/* 2026-12-02 iOS 专项焕新: 铃铛 SVG 尺寸 */
+.notif-bell-icon {
+  width: 17px;
+  height: 17px;
+}
+
 /* 空态 */
 .empty-section {
   text-align: center;
   padding: 40px 20px;
 }
+/* 2026-12-02 iOS 专项焕新: emoji → SVG 精灵 */
 .empty-icon {
-  font-size: 48px;
+  width: 44px;
+  height: 44px;
+  color: var(--mg-primary);
+  opacity: 0.7;
   margin-bottom: 8px;
 }
 .empty-title {
@@ -524,7 +559,7 @@ onMounted(() => {
   background: var(--mg-glass-bg-strong);
   border: 1px solid var(--mg-glass-border);
   box-shadow: var(--mg-shadow-sm);
-  font-size: 17px;
+  color: var(--mg-text);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   transition: transform 150ms ease;

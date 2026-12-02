@@ -81,13 +81,30 @@ defineEmits(['open-menu', 'toggle-theme', 'search', 'open-context', 'open-voice'
   position: sticky;
   top: 0;
   z-index: 50;
-  /* 玻璃头部: 半透明 + blur18, 让 mg-page 极光透出 */
-  background: var(--mg-glass-bg-strong);
+  /* 2026-12-02 iOS Safari 专项修正 (主指挥截图: 滚动内容在页眉下缘硬切遮挡, 拼接感):
+     1) 不透明度拉高 — iOS 对 sticky+backdrop-filter 重绘滞后, 低不透明度时未模糊内容
+        在页眉边缘以原样透出; 用实底感变量替代 0.66 的玻璃底, 模糊失效时也够看
+     2) ::after 渐隐带 — 页眉下缘 10px 渐变过渡代替硬切边
+     3) translateZ(0) 强制合成层 — 绕开 iOS sticky 元素模糊层重绘滞后 */
+  background: var(--mg-header-bg, var(--mg-glass-bg-strong));
   border-bottom: 1.5px solid var(--mg-glass-border);
-  -webkit-backdrop-filter: blur(var(--mg-glass-blur));
-  backdrop-filter: blur(var(--mg-glass-blur));
+  -webkit-backdrop-filter: blur(var(--mg-glass-blur)) saturate(140%);
+  backdrop-filter: blur(var(--mg-glass-blur)) saturate(140%);
+  transform: translateZ(0);
   /* iOS 顶部安全区 */
   padding-top: var(--sat);
+}
+
+/* 页眉下缘渐隐带 (非 absolute 页眉上盖一层, pointer-events 放行) */
+.mobile-chat-header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 10px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, var(--mg-header-bg, var(--mg-glass-bg-strong)), transparent);
 }
 
 [data-theme="dark"] .mobile-chat-header {

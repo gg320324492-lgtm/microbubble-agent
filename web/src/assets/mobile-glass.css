@@ -33,6 +33,9 @@
   /* ----- 玻璃卡片配方 ----- */
   --mg-glass-bg: rgba(255, 255, 255, 0.5);
   --mg-glass-bg-strong: rgba(255, 255, 255, 0.66);
+  /* 2026-12-02 iOS Safari 专项: sticky 页眉专用底色 — 0.66 玻璃在 iOS 的
+     sticky+backdrop-filter 重绘滞后下会让未模糊内容透出(拼接感), 页眉需要更高不透明度 */
+  --mg-header-bg: rgba(255, 255, 255, 0.88);
   --mg-glass-border: rgba(255, 255, 255, 0.92);
   --mg-glass-blur: 18px;
   --mg-shadow: 0 14px 34px rgba(120, 90, 180, 0.14);
@@ -118,6 +121,8 @@
      token (卡片/输入框/抽屉都在用, 改它会波及全部 dark 基线). */
   --mg-glass-bg-bubble: rgba(58, 50, 86, 0.75);
   --mg-glass-bg-strong: rgba(64, 55, 94, 0.66);
+  /* 2026-12-02 iOS Safari 专项: dark 页眉底色同步提不透明度 (与 light 同理) */
+  --mg-header-bg: rgba(44, 38, 66, 0.9);
   --mg-glass-border: rgba(168, 150, 224, 0.22);
   --mg-shadow: 0 14px 34px rgba(0, 0, 0, 0.35);
   --mg-shadow-sm: 0 8px 20px rgba(0, 0, 0, 0.28);
@@ -245,10 +250,30 @@
    5. 移动端页面头 (PageHeader.vue 共享) + 悬浮玻璃胶囊 TabBar
    ============================================================ */
 .mg-page-header {
-  background: var(--mg-glass-bg-strong);
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
+  /* 2026-12-02 iOS Safari 专项修正 (主指挥截图: 滚动内容在页眉下缘硬切, 拼接感):
+     1) 用 --mg-header-bg(0.88 实底感)替代 0.66 玻璃底 — iOS 对 sticky+backdrop-filter
+        重绘滞后, 低不透明度时未模糊内容会在页眉边缘以原样透出, 即"拼接感"的来源;
+        提高不透明度让模糊失效时也够看
+     2) ::after 渐隐带 — 页眉下缘用 8px 渐变过渡代替硬切边
+     3) translateZ(0) 强制提升合成层 — 绕开 iOS sticky 元素模糊层重绘滞后 bug */
+  position: -webkit-sticky;
+  position: sticky;
+  background: var(--mg-header-bg, var(--mg-glass-bg-strong));
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
   border-bottom: 1px solid var(--mg-divider);
+  transform: translateZ(0);
+}
+
+.mg-page-header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 8px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, var(--mg-header-bg, var(--mg-glass-bg-strong)), transparent);
 }
 
 .mobile-tabbar.mg-tabbar {
