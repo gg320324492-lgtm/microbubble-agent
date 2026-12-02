@@ -501,6 +501,30 @@ jobs:
         working-directory: web
         run: npm ci --prefer-offline --no-audit --no-fund
 
+      # 2026-12-03: 缓存 vite **dev server** 的依赖预构建产物 (web/node_modules/.vite)。
+      #
+      #   Why: 冷容器里 wait_for_deps_stable 要打 14 轮、约 24.5 分钟才收敛
+      #   (run 46918648211 实测: 15:50:36 第 1 轮 → 16:15:02 第 14 轮)。
+      #   该循环本身就是"把全部 17 条路由懒发现的依赖逐批预构建到 .vite"——
+      #   上一轮跑完时 .vite 已含全部依赖, 直接复用即可跳过整个预热。
+      #   实测该 step 内真正门禁只要约 16 分钟, 预热是耗时大头。
+      #
+      #   ⚠️ 顺序敏感: npm ci 会**清空** node_modules ⇒ restore 必须排在它之后,
+      #   否则缓存还原了也立刻被删。
+      #   ⚠️ key 带 VIZ_IMAGE 的 pin 版本: 依赖预构建与镜像内 Node/vite 版本绑定,
+      #   换镜像 pin 必须换 key (否则会在不同 Node ABI 上复用旧产物)。
+      #   ⚠️ save 由 actions/cache 的 post-job 自动完成, 不需要单独 step。
+      #   ⚠️ .vite 是 pinned 容器内 root 写进挂载卷的; post-job 以 runner 用户
+      #   tar 打包, 默认 umask 022 ⇒ 644/755 可读, 无需 chown。
+      - name: Cache vite dep pre-bundling
+        uses: actions/cache@v4
+        with:
+          path: web/node_modules/.vite
+          key: vite-deps-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}-pin-2026-10-05
+          restore-keys: |
+            vite-deps-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}-
+            vite-deps-${{ runner.os }}-
+
       # ⚠️ **不再**在 runner 上装字体 / 装浏览器。
       #   浏览器与字体都由上面的容器提供。留在 runner 上装反而制造
       #   "runner 与容器字体不一致"的假确定性 —— 那正是本 step 要消除的东西。
