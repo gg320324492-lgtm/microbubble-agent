@@ -294,6 +294,23 @@ if [ -f "$PROJECT_DIR/nginx/conf.d/tunnel.conf" ]; then
     log "nginx config synced"
 fi
 
+# 同步 releases 反代配置（2026-12-02 releases.mnb-lab.cn 从 OSS 直挂证书托管迁到本机 nginx）
+# releases.conf 独立于 default.conf（不同 server_name），证书由 ECS 上 acme.sh --install-cert 维护。
+# 幂等：文件不存在或与云端一致则跳过；nginx -t 失败则还原云端现役配置（保持服务不中断）。
+if [ -f "$PROJECT_DIR/nginx/conf.d/releases.conf" ]; then
+    if ! cmp -s "$PROJECT_DIR/nginx/conf.d/releases.conf" /etc/nginx/conf.d/releases.conf; then
+        cp /etc/nginx/conf.d/releases.conf /etc/nginx/conf.d/releases.conf.bak.predeloy 2>/dev/null || true
+        cp "$PROJECT_DIR/nginx/conf.d/releases.conf" /etc/nginx/conf.d/releases.conf
+        if nginx -t 2>>"$LOG_FILE"; then
+            systemctl reload nginx
+            log "releases.conf synced + reloaded"
+        else
+            cp /etc/nginx/conf.d/releases.conf.bak.predeloy /etc/nginx/conf.d/releases.conf 2>/dev/null || true
+            log "ERROR: releases.conf 语法错误, 已还原云端现役配置且未 reload — 修复仓库侧配置后重推"
+        fi
+    fi
+fi
+
 # 2026-07-20 webhint http-compression 补全：确保 6 类 PWA/静态资源 MIME 存在于 mime.types
 # 背景：webhint http-compression 规则要求这些资源带正确 Content-Type（配合 nginx gzip_types
 #   压缩），否则报 "resource should be served compressed / with correct type"。
