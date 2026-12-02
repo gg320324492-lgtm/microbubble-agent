@@ -1,0 +1,79 @@
+# 临时探测 workflow：验证 OSS_UPLOAD_AK/SK 的 RAM 权限面（只读操作，不改任何东西）
+# 用途：releases.mnb-lab.cn 证书续期链路修复（2026-12-02）——
+#   ① STS GetCallerIdentity：确认这对 AK 是哪个 RAM 用户
+#   ② CAS ListUserCertificateOrder：确认有没有 CAS（数字证书服务）读权限
+#   ③ CAS UploadUserCertificate 权限判断走 ListUserCertificateOrder 的 403/200 结果推断
+# 凭据只进 env，绝不 echo 到日志。
+# ⚠ 用完即删（临时探测，不是常驻门禁）。
+name: Cert Probe (temporary)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Probe RAM identity & CAS permission
+        env:
+          OSS_UPLOAD_AK: ${{ secrets.OSS_UPLOAD_AK }}
+          OSS_UPLOAD_SK: ${{ secrets.OSS_UPLOAD_SK }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PYEOF'
+          import os, json, hmac, hashlib, base64, urllib.request, urllib.parse, uuid
+          from datetime import datetime, timezone
+
+          AK = os.environ["OSS_UPLOAD_AK"]
+          SK = os.environ["OSS_UPLOAD_SK"]
+
+          def call(domain, version, action, method="GET", extra=None, body_params=None):
+              ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+              params = {"Action": action, "Format": "JSON", "Version": version,
+                        "AccessKeyId": AK, "SignatureMethod": "HMAC-SHA1",
+                        "SignatureVersion": "1.0", "SignatureNonce": str(uuid.uuid4()),
+                        "Timestamp": ts}
+              if extra:
+                  params.update(extra)
+              if method == "GET":
+                  qs = "&".join("%s=%s" % (k, urllib.parse.quote(str(v), safe=""))
+                                for k, v in sorted(params.items()))
+                  sto = "GET&%2F&" + urllib.parse.quote(qs, safe="")
+                  sig = base64.b64encode(hmac.new((SK + "&").encode(), sto.encode(),
+                                                  hashlib.sha1).digest()).decode()
+                  url = "https://%s/?%s&Signature=%s" % (domain, qs, urllib.parse.quote(sig, safe=""))
+                  req = urllib.request.Request(url)
+              else:
+                  params.update(body_params or {})
+                  qs = urllib.parse.urlencode(sorted(params.items()))
+                  sto = "POST&%2F&" + urllib.parse.quote(qs, safe="")
+                  sig = base64.b64encode(hmac.new((SK + "&").encode(), sto.encode(),
+                                                  hashlib.sha1).digest()).decode()
+                  body = qs + "&Signature=" + urllib.parse.quote(sig, safe="")
+                  req = urllib.request.Request("https://%s/" % domain, data=body.encode(),
+                                               method="POST")
+              try:
+                  return json.loads(urllib.request.urlopen(req, timeout=20).read())
+              except urllib.error.HTTPError as e:
+                  print("  [%s] HTTP %d: %s" % (action, e.code, e.read().decode()[:260]))
+                  return None
+
+          print("== ① STS GetCallerIdentity ==")
+          d = call("sts.aliyuncs.com", "2015-04-01", "GetCallerIdentity")
+          if d:
+              print("  ARN:", d.get("Arn"))
+              print("  identity type:", d.get("UserIdentity", {}).get("type"))
+
+          print("== ② CAS ListUserCertificateOrder (2020-04-07) ==")
+          d = call("cas.aliyuncs.com", "2020-04-07", "ListUserCertificateOrder",
+                   extra={"CurrentPage": "1", "ShowSize": "10"})
+          if d:
+              print("  TotalCount:", d.get("TotalCount"))
+              for c in (d.get("CertificateOrderList") or [])[:10]:
+                  print("  id=%s name=%s expire=%s" % (c.get("CertificateId"),
+                        c.get("Name"), c.get("ExpireTime")))
+          PYEOF
