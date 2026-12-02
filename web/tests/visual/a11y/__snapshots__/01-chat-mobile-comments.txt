@@ -2,5 +2,5 @@ page: 01-chat  route: /chat
 target: ChatViewSSE.vue
 project: mobile-comments
 authed: yes   redirected-to-login: no
-render-evidence: 132:105
+render-evidence: 121:86
 violations: 0
