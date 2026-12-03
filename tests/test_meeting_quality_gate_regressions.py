@@ -252,14 +252,26 @@ async def test_reprocess_quality_stage_does_not_write_false_fail():
 # --------------------------------------------------------------------------------------
 
 
-def test_stop_recording_优先写真实媒体时长():
-    """守卫: stop-recording 必须以 media_duration_seconds 优先写 audio_duration"""
+def test_stop_recording_不用墙钟差兜底_audio_duration():
+    """守卫: stop-recording **不得**用墙钟差兜底 audio_duration（2026-12-04 起）。
+
+    旧实现 `int(media_duration_seconds or delta.total_seconds())` 在拿不到媒体时长时
+    用墙钟差冒充 —— 303 记成 359s 而真实 5.8s（差 62 倍）；246 记 3356s 而真实 1705s。
+    现在 audio_duration 由 meeting_audio.apply_audio_ready 镜像 media_duration_seconds，
+    **墙钟差概念在音频时长上被彻底删除**（需要墙钟的地方自己用时间戳算）。
+
+    ⚠️ 旧版用**源码字符串**断言旧写法存在（`"... or delta.total_seconds()" in source`），
+    锁的是实现写法而非行为 —— 删掉兜底这种**更强的**行为反而会让它红。
+    改为断言性质：源码里不得再出现墙钟兜底，且必须走单一所有者。
+    """
     import inspect
 
     from app.api.v1.meeting_recording import stop_recording
     source = inspect.getsource(stop_recording)
-    assert "media_duration_seconds or delta.total_seconds()" in source, \
-        "audio_duration 必须以真实媒体时长优先(导入路径的墙钟差 = 导入耗时 ⇒ 质量门禁假失败)"
+    assert "delta.total_seconds()" not in source, \
+        "audio_duration 不得用墙钟差兜底（303 记 359s / 真实 5.8s）"
+    assert "apply_audio_ready" in source, \
+        "audio_duration 必须由 meeting_audio 单一所有者写入"
 
 
 def test_导入形状的会议不报_audio_drift_fail():
@@ -281,11 +293,17 @@ def test_导入形状的会议不报_audio_drift_fail():
 
 
 def test_真实漂移仍会被检出():
-    """别把判据一起弄哑: 媒体与墙钟真的差很多时仍要报"""
+    """别把判据一起弄哑: 媒体**短于**录音会话（丢分片）时仍要报。
+
+    2026-12-04 语义变更：墙钟来自 ``recording_duration_seconds``
+    （由 meeting_audio.recording_session_seconds 从时间戳算），
+    不再是 ``audio_duration`` —— 后者已镜像媒体时长。
+    """
     m = {
         "audio_url": "recordings/x.m4a",
-        "audio_duration": 1000,               # 墙钟 1000 秒
-        "media_duration_seconds": 4000,       # 媒体 4000 秒 → 300% 漂移
+        "audio_duration": 1000,               # 镜像媒体时长（不再是墙钟）
+        "media_duration_seconds": 1000,       # 媒体 1000 秒
+        "recording_duration_seconds": 4000,   # 墙钟 4000 秒 → 媒体短 75%
         "transcript": [_seg(start=i * 10, end=i * 10 + 8) for i in range(120)],
         "transcript_polished": [_seg(start=i * 10, end=i * 10 + 8) for i in range(120)],
         "summary": "纪要", "key_points": ["a", "b"], "decisions": ["c"],
@@ -294,3 +312,27 @@ def test_真实漂移仍会被检出():
     drift_issue = next((i for i in qa["issues"] if i.get("code") == "audio_drift_high"), None)
     assert drift_issue is not None, "真实漂移必须仍然被检出"
     assert drift_issue["level"] == "fail"
+
+
+def test_媒体长于会话不判_drift():
+    """反向判据：媒体 **长于** 墙钟属物理不可能 ⇒ 时间戳不代表录音会话，不判。
+
+    实测导入会议 283（媒体 9216s / 墙钟 33s）与 280（3023s / 45s）的时间戳
+    记的是**导入窗口**而非录音会话，判 drift 会得到 27827% 的假失败。
+    判据是物理约束（真实录音不可能在 33 秒内产出 2.5 小时音频），不是自造阈值。
+    """
+    m = {
+        "audio_url": "recordings/283/merged.webm",
+        "audio_duration": 9216,
+        "media_duration_seconds": 9216,
+        "recording_duration_seconds": 33,     # 导入窗口，不是录音会话
+        "transcript": [_seg(start=i * 10, end=i * 10 + 8) for i in range(120)],
+        "transcript_polished": [_seg(start=i * 10, end=i * 10 + 8) for i in range(120)],
+        "summary": "纪要", "key_points": ["a", "b"], "decisions": ["c"],
+    }
+    qa = evaluate_meeting(m)
+    codes = [i.get("code") for i in qa["issues"]]
+    assert "audio_drift_high" not in codes, \
+        f"媒体长于会话不得判漂移（时间戳不是录音会话）: {qa['issues']}"
+    assert qa["metrics"].get("audio_drift_ratio") is None, \
+        "算不出来须记 None，不得渲染成 0（类 20.250 ②）"

@@ -121,6 +121,12 @@ def test_generate_changelog_idempotent_no_duplicate_w_entries():
         cwd=str(PROJECT_ROOT), capture_output=True, text=True, timeout=30, check=True,
     )
     # 检查 changelog.json 中 W86 不重复
+    # 2026-12-04: generator 在「没有新 W 批次」时 exit 0 且**不写文件**
+    # （实测当前提交历史已不再用 W 批次命名 → Found 0 batches → no changes）。
+    # 此时幂等性无可验证对象 ⇒ skip，与同文件 test_changelog_contains_w_batches
+    # 的守卫（第 43 行）保持一致。原先无条件 open 会在文件缺失时 FileNotFoundError。
+    if not CHANGELOG.exists():
+        pytest.skip(f"Generator produced no changelog (无新 W 批次): {CHANGELOG}")
     with open(CHANGELOG, 'r', encoding='utf-8') as f:
         data = json.load(f)
     w86_titles = [e['title'] for e in data.get('changelog', []) if e['title'].startswith('W86')]
