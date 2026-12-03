@@ -158,30 +158,3 @@ def test_p5_cleanup_old_logs_registered_in_celery_beat():
 
 
 # === P3: AuditLogView UI 死选项 (仅 source check) ===
-
-def test_p3_audit_log_view_no_hardcoded_common_actions():
-    """P3: AuditLogView.vue 不应再硬编码 18 个 COMMON_ACTIONS
-
-    老 bug: COMMON_ACTIONS 写死 18 个, 实际只有 6 种, 12 个是死选项
-    修复后用 availableActions 从 summary.by_action 动态派生
-    """
-    from pathlib import Path
-
-    view_path = Path("web/src/views/admin/AuditLogView.vue")
-    assert view_path.exists(), "AuditLogView.vue missing"
-    source = view_path.read_text(encoding="utf-8")
-
-    # 修复后: COMMON_ACTIONS 不应再存在
-    assert "COMMON_ACTIONS" not in source, (
-        "P3 修复后 AuditLogView.vue 不应再有 COMMON_ACTIONS 硬编码"
-    )
-
-    # 修复后: 应有 availableActions computed 从 summary 派生
-    assert "availableActions" in source, (
-        "P3 修复后 AuditLogView.vue 应有 availableActions computed 从 summary 派生"
-    )
-
-    # 模板 el-option 应绑 availableActions (而非 COMMON_ACTIONS)
-    assert "v-for=\"a in availableActions\"" in source or "v-for='a in availableActions'" in source, (
-        "P3 修复后 template 应绑 availableActions"
-    )

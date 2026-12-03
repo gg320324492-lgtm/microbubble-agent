@@ -241,55 +241,23 @@ class TestImplementationPreconditions:
 # ============================================================================
 # Part 5: Dashboard 集成 (3 case)
 # ============================================================================
-class TestDashboardIntegration:
-    """QaBenchR10Monitor.vue Dashboard 集成验证."""
-
-    def test_dashboard_component_exists(self):
-        """QaBenchR10Monitor.vue Dashboard 组件存在."""
-        vue_file = (
-            Path(__file__).resolve().parent.parent
-            / "web" / "src" / "views" / "admin" / "QaBenchR10Monitor.vue"
-        )
-        assert vue_file.exists(), f"Dashboard 组件不存在: {vue_file}"
-
-    def test_dashboard_has_5min_polling(self):
-        """Dashboard 5min polling (W71 B-5 实战)."""
-        vue_file = (
-            Path(__file__).resolve().parent.parent
-            / "web" / "src" / "views" / "admin" / "QaBenchR10Monitor.vue"
-        )
-        content = vue_file.read_text(encoding="utf-8")
-        assert "POLL_INTERVAL_MS" in content
-        assert "5 * 60 * 1000" in content or "300000" in content
-        assert "setInterval" in content
-        assert "clearInterval" in content
-
-    def test_dashboard_has_critical_dim_fail_alert(self):
-        """Dashboard 关键维度 fail 分布 (defense_compliance / content_billing_calc)."""
-        vue_file = (
-            Path(__file__).resolve().parent.parent
-            / "web" / "src" / "views" / "admin" / "QaBenchR10Monitor.vue"
-        )
-        content = vue_file.read_text(encoding="utf-8")
-        assert "defenseCompliance" in content
-        assert "contentBillingCalc" in content
-        assert "veto" in content.lower() or "Veto" in content
-
-
 # ============================================================================
 # 入口
 # ============================================================================
-def test_19_cases_summary():
-    """锚点范式守恒汇总断言 (19 case)."""
+def test_16_cases_summary():
+    """锚点范式守恒汇总断言 (16 case).
+
+    2026-12-04: TestDashboardIntegration(3 case) 随 QaBenchR10Monitor.vue
+    一起删除（用户确认不再使用）⇒ 19 → 16。
+    """
     parts = [
         TestExpansion240,  # 2
         TestRolloutRunner,  # 4
         TestWeightsV4Migration,  # 3
         TestImplementationPreconditions,  # 7
-        TestDashboardIntegration,  # 3
     ]
     total = sum(len([m for m in vars(p) if m.startswith("test_")]) for p in parts)
-    assert total == 19, f"期望 19 case, 实际 {total}"
+    assert total == 16, f"期望 16 case, 实际 {total}"
 
 
 if __name__ == "__main__":

@@ -120,19 +120,6 @@ def test_06_replay_protection_modules():
         "webhook_handler.py missing replay protection keywords (timestamp/nonce/replay)"
 
 
-# ===== 前端层 1 case =====
-
-
-def test_07_commercial_views_exist():
-    """BillingView + PlanSelector + PaymentMethodSelector + PaymentResultView 4 前端组件存在 (W73 B-5 + W77 C-1)."""
-    base = ROOT / "web" / "src" / "views" / "commercial"
-    assert base.exists(), f"commercial views dir not found at {base}"
-    views = ["BillingView.vue", "PlanSelector.vue", "PaymentMethodSelector.vue", "PaymentResultView.vue"]
-    for v in views:
-        vp = base / v
-        assert vp.exists(), f"{v} not found at {vp}"
-
-
 # ===== 集成测试 4 case =====
 
 
@@ -250,7 +237,7 @@ def test_w78_c1_saas_deployment_summary(capsys):
     print("[镜像层] 2/2 (Dockerfile.commercial + license-check.py)")
     print("[SaaS 平台层] 2/2 (deploy.sh + 5 脚本可加载)")
     print("[计费服务层] 2/2 (3 真 SDK + 重放保护)")
-    print("[前端层] 1/1 (4 commercial views)")
+    print("[前端层] 0/0 (4 commercial views 已于 2026-12-04 删除 —— 用户确认不再使用)")
     print("[集成测试] 4/4 (alembic 单链 + 6 表 + 跨租户 422 + license 4 模式)")
     print("[总] 11/11 PASS")
     print("[复用] W73 B-5 19 + W74 B-1 7 + W75 C-1 16 + W77 B-3 4 = 46 累计")
