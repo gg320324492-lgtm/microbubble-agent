@@ -158,7 +158,7 @@ class TestUploadAudioHardGuard:
         db = _db(meeting)
         with patch.object(mr, "file_service") as svc, \
              patch.object(mr, "ffprobe_duration_async", new=AsyncMock(return_value=600.0)), \
-             patch.object(mr, "ensure_faststart_async"):
+             patch.object(mr, "run_faststart", new=AsyncMock(return_value={"remuxed": True, "size": 1024, "error": None})):
             svc.upload_file = AsyncMock(return_value={"object_name": "recordings/278/new.m4a"})
             res = await mr.upload_audio(
                 meeting_id=278,
@@ -182,7 +182,7 @@ class TestUploadAudioHardGuard:
         db = _db(meeting)
         with patch.object(mr, "file_service") as svc, \
              patch.object(mr, "ffprobe_duration_async", new=AsyncMock(return_value=0)), \
-             patch.object(mr, "ensure_faststart_async"):
+             patch.object(mr, "run_faststart", new=AsyncMock(return_value={"remuxed": True, "size": 1024, "error": None})):
             svc.upload_file = AsyncMock(return_value={"object_name": "recordings/278/new.m4a"})
             with pytest.raises(HTTPException) as exc:
                 await mr.upload_audio(

@@ -284,7 +284,7 @@ class TestReprocessEndpoint:
 
         with patch.object(mr, "file_service") as mock_file_service, patch.object(
             mr, "ffprobe_duration_async", new=AsyncMock(return_value=120.0)
-        ), patch.object(mr, "ensure_faststart_async"):
+        ), patch.object(mr, "run_faststart", new=AsyncMock(return_value={"remuxed": True, "size": 1024, "error": None})):
             mock_file_service.upload_file = AsyncMock(
                 return_value={"object_name": "recordings/255/full.m4a"}
             )
@@ -540,3 +540,67 @@ class TestRecordingHeartbeatSessionEndpoint:
 
         assert res["alive"] is True
         touch.assert_awaited_once_with(255, session_id=None, phase="recording")
+
+
+class TestUploadAudioProbeAfterRemux:
+    """2026-12-04: upload-audio 必须先 faststart remux 再 ffprobe。
+
+    实测 229/242/243/247 四场的原始 webm 报 duration=N/A（浏览器流式录制
+    无 duration metadata），直接 ffprobe 必 None ⇒ 合法录音被误判 400 拒绝。
+    """
+
+    async def test_probe_uses_remuxed_object_not_raw_bytes(self):
+        from app.api.v1 import meeting_recording as mr
+
+        meeting = _make_meeting(status="error", audio_url=None)
+        db = _make_db_with_meeting(meeting)
+        events = []
+
+        async def fake_faststart(obj):
+            events.append("faststart")
+            return {"remuxed": True, "size": 2048, "error": None}
+
+        async def fake_download(obj):
+            events.append("download")
+            return b"remuxed-bytes"
+
+        async def fake_probe(data):
+            events.append(f"probe:{data[:11].decode()}")
+            return 846
+
+        with patch.object(mr, "file_service") as svc,              patch.object(mr, "run_faststart", new=fake_faststart),              patch.object(mr, "ffprobe_duration_async", new=fake_probe):
+            svc.upload_file = AsyncMock(return_value={"object_name": "r.webm"})
+            svc.download_file = fake_download
+            res = await mr.upload_audio(
+                meeting_id=229, file=_make_upload_file(), current_user=_user(58), db=db
+            )
+
+        assert res["audio_url"] == "r.webm"
+        assert meeting.media_duration_seconds == 846
+        # 探测的是 remux 后的对象，不是上传的原始字节
+        assert events == ["faststart", "download", "probe:remuxed-byt"], events
+
+    async def test_faststart_failure_falls_back_to_raw_bytes(self):
+        from app.api.v1 import meeting_recording as mr
+
+        meeting = _make_meeting(status="error", audio_url=None)
+        db = _make_db_with_meeting(meeting)
+
+        async def fake_faststart(obj):
+            return {"remuxed": False, "size": 0, "error": "ffmpeg rc=1"}
+
+        probed = []
+
+        async def fake_probe(data):
+            probed.append(len(data))
+            return 120
+
+        with patch.object(mr, "file_service") as svc,              patch.object(mr, "run_faststart", new=fake_faststart),              patch.object(mr, "ffprobe_duration_async", new=fake_probe):
+            svc.upload_file = AsyncMock(return_value={"object_name": "r.webm"})
+            await mr.upload_audio(
+                meeting_id=229, file=_make_upload_file(b"raw-bytes-1024"),
+                current_user=_user(58), db=db,
+            )
+
+        # 回退路径探测的是上传的原始字节（1024 字节）
+        assert probed == [len(b"raw-bytes-1024")]

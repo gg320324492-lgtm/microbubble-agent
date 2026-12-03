@@ -16,7 +16,7 @@ from app.core.security import get_current_user
 from app.models.member import Member
 from app.models.meeting import Meeting
 from app.services.file_service import file_service
-from app.services.faststart import ensure_faststart_async, run_faststart
+from app.services.faststart import run_faststart
 
 from app.services.chunked_upload_service import chunked_upload_service
 from app.services.audio_metadata import ffprobe_duration_async
@@ -149,8 +149,6 @@ async def upload_audio(
     # 保存 object_name（而非 presigned URL，后者会过期）
     meeting.audio_url = upload_result.get("object_name")
     meeting.upload_status = "completed"
-    # 2026-09-13: faststart 重排 (moov 前置), 修复拖动进度条要顺序拖完已播字节的慢 seek
-    ensure_faststart_async(upload_result.get("object_name"))
     # 2026-08-04 P0: 一次性上传视为"整段上传完成 1 块", 避免 completed + last_chunk_index=-1/total_chunks=NULL 的矛盾状态
     meeting.last_chunk_index = 0
     meeting.total_chunks = 1
@@ -158,9 +156,24 @@ async def upload_audio(
     # audio_duration 由 stop-recording 阶段写入(有真实媒体时长时以它为准, 见该处注释)。
     # 2026-11-16 加固：探测失败/时长无效必须 fail-loud —— 否则 reprocess 守卫
     # 会拿到 None 当成"历史会议"放行，静音片段又被误当有效录音（会议 278 类事故）。
+    #
+    # 2026-12-04 修复（与 merge-chunks 的 20.257 同族）：探测必须在 faststart remux 之后。
+    # 实测 229/242/243/247 四场的原始 webm 报 `duration=N/A`（浏览器流式录制的 webm
+    # 无 duration metadata），直接 ffprobe 必返回 None ⇒ **合法录音被误判 400 拒绝**。
+    # remux 后四场都能正常解析出时长（846/2025/1384/190 秒）。
+    # 顺序：await run_faststart（同步等 remux 完成）→ download remux 后对象 → ffprobe。
     media_dur = None
     try:
-        media_dur = await ffprobe_duration_async(file_data)
+        faststart_result = await run_faststart(upload_result.get("object_name"))
+        if faststart_result.get("error"):
+            logger.warning(
+                f"upload-audio faststart 失败, 回退探测原始字节 (会议 {meeting_id}): "
+                f"{faststart_result['error']}"
+            )
+            media_dur = await ffprobe_duration_async(file_data)
+        else:
+            remuxed = await file_service.download_file(upload_result.get("object_name"))
+            media_dur = await ffprobe_duration_async(remuxed or file_data)
     except Exception as e:  # noqa: BLE001 — 转成下面的统一 400
         logger.warning(f"upload-audio ffprobe 探测失败 (会议 {meeting_id}): {e}")
     if media_dur is None or media_dur <= 0:
