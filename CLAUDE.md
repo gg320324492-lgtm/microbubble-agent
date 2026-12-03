@@ -2718,6 +2718,39 @@ import blocker 屏蔽它再全扫 import，若把**被屏蔽模块自身**也算
   doStop 空 blob 仍 emit 与空 blob 必查服务端；生产 dist 的
   `useRecordingHeartbeat-BzvVu-Hp.js` 已确认含 `||k`（空 blob 兜底）。
 
+- **类 20.260**: **修完一条路径必须 grep 同族路径 —— 同类缺陷常同时存在于多个入口；
+  且"历史遗留数据"本身就是一条待修的缺陷，不是可以放着不管的背景** ——
+  2026-12-04 换强模型复盘本轮录音事故时的两个发现：
+
+  **① 同族缺陷漏了一条路径**。类 20.257 只修了 `merge_chunks_endpoint` 的
+  「先 faststart remux 再 ffprobe」，而 **`upload_audio` 走的是同一族缺陷**：
+  它 ffprobe 的是**上传的原始字节** `file_data`，而浏览器流式录制的 webm
+  **本来就没有 duration metadata** ⇒ 必返回 None ⇒ 命中 2026-11-16 加的
+  fail-loud 守卫 ⇒ **合法录音被误判 400 拒绝**。
+  实测四场（229/242/243/247）`ffprobe -show_entries format=duration` 全部
+  `duration=N/A`，而 remux 后可正常解析出 846/2025/1384/190 秒。
+  ⇒ **纪律**：**修完一条路径后必须 grep 同一个判据的其它消费点** ——
+  本例两条路径都调 `ffprobe_duration_async`，一次 `grep -n ffprobe_duration_async`
+  就能看到两条；只修一条等于把另一条留在生产里继续拒收合法录音。
+
+  **② 历史遗留数据是缺陷不是背景**。全库体检发现 **9 场已完成会议
+  `media_duration_seconds` 为空或与 `audio_duration` 不一致**（时长字段说谎，
+  类 20.220）。最严重的是 **246：库里记 3356 秒（56 分钟），真实媒体只有 1705 秒
+  （28 分钟）——墙钟差虚高近一倍**；273 的两个字段都是 NULL。
+  ⇒ **纪律**：**每修完一类缺陷，立刻跑一次"全库同判据体检"把历史遗留一并收敛** ——
+  本次体检 SQL：`WHERE audio_url IS NOT NULL AND (media_duration_seconds IS NULL
+  OR audio_duration IS DISTINCT FROM media_duration_seconds)`
+  ⇒ 0 行才算干净（回填后实测 **28 场有音频会议 / 0 NULL / 0 不一致**）。
+  ⇒ **回填必须现场实测、必须留带日期的备份表**：
+  `download → ffmpeg -c copy remux（临时文件，不覆盖 MinIO）→ ffprobe → 写库`，
+  备份表 `meetings_backup_pre_duration_backfill_20261204`；
+  **remux 失败要回退探测原始字节**（278 就是 `remux_failed` 但原始字节能解析出 4473）。
+
+  **③ 顺带清掉死 import**：`ensure_faststart_async` 在两条路径都改成
+  `await run_faststart` 后**已无任何生产调用方**（只剩 import 行本身 + 定义）。
+  ⇒ 纪律同 20.223：**删符号前 grep 全仓调用方**，确认只有 import 行即可清；
+  `faststart.py` 的定义保留（模块公开 API）。
+
 - **类 20.259**: **bind mount 让源码文件立即更新，但运行中的 Python 进程仍持有旧模块 —— 后端代码改动必须重启容器才算部署** ——
   2026-12-03 验证会议 304 时踩中：类 20.257 的 ffprobe-before-faststart 修复已提交并
   `docker exec python -c "inspect.getsource(...)"` 确认**文件是新版**，但 304 合并依旧
