@@ -120,6 +120,37 @@
 **同批删除（用户看截图后追加批准）**：`AnalyticsView.vue` + 14 个存量孤儿
 + 3 个专测它们的测试文件，见下方第 10 项。
 
+### 15. 修「删文件打红的 Python 测试」+ 记录我的第二个盲区（2026-12-04）
+
+删了（用户批准）commercial views 目录 / `AuditLogView.vue` / `QaBenchR10Monitor.vue` 后，
+Server Tests Baseline 出现 **5 个失败**，全部是 `tests/` 里的测试**硬断言这些文件存在**。
+
+**我的盲区（同一类错误第二次）**：前一轮补查了前端 `web/src/**/__tests__`
+（并因此发现 4 个测试引用被删文件），但**没有查 Python 的 `tests/` 目录** ——
+那里同样有测试断言前端文件存在。
+
+修法（三处都只测被删文件 ⇒ 删测试本身，并同步修连锁的「用例数守恒」断言）：
+
+| 文件 | 处理 |
+|---|---|
+| `test_w78_saas_deployment_e2e.py` | 删 `test_07_commercial_views_exist`；summary print 里「4 commercial views」订正为已删除 |
+| `test_w86_mini_13_d_audit_p0_e2e.py` | 删 `test_p3_audit_log_view_...`（26 行） |
+| `test_qa_bench_240_questions_e2e.py` | 删 `TestDashboardIntegration`（35 行 / 3 case）+ `test_19_cases_summary` 断言 **19 → 16** 并改名（该类占 3 case，不改则修一处红一处） |
+
+**系统清扫结论**：其余引用被删文件的 Python 测试**不会红** ——
+`test_billing_payment_mock_e2e.py` 整文件已归档（`pytest.skip(allow_module_level=True)`）。
+
+**⚠️ 另有一个既有 flaky（非本次引入）**：
+`tests/rag/test_rag_query_cache_e2e.py::test_e2e_03_ttl_set_correctly` 断言
+`0 < ttl <= 60` 却拿到 `-2`（Redis 里 `-2` = key 不存在）。
+**决定性证据**：它只在 `d40910b7e` 那次 run 失败，在 `7faee8759`（前一次）与
+`090f5f88c`（后一次）都通过，而这三个 commit 都没碰 RAG 缓存任何文件 ⇒ 间歇性失败，
+需单独排查（未修）。
+
+⇒ **纪律**：**删除任何文件后必须同时扫三处测试**：
+`web/src/**/__tests__` + `web/tests` + **`tests/`（Python）** ——
+后两处都会断言前端文件存在。判据用「硬断言 vs skip 守卫」区分，不靠猜。
+
 ### 14. 上传状态三字段的写入权完整收拢（2026-12-04，用户批准「完整收拢」）
 
 收拢前 `upload_status`(8 处) / `last_chunk_index`(4 处) / `total_chunks`(4 处)
