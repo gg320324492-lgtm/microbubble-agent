@@ -140,12 +140,29 @@ Server Tests Baseline 出现 **5 个失败**，全部是 `tests/` 里的测试**
 **系统清扫结论**：其余引用被删文件的 Python 测试**不会红** ——
 `test_billing_payment_mock_e2e.py` 整文件已归档（`pytest.skip(allow_module_level=True)`）。
 
-**⚠️ 另有一个既有 flaky（非本次引入）**：
+**另有一个既有 flaky（非本次引入）—— 已定位并修复**：
 `tests/rag/test_rag_query_cache_e2e.py::test_e2e_03_ttl_set_correctly` 断言
 `0 < ttl <= 60` 却拿到 `-2`（Redis 里 `-2` = key 不存在）。
-**决定性证据**：它只在 `d40910b7e` 那次 run 失败，在 `7faee8759`（前一次）与
-`090f5f88c`（后一次）都通过，而这三个 commit 都没碰 RAG 缓存任何文件 ⇒ 间歇性失败，
-需单独排查（未修）。
+
+**决定性证据（先证明与本轮改动无关）**：它只在 `d40910b7e` 那次 run 失败，
+在 `7faee8759`（前一次）与 `090f5f88c`（后一次）都通过，而这三个 commit
+都没碰 RAG 缓存任何文件 ⇒ 间歇性失败。
+
+**真根因（跨实例取 key）**：`BaseSemanticCache._exact_cache_key` 的 key 里含
+`self._kb_version_snapshot()`（知识库版本号），而
+  * `set()` / `get()` 用**调用它的那个实例**算 key；
+  * 模块级 `_exact_cache_key(...)` 委托给 `get_rag_query_cache()` **单例**算 key。
+
+测试用「自建实例」写、用「单例」算 key 去读 ⇒ 两实例 KB 版本快照不同则 key 对不上。
+两者版本恰好都是 0 时 key 相同 ⇒ **时过时不过**。
+
+**修两处**（`dcf4ae4cb`）：
+- `test_e2e_03`：key 改用 `cache._exact_cache_key(...)`（写它的实例）
+- `test_e2e_17`：同样修 —— 它更隐蔽：写坏 JSON 后断言读到 None，
+  而 key 对不上时「读不到 key」也返 None ⇒ **假通过**（测的不是坏 JSON 降级）
+
+⇒ **纪律**：**凡「写入用 A 实例、读取用 B 实例算 key」的测试都不可信** ——
+两处症状不同（一个 flaky、一个假通过），根因同一个。
 
 ⇒ **纪律**：**删除任何文件后必须同时扫三处测试**：
 `web/src/**/__tests__` + `web/tests` + **`tests/`（Python）** ——
