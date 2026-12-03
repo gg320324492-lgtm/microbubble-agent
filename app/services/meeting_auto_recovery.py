@@ -39,6 +39,18 @@ logger = logging.getLogger("microbubble.meeting_auto_recovery")
 # 1 次初始 + 2 次自动重试 = 3 轮；达到即不再自动重试
 MAX_RUNS = 3
 
+# 自动派发次数上限（与 MAX_RUNS 双重把关）：
+# runs 表只在流水线跑到 start_run 之后才增行，任务若在它之前失败则计数不动，
+# 必须另有「实际派发次数」计数，否则会无限重试。
+MAX_AUTO_ATTEMPTS = 2
+ATTEMPT_KEY_TMPL = "meeting:auto_recover_attempts:{meeting_id}"
+ATTEMPT_KEY_TTL_SEC = 30 * 24 * 3600  # 30 天足够覆盖任何单场会议的恢复窗口
+
+
+def attempt_key(meeting_id: int) -> str:
+    """自动恢复派发计数的 Redis key（零 schema 变更）。"""
+    return ATTEMPT_KEY_TMPL.format(meeting_id=meeting_id)
+
 # 内容失败：重试永远不会成功，必须跳过（否则白烧 GPU）
 CONTENT_FAILURE_PATTERNS = (
     "未检测到可转写的语音",
@@ -87,6 +99,15 @@ async def _scan_and_recover() -> dict:
     engine, session_factory = create_celery_engine_and_session()
     recovered, skipped_content, skipped_cap, skipped_not_retryable, errors = [], [], [], [], []
 
+    # Redis 只用于数派发次数（见 MAX_AUTO_ATTEMPTS 注释）；不可用时降级为仅按 runs 判定
+    redis_client = None
+    try:
+        import redis.asyncio as aioredis
+        from app.config import settings
+        redis_client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"自动恢复: Redis 不可用, 派发计数降级为仅 runs: {e}")
+
     try:
         async with session_factory() as db:
             rows = (await db.execute(
@@ -100,13 +121,33 @@ async def _scan_and_recover() -> dict:
                         skipped_content.append(m.id)
                         continue
 
-                    # ---- 分类 2：重试上限（数现有 runs 表，不改 schema）----
+                    # ---- 分类 2：重试上限（双重把关，零 schema 变更）----
+                    # ① runs 表：数真实跑过的流水线轮次（1 初始 + 2 自动 = 3）
                     runs = (await db.execute(
                         select(func.count()).select_from(MeetingProcessingRun)
                         .where(MeetingProcessingRun.meeting_id == m.id)
                     )).scalar_one()
                     if not should_retry(runs):
-                        skipped_cap.append(m.id)
+                        skipped_cap.append(f"{m.id}:runs={runs}")
+                        continue
+                    # ② Redis 派发计数（2026-12-04 自查补）：
+                    #    `start_run`（创建 runs 行）在 post_meeting_process 开头第 166 行，
+                    #    任务若在它**之前**失败（DB 写入失败 / 会议行读不到等），
+                    #    runs 计数不会增加 ⇒ ① 的上限**永远不触发**，
+                    #    会每 15 分钟无限重试。故用 Redis 数**实际派发次数**兜底。
+                    #    Redis 不可用时只记 warning 不阻断 —— 此时 .delay() 也会失败，
+                    #    由派发失败回滚逻辑兜住，不会形成循环。
+                    attempts = 0
+                    if redis_client is not None:
+                        try:
+                            raw = await redis_client.get(attempt_key(m.id))
+                            attempts = int(raw) if raw else 0
+                        except Exception as redis_err:  # noqa: BLE001
+                            logger.warning(
+                                f"会议 {m.id} 读取派发计数失败, 仅按 runs 判定: {redis_err}"
+                            )
+                    if attempts >= MAX_AUTO_ATTEMPTS:
+                        skipped_cap.append(f"{m.id}:attempts={attempts}")
                         continue
 
                     # ---- 分类 3：同源判定，不另写判据 ----
@@ -173,9 +214,21 @@ async def _scan_and_recover() -> dict:
                             f"会议 {m.id} 自动重跑派发失败, 已回滚为 error: {dispatch_err}"
                         )
                         continue
+                    # 派发成功才递增（失败回滚的那次不计数，留给下一轮重试）
+                    if redis_client is not None:
+                        try:
+                            await redis_client.incr(attempt_key(m.id))
+                            await redis_client.expire(
+                                attempt_key(m.id), ATTEMPT_KEY_TTL_SEC
+                            )
+                        except Exception as redis_err:  # noqa: BLE001
+                            logger.warning(
+                                f"会议 {m.id} 写入派发计数失败: {redis_err}"
+                            )
                     recovered.append(m.id)
                     logger.warning(
-                        f"会议 {m.id} 自动重跑 (runs={runs}, action={action})"
+                        f"会议 {m.id} 自动重跑 (runs={runs}, attempts={attempts + 1}, "
+                        f"action={action})"
                     )
                 except Exception as e:  # noqa: BLE001 — 单场失败不影响其余
                     errors.append(f"{m.id}: {type(e).__name__}: {e}")
@@ -192,3 +245,8 @@ async def _scan_and_recover() -> dict:
         }
     finally:
         await engine.dispose()
+        if redis_client is not None:
+            try:
+                await redis_client.aclose()
+            except Exception:  # noqa: BLE001
+                pass
