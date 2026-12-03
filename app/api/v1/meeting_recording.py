@@ -20,6 +20,12 @@ from app.services.faststart import run_faststart
 from app.services.meeting_audio import (
     apply_audio_ready,
     clear_audio_state,
+    init_audio_state,
+    mark_cancelled,
+    mark_chunk_received,
+    mark_never_uploaded,
+    mark_oneshot_uploaded,
+    mark_upload_failed,
     probe_duration_after_remux,
 )
 
@@ -53,11 +59,11 @@ async def start_recording(
         start_time=now,
         status="recording",
         recording_started_at=now,
-        upload_status="pending",
-        last_chunk_index=-1,  # 显式置 -1 便于孤儿扫描判断
         created_by=current_user.id,
         user_agent=user_agent,  # 2026-07-16 +060
     )
+    # 2026-12-04 收拢：三字段初值由 meeting_audio 统一给出
+    init_audio_state(meeting)
     db.add(meeting)
     await db.commit()
     await db.refresh(meeting)
@@ -152,8 +158,8 @@ async def upload_audio(
     )
 
     # 2026-08-04 P0: 一次性上传视为"整段上传完成 1 块", 避免 completed + last_chunk_index=-1/total_chunks=NULL 的矛盾状态
-    meeting.last_chunk_index = 0
-    meeting.total_chunks = 1
+    # 2026-12-04 收拢：分片计数器由 meeting_audio 统一写
+    mark_oneshot_uploaded(meeting)
     # 2026-12-04 底层重写：四字段（audio_url / upload_status /
     # media_duration_seconds / audio_duration）写入收敛到 apply_audio_ready ——
     # 端点不再直接碰这些字段。探测顺序（remux → 下载 → ffprobe）与失败策略
@@ -224,10 +230,8 @@ async def upload_audio_chunk(
     await chunked_upload_service.save_chunk(meeting_id, chunk_index, blob)
 
     # 原子更新 last_chunk_index（允许乱序到达，保留最大值）
-    if (meeting.last_chunk_index is None) or (chunk_index > meeting.last_chunk_index):
-        meeting.last_chunk_index = chunk_index
-    meeting.total_chunks = (meeting.total_chunks or 0) + 1
-    meeting.upload_status = "uploading"
+    # 2026-12-04 收拢：分片计数器 + uploading 状态由 meeting_audio 统一写
+    mark_chunk_received(meeting, chunk_index)
     await db.commit()
 
     return {
@@ -303,10 +307,7 @@ async def reset_chunks_endpoint(
     except Exception as e:  # noqa: BLE001 — best-effort
         logger.warning(f"清理旧 merged 失败 (会议 {meeting_id}): {e}")
 
-    meeting.last_chunk_index = -1
-    meeting.total_chunks = 0
-    # 2026-12-04 底层重写：四字段清空收敛到 clear_audio_state（唯一清空入口），
-    # 不会再出现"清了 audio_url 却留着时长"的漂移。
+    # 2026-12-04 收拢：音频四字段 + 分片计数器全部由 clear_audio_state 统一清空
     clear_audio_state(meeting)
     meeting.error_reason = None
     await db.commit()
@@ -438,7 +439,7 @@ async def merge_chunks_endpoint(
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error(f"合并 chunk 失败: {e}")
-        meeting.upload_status = "failed"
+        mark_upload_failed(meeting)
         meeting.error_reason = f"merge failed: {e}"
         await db.commit()
         raise HTTPException(status_code=500, detail=f"合并失败: {e}")
@@ -849,7 +850,7 @@ async def stop_recording(
     has_audio = bool(meeting.audio_url) or (last_idx is not None and last_idx >= 0)
     if not has_audio:
         # 标 upload_status 让前端能区分失败原因
-        meeting.upload_status = "never_uploaded"
+        mark_never_uploaded(meeting)
         meeting.error_reason = "录音结束但未收到任何音频（last_chunk_index={}）".format(last_idx)
         await db.commit()
         raise HTTPException(
@@ -885,7 +886,7 @@ async def stop_recording(
             await db.commit()
         except Exception as e:
             logger.error(f"自动 merge 失败: {e}")
-            meeting.upload_status = "failed"
+            mark_upload_failed(meeting)
             meeting.error_reason = f"merge failed: {e}"
             await db.commit()
             raise HTTPException(status_code=500, detail=f"音频合并失败: {e}")
@@ -998,11 +999,9 @@ async def cancel_recording(
     meeting.status = "error"
     meeting.error_reason = "录音启动失败已取消 (前端 catch 块调用 cancel-recording)"
     # 2026-07-20 P0: 防御性清空音频字段, 防 7/11 MinIO wipe 类孤儿
-    meeting.last_chunk_index = -1
-    meeting.total_chunks = None
-    # 2026-12-04 底层重写：四字段清空收敛到 clear_audio_state（唯一清空入口）。
-    clear_audio_state(meeting)
-    meeting.upload_status = "cancelled"  # 取消态比 pending 更明确，覆盖上面的 pending
+    # 2026-12-04 收拢：清空 + cancelled 标记由 meeting_audio 统一做
+    # （原先这里写 total_chunks=None，与 reset_chunks 的 0 不一致）
+    mark_cancelled(meeting)
     await db.commit()
     await db.refresh(meeting)
 

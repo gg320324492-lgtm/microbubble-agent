@@ -171,12 +171,73 @@ def recording_session_seconds(meeting) -> Optional[int]:
     return int(delta) if delta > 0 else None
 
 
+def init_audio_state(meeting) -> None:
+    """新建会议的初始音频状态（``start_recording``）。
+
+    2026-12-04 收拢：原先在 ``Meeting(...)`` 构造函数里散写
+    ``upload_status="pending"`` / ``last_chunk_index=-1``，而 ``total_chunks``
+    留 None —— 三字段的初值也必须由本模块统一给出。
+    """
+    meeting.upload_status = "pending"
+    meeting.last_chunk_index = -1
+    meeting.total_chunks = 0
+
+
+def mark_chunk_received(meeting, chunk_index: int) -> None:
+    """分片到达（``upload_audio_chunk``）。允许乱序到达，``last_chunk_index`` 保留最大值。"""
+    if (meeting.last_chunk_index is None) or (chunk_index > meeting.last_chunk_index):
+        meeting.last_chunk_index = chunk_index
+    meeting.total_chunks = (meeting.total_chunks or 0) + 1
+    meeting.upload_status = "uploading"
+
+
+def mark_oneshot_uploaded(meeting) -> None:
+    """一次性上传视为「整段上传完成 1 块」（``upload_audio``）。"""
+    meeting.last_chunk_index = 0
+    meeting.total_chunks = 1
+
+
+def mark_upload_failed(meeting) -> None:
+    """合并失败（``merge_chunks`` / ``stop_recording`` 的自动 merge）。"""
+    meeting.upload_status = "failed"
+
+
+def mark_never_uploaded(meeting) -> None:
+    """录音结束但从未收到任何音频（``stop_recording``）。"""
+    meeting.upload_status = "never_uploaded"
+
+
+def mark_cancelled(meeting) -> None:
+    """取消录音（``cancel_recording``）：清空音频状态并标记 cancelled。
+
+    2026-12-04 收拢：原先这里写 ``total_chunks = None``，而
+    ``reset_chunks`` 写 ``0`` —— 同一个「无分片」语义两种值。
+    现在两条路径都走 :func:`clear_audio_state`，统一为 0。
+    """
+    clear_audio_state(meeting)
+    meeting.upload_status = "cancelled"
+
+
+def mark_audio_ready_as_is(meeting) -> None:
+    """音频已就绪但**不重新探测时长**（孤儿清理的 ``auto_finalize`` 路径）。
+
+    该路径的判据是 ``audio_url`` 非空且 ``upload_status == 'completed'``，
+    音频早已合并完成，不需要（也不应该）再下载对象做 ffprobe。
+    """
+    meeting.upload_status = "completed"
+
+
 def clear_audio_state(meeting) -> None:
     """清空会议的音频状态——与 :func:`apply_audio_ready` 对称的**唯一清空入口**。
 
     用于 ``reset_chunks``（重传分片前）与 ``cancel_recording``（录音启动失败回滚）。
     过去这两处各清各的子集，导致「audio_url 已清但时长还在」，被 quality_service
-    的 ``media_duration_seconds or audio_duration`` 回退读到旧值。
+    的 ``media_duration_seconds or audio_duration`` 回退读到旧值；
+    且两条路径的 ``total_chunks`` 一个写 0 一个写 None。
+
+    2026-12-04 收拢：**分片计数器也归本函数管** —— 三个上传状态字段
+    （``upload_status`` / ``last_chunk_index`` / ``total_chunks``）
+    与四个音频字段一起构成「音频状态」，统一由本模块所有。
 
     **不 commit** —— 由调用方提交。
     """
@@ -184,3 +245,5 @@ def clear_audio_state(meeting) -> None:
     meeting.upload_status = "pending"
     meeting.media_duration_seconds = None
     meeting.audio_duration = None
+    meeting.last_chunk_index = -1
+    meeting.total_chunks = 0

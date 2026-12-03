@@ -138,6 +138,7 @@ async def _scan_and_cleanup() -> dict:
                     # 判据: audio_url 非空 且 upload_status == 'completed' ⇒ 音频已就绪,
                     # 此时判死是错的 —— 用户会看到"失败", 但音频明明完整。
                     # 正确动作 = 自动补发后处理 (与用户手动 stop / reprocess 同链路)。
+                    from app.services.meeting_audio import mark_audio_ready_as_is
                     audio_complete = bool(m.audio_url) and (m.upload_status == "completed")
                     if audio_complete:
                         logger.warning(
@@ -146,7 +147,8 @@ async def _scan_and_cleanup() -> dict:
                             f"自动补发后处理而不是判死"
                         )
                         m.status = "processing"
-                        m.upload_status = "completed"
+                        # 2026-12-04 收拢：upload_status 由 meeting_audio 统一写
+                        mark_audio_ready_as_is(m)
                         m.error_reason = None
                         m.recording_ended_at = datetime.utcnow()
                         # 与 stop-recording 同链路: 清心跳, 派发 Celery 后处理
