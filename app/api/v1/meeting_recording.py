@@ -918,11 +918,34 @@ async def stop_recording(
             meeting.audio_url = merged_name
             meeting.upload_status = "completed"
             # 2026-11-16 加固：merged_name 为空代表 merge 服务"看似成功但没给产物"，
-            # 必须 fail loud。⚠️ 不再为了 ffprobe 下载整个 merged 对象 ——
-            # 2h+ 会议上百 MB，下载一次既慢又可能 OOM；时长由 merge 阶段已记录的值
-            # （如有）或后续 upload-status/reprocess 守卫处理，本处不额外写入。
+            # 必须 fail loud。
             if not merged_name:
                 raise RuntimeError("自动 merge 未返回 object_name")
+            # 2026-12-04 补齐（类 20.260：同族判据必须全路径一起修）：
+            # 原注释以「2h+ 会议上百 MB，下载可能 OOM」为由在此**不探测时长**，
+            # 后果是 media_duration_seconds 留 NULL ⇒ 下方
+            # `int(media_duration_seconds or delta.total_seconds())` 用墙钟差冒充媒体时长
+            # （303 记成 359s / 真实 5.8s 同型）。merge-chunks 路径已改为
+            # `await run_faststart → download → ffprobe` 并在 307（2h / 110MB）实测通过，
+            # 本路径按同一模式补齐，保持三条时长探测路径一致。
+            # 探测失败只记 warning，不阻断 stop-recording（时长缺失优于收尾失败）。
+            try:
+                await run_faststart(merged_name)
+                merged_bytes = await file_service.download_file(merged_name)
+                if merged_bytes:
+                    media_dur = await ffprobe_duration_async(merged_bytes)
+                    if media_dur is not None and media_dur > 0:
+                        meeting.media_duration_seconds = media_dur
+                    else:
+                        logger.warning(
+                            f"stop-recording 自动 merge 后 ffprobe 未取得有效时长 "
+                            f"(会议 {meeting_id}): duration={media_dur}, "
+                            f"bytes={len(merged_bytes)}"
+                        )
+            except Exception as probe_err:  # noqa: BLE001 — best-effort，不阻断收尾
+                logger.warning(
+                    f"stop-recording 自动 merge 后探测时长失败 (会议 {meeting_id}): {probe_err}"
+                )
             await db.commit()
         except Exception as e:
             logger.error(f"自动 merge 失败: {e}")
