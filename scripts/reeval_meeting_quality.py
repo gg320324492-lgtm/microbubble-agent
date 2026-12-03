@@ -49,6 +49,11 @@ async def main():
     from app.models.meeting_processing import MeetingProcessingRun
     from app.services.meeting_quality_service import evaluate_meeting
     from app.services.meeting_reprocessing_service import recover_audio_gap_evidence
+    # 2026-12-04: 本脚本是 audio_drift 门禁的**第三个写入方**（另两个是原始流水线
+    # 与重跑路径）。漏传 recording_duration_seconds 会让 drift 根本不计算 ——
+    # 2026-12-04 首次 dry-run 因此得出「0 场会变」的**假报告**。
+    # 三个写入方必须共用 meeting_audio.recording_session_seconds()（类 20.250 ①③）。
+    from app.services.meeting_audio import recording_session_seconds
 
     ids = [int(x) for x in args.meetings.split(",") if x.strip()]
     engine, Session = create_celery_engine_and_session()
@@ -74,6 +79,8 @@ async def main():
                 "audio_url": m.audio_url,
                 "audio_duration": m.audio_duration,
                 "media_duration_seconds": getattr(m, "media_duration_seconds", None),
+                # 2026-12-04: 墙钟从时间戳算（audio_duration 已镜像媒体时长，不能再当墙钟）
+                "recording_duration_seconds": recording_session_seconds(m),
                 "transcript": m.transcript,
                 "transcript_polished": m.transcript_polished,
                 "ai_polish_skipped": not settings.MEETING_AI_POLISH_ENABLED,

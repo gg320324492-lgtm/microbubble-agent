@@ -136,10 +136,30 @@ def recording_session_seconds(meeting) -> Optional[int]:
     ``record_dur = recording_duration_seconds or audio_duration`` 会拿到同一个值，
     drift 恒为 0，``audio_drift_high`` 永远不会触发（门禁形同虚设）。
 
+    **只对实时分片录音有意义**（2026-12-04 dry-run 实测补充）：
+    ``total_chunks <= 1`` 是一次性上传（``upload_audio`` 路径写
+    ``last_chunk_index=0 / total_chunks=1``），此时
+    ``recording_started_at → recording_ended_at`` 记的是**上传窗口**，
+    不是录音会话 —— 246/254/269/270/274 全属此类，判 drift 会得到
+    37%~61% 的假失败。实时录音每秒一片（307 = 6676/6677），
+    「媒体明显短于会话」才真的意味着丢分片（265 类事故）。
+
     Returns:
-        墙钟秒数；缺时间戳或区间非正时返回 ``None``（调用方据此"不判"，
-        不要把它当成 0 —— 类 20.250 ②）。
+        墙钟秒数；**非实时分片录音**、缺时间戳或区间非正时返回 ``None``
+        （调用方据此"不判"，不要把它当成 0 —— 类 20.250 ②）。
     """
+    total_chunks = getattr(meeting, "total_chunks", None)
+    last_idx = getattr(meeting, "last_chunk_index", None)
+    # 实时分片录音 = 确实收到过多个分片（每秒一片）。
+    # 其余形态的时间戳都不是录音会话：
+    #   * 一次性上传（upload_audio 写 0/1）→ 上传窗口
+    #   * 从未收到分片（-1/None，如 203）→ 纯噪声（session 跨度 5.5 天）
+    is_live_chunked = (
+        isinstance(total_chunks, int) and total_chunks >= 2
+        and isinstance(last_idx, int) and last_idx >= 0
+    )
+    if not is_live_chunked:
+        return None
     start = getattr(meeting, "recording_started_at", None)
     end = getattr(meeting, "recording_ended_at", None)
     if not start or not end:
