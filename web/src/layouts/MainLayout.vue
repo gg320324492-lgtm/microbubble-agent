@@ -63,22 +63,6 @@
         </template>
       </nav>
 
-      <!-- 侧边栏底部 - 项目动态: 档案印章卡 (G 稿升格, 原 .sidebar-bottom-item 平替)
-           v31 检索质量已合并到此页 tab; W86 KB 监控合入其 TabStrip 第 3 tab -->
-      <div class="sidefoot">
-        <button
-          type="button"
-          class="stamp"
-          :class="{ active: currentRoute === '/project-stats' }"
-          @click="router.push('/project-stats')"
-        >
-          <svg class="s"><use href="#i-board" /></svg>
-          <span v-show="!isCollapse" class="stamp-txt">
-            <span class="t1">项目动态</span>
-            <span class="t2">PROJECT STATS · {{ isoWeek }}</span>
-          </span>
-        </button>
-      </div>
     </el-aside>
 
     <!-- 主内容区 -->
@@ -343,15 +327,6 @@ const badgeOf = (path) => {
   return null
 }
 
-// 档案印章副标 WK36 — ISO 周号, 壳层每次加载算一次
-const isoWeek = (() => {
-  const d = new Date()
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + 3)
-  const firstThu = new Date(d.getFullYear(), 0, 4)
-  firstThu.setDate(firstThu.getDate() - ((firstThu.getDay() + 6) % 7) + 3)
-  return 'WK' + (1 + Math.round((d - firstThu) / 604800000))
-})()
-
 // PR #2: isMobile 改用 useIsMobile composable（matchMedia + 防抖）
 // 不再需要本地 onResize + window resize 监听
 // 跨断点组件切换由 useAdaptiveRoute 自动处理
@@ -595,60 +570,6 @@ nav.menu {
 }
 
 .el-aside.is-collapsed .mitem.active::before { left: -10px; }
-
-/* ===== 侧边栏底部 — 项目动态档案印章 ===== */
-.sidefoot {
-  flex-shrink: 0;
-  border-top: 1px solid var(--dg-hair);
-  padding: 10px;
-}
-
-.stamp {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  width: 100%;
-  text-align: left;
-  border: 1.5px dashed var(--dg-ink);
-  border-radius: 8px;
-  padding: 9px 10px;
-  cursor: pointer;
-  background: transparent;
-  color: inherit;
-  font-family: inherit;
-}
-
-.el-aside.is-collapsed .stamp {
-  justify-content: center;
-  padding: 9px 0;
-}
-
-.stamp:hover { background: var(--dg-card); }
-
-.stamp.active {
-  border-style: solid;
-  border-color: var(--dg-teal);
-  background: var(--dg-card);
-}
-
-.stamp .s { width: 17px; height: 17px; color: var(--dg-teal); }
-
-.stamp-txt { display: flex; flex-direction: column; min-width: 0; }
-
-.stamp .t1 {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--dg-ink);
-  white-space: nowrap;
-}
-
-.stamp .t2 {
-  font-family: var(--dg-mono);
-  font-size: 9px;
-  color: var(--dg-fog);
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-}
 
 /* ===== 顶部栏 ===== */
 .header :deep(.el-avatar) {
@@ -1186,9 +1107,6 @@ nav.menu {
   }
   [data-theme="dark"] .brand .tile { color: var(--dg-ink); }
   [data-theme="dark"] .mitem.active { background: var(--dg-card); color: var(--dg-ink); }
-  [data-theme="dark"] .stamp:hover,
-  [data-theme="dark"] .stamp.active { background: var(--dg-card); }
-  [data-theme="dark"] .stamp .t1 { color: var(--dg-ink); }
 
   /* === 顶栏 (G 稿 dark 翻转, 与 .aside 色板同源; 后置声明压过 scoped 同名 token) === */
   [data-theme="dark"] .header {

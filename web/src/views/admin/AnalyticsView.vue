@@ -237,7 +237,8 @@ onMounted(() => {
   })
 })
 
-// v31.1: 嵌入式使用 (ProjectStatsView tab 切换会 unmount/remount), 必须清理
+// v31.1: 曾以嵌入式方式用在 ProjectStatsView 的 tab 里（tab 切换会 unmount/remount），必须清理。
+// 2026-12-04 项目动态已删除，本组件目前无入口（见 docs/refactor-2026-12-04-record.md）。
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
   trendObserver?.disconnect()

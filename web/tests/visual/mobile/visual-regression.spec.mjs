@@ -40,7 +40,7 @@ const CORE_ROUTES = [
   // v78: 项目/成员合并到 /workspace, 声纹也包含在 workspace 第 3 个 tab
   { path: '/workspace?tab=projects', name: '08-workspace-projects' },
   { path: '/workspace?tab=members', name: '09-workspace-members' },
-  { path: '/project-stats', name: '10-project-stats' },
+  // 2026-12-04: /project-stats（项目动态）已删除 —— 用户确认不再使用。
 ]
 
 test.describe('Mobile 核心页面视觉回归 (v77 P2.6-C 6 路由 baseline 对比)', () => {
@@ -209,11 +209,10 @@ test.describe('Mobile 核心页面视觉回归 (v77 P2.6-C 6 路由 baseline 对
       table.push([rx(/^\/api\/v1\/knowledge\/stats$/), () => ({ total: 3 })])
     }
 
-    // 2026-10-05 S3.13 (第二轮): /workspace?tab=projects 与 /project-stats 同为数据依赖。
-    //   实测 /project-stats 无 mock 时 body text 只有 45 字符:
-    //     "‹项目动态0进行中0已完成0已暂停0总计🚀 活跃项目📁暂无活跃项目首页听会对话任务我的"
-    //   即"暂无活跃项目"空态。补 mock 让它渲染确定态。
-    if (routePath.startsWith('/workspace') || routePath.startsWith('/project-stats')) {
+    // 2026-10-05 S3.13 (第二轮): /workspace?tab=projects 依赖项目数据。
+    //   无 mock 时会落到"暂无活跃项目"空态 ⇒ 补 mock 让它渲染确定态。
+    // 2026-12-04: 原先还覆盖 /project-stats，该路由已删除。
+    if (routePath.startsWith('/workspace')) {
       table.push([
         rx(/^\/api\/v1\/projects$/),
         () => ({

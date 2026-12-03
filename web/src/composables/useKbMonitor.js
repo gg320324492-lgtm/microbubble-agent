@@ -1,7 +1,8 @@
 /**
  * KB 入库监控 Composable (W6 D5)
  *
- * 2026-06-30 实施 — 给 ProjectStatsView 第 3 个 tab "KB 入库监控" 提供数据
+ * 2026-06-30 实施 — 原给 ProjectStatsView 第 3 个 tab 提供数据；
+ * 2026-12-04 项目动态已删除，现役消费方是 KbMonitorView（路由 admin/kb-monitor）。
  *
  * 功能:
  * - 自动 polling 5min 拉取 /api/v1/knowledge/auto-intake-summary

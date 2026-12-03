@@ -202,14 +202,6 @@ const routes = [
         meta: { title: '个人设置', icon: 'Setting' }
       },
       {
-        path: 'project-stats',
-        name: 'ProjectStats',
-        component: resolveMobileComponent('ProjectStatsView', 'MobileProjectStatsView'),
-        // v78 决策"项目动态硬编码入口不动": 不加 icon, 让 menuRoutes filter r.meta?.icon 自动排除
-        // 入口走 MainLayout L60-69 .sidebar-bottom 硬编码 (含 DataBoard icon)
-        meta: { title: '项目动态' }
-      },
-      {
         path: 'admin/agent-traces',
         name: 'AgentTraces',
         component: resolveMobileComponent('admin/AgentTracesView', 'admin/MobileAgentTracesView'),
@@ -245,10 +237,6 @@ const routes = [
         component: () => import('@/views/admin/RAGEvalPanel.vue'),
         meta: { title: 'RAG 离线评估' }
       },
-      // v78 合并审计日志到项目动态: admin/audit 路由删除, 改用 /project-stats?tab=audit 访问
-      // 旧路由保留作 fallback 兼容老链接 (去掉 meta.icon 自动从 sidebar 隐藏)
-      // v2 PR7 审计日志视图 (admin only, 后端 Depends(get_current_admin) 兜底) 改嵌在 ProjectStatsView 第 2 个 tab
-      // v78 UI redesign: 模板管理已合并到 /meetings 第二个 tab (TemplatesPanel), 此路由删除
     ]
   },
   {

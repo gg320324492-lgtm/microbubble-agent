@@ -80,7 +80,6 @@ const ROUTES = [
   '/meetings/248',
   '/settings',
   '/workspace',
-  '/project-stats',
   '/admin/agent-traces',
   '/knowledge/graph',
   '/memory',
