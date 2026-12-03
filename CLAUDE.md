@@ -2667,31 +2667,27 @@ import blocker 屏蔽它再全扫 import，若把**被屏蔽模块自身**也算
   ⇒ 迁移里**先查约束是否存在再决定建不建**，并对「id 有重复/NULL」这类前置条件 **raise 而不是静默跳过**。
   ③ **加外键前先数孤儿**（`NOT EXISTS` 查引用表）⇒ 有孤儿就**报出来**，不要在迁移里默默删。
 
-- **类 20.257**: **异步后台重排会覆盖对象存储里的同一个键 —— 任何"读 object 做元数据探测"必须排在重排之前，且探测失败不许静默成 NULL 让下游拿墙钟差兜底** ——
-  2026-12-03 会议 303 实战：6 个分片（5.8 秒）合并后 ffprobe 没写出 `media_duration_seconds`，
-  `stop-recording` 用 `recording_started_at` 到 `now` 的墙钟差兜底 ⇒ `audio_duration=359` 秒，
-  **与实际音频差 62 倍**。三层原因：
-  ① `ensure_faststart_async()`（后台 `ffmpeg -c copy` + `fput_object` 覆盖同一 MinIO 键）
-     被放在 `download_file()` 之前 ⇒ 两者竞争同一个对象，下载可能命中覆盖窗口中的半成品；
-  ② ffprobe 异常被 `except: logger.warning` 吞掉 ⇒ 字段留 NULL；
-  ③ 下游 `stop-recording` 的 `int(media_duration or delta.total_seconds())`
-     把「探测失败」当成「历史会议无该字段」，用墙钟差冒充媒体时长（类 20.220 的状态字段说谎）。
+- **类 20.257**: **raw 字节拼接产物通常没有 duration metadata，ffprobe 必须在 faststart remux **之后**探测；"先探测后重排"是错的方向** ——
+  2026-12-03 会议 303/305 两轮实战才定对方向：
+  ① 303 合并后 `media_duration_seconds=NULL`、`audio_duration=359`（墙钟差，真实音频 5.8s）；
+  ② 第一次修成"ffprobe 先于 fire-and-forget faststart" ⇒ 305 实测仍 NULL，
+     日志明确：`原始拼接完成 205266 bytes` → `ffprobe duration=None` → `faststart remuxed 205390 bytes`，
+     而手动 ffprobe remux 后的对象 = 20 秒。**raw 拼接的 webm 没有 duration 字段，探测必失败**；
+  ③ 正确修法：**`await run_faststart(object_name)` 同步等待 remux 完成 → 再 `download_file` → ffprobe**。
+     严格串行，既拿到有 duration 的容器，又消除与后台 `fput_object` 的竞态。
+     代价：merge 端点多等 faststart（实测 21 片 205KB 会议 <1s），换来时长真实。
   ⇒ **三条纪律**：
-  ① **同一对象的"写后探测"必须在其它异步写入者之前完成**：`download → ffprobe → 再启动后台重排`，
-     不能反过来。推而广之：凡后台任务会 `fput_object` / 覆写同一个 key，
-     紧接着的读操作必须串行化到它前面，或等它完成。
-  ② **探测失败要 fail loud 或至少写一条带数值的 warning**：
-     原代码 `warning(...: {e})` 在 ffprobe 返回 `None` 时**一条日志都没有**
-     （异常分支才打日志，返回 None 是正常分支）⇒ 改成显式
-     `duration={media_dur}, bytes={len(merged_bytes)}` 的 warning。
-  ③ **"没有真实值"不等于"可以用估算值冒充"**：墙钟差包含页面停留/离开/人工补救时间
-     （303 从 08:07 开始到 08:13 补救，墙钟 359s，媒体 5.8s）。
-     下游若必须兜底，应写 `NULL` + 单独的错误标记，**不要用估算值填进同名字段**。
-
-  **配套止损（已落地）**：会议 303 已回填真实 `media_duration_seconds=5` / `audio_duration=5`
-  （备份表 `meeting_303_backup_pre_duration_fix`）；回归测试
-  `tests/test_meeting_recovery_state.py::TestMergeChunksDurationProbeOrder` 用事件序列断言
-  `["download","probe","faststart"]` 把顺序焊死（容器独立脚本实测通过）。
+  ① **先搞清"谁让数据变得可解析"，再决定探测顺序** —— 我第一次把"避免竞态"等同于"探测挪到写之前"，
+     却忽略探测对象 raw 格式本身缺少元数据。**修 bug 前先用日志确认因果**：本次是
+     `raw 拼接 → ffprobe None → faststart 重写 → ffprobe 20s` 的铁证纠正了错误推断。
+  ② **异步 fire-and-forget + 紧接着读同一对象 = 竞态** —— 要么等它完成（`await run_faststart`），
+     要么确认读的对象不需要它；`ensure_faststart_async()` 是 fire-and-forget，不能用于"读前保证已重排"。
+  ③ **"探测失败不许静默成墙钟差"**：下游 `stop-recording` 的
+     `int(media_duration or delta.total_seconds())` 会把 NULL 变成 359s 冒充媒体时长（类 20.220）。
+     探测失败必须写带数值的 warning（`duration=None, bytes=N`），并回填真实值 + 留备份表。
+  **落地验证**：`verify_faststart_probe_order.py` 事件序列 `faststart → download → probe`、
+  时长写入 20s；305 已回填 `media_duration_seconds=20`（备份 `meeting_305_backup_pre_duration_fix`）。
+  ⚠️ 此前写的"探测必须先于 faststart"结论**已被 305 实测推翻**，勿再引用。
 
 - **类 20.258**: **录音/上传这类"页面内存对象"失效时，禁止静默放弃服务端收尾 —— 本地没有 blob ≠ 没有音频；分片可能已完整落库** ——
   2026-12-03 会议 303 完整根因链（与 20.257 的时长 bug 是同一次事故的两个独立缺陷）：
