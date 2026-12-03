@@ -137,11 +137,42 @@ async def _scan_and_recover() -> dict:
                         continue
 
                     # ---- 自动重跑：与手动 reprocess 同链路 ----
+                    # 2026-12-04 自查修两处（都是本模块引入的）：
+                    # ① 并发：必须用条件 UPDATE 抢状态，不能 ORM 读-改-写 ——
+                    #    否则用户同时手动点 reprocess 会**双派发**（会议被处理两次，
+                    #    双倍 GPU 成本）。与 reprocess_meeting 端点同一写法。
+                    # ② 派发失败不能把会议留在 processing：孤儿清理只扫 recording，
+                    #    卡在 processing 没人会再救 ⇒ 必须回滚成 error 等下一轮。
+                    from sqlalchemy import update as sqlalchemy_update
                     from app.services.post_meeting_tasks import post_meeting_process
-                    m.status = "processing"
-                    m.error_reason = None
+                    claim = await db.execute(
+                        sqlalchemy_update(Meeting)
+                        .where(Meeting.id == m.id)
+                        .where(Meeting.status == "error")
+                        .values(status="processing", error_reason=None)
+                    )
+                    claimed = getattr(claim, "rowcount", 1)
+                    if isinstance(claimed, int) and claimed == 0:
+                        # 已被别的请求（用户手动 / 上一轮任务）抢走，本轮不重复派发
+                        skipped_not_retryable.append(f"{m.id}:concurrent_claim")
+                        continue
                     await db.commit()
-                    post_meeting_process.delay(m.id)
+                    try:
+                        post_meeting_process.delay(m.id)
+                    except Exception as dispatch_err:  # noqa: BLE001
+                        # 派发失败 ⇒ 回滚成 error，否则会议永久卡在 processing
+                        await db.execute(
+                            sqlalchemy_update(Meeting)
+                            .where(Meeting.id == m.id)
+                            .where(Meeting.status == "processing")
+                            .values(status="error")
+                        )
+                        await db.commit()
+                        errors.append(f"{m.id}: dispatch 失败已回滚: {dispatch_err}")
+                        logger.warning(
+                            f"会议 {m.id} 自动重跑派发失败, 已回滚为 error: {dispatch_err}"
+                        )
+                        continue
                     recovered.append(m.id)
                     logger.warning(
                         f"会议 {m.id} 自动重跑 (runs={runs}, action={action})"
