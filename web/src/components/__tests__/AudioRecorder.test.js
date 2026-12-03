@@ -16,7 +16,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import axios from 'axios'
 
 // === vi.mock 会 hoist 到文件顶部, mock 引用的 fn 必须用 vi.hoisted 包起来 ===
-const { mockStart, mockUnsubscribe, mockStopRecording, mockElMessageError, mockElMessageSuccess, mockElMessageWarning, mockElMessageCall, mockEnsureHeartbeat, mockStopModuleHeartbeat, mockBeat, postSpy, mockPrepareRecording } = vi.hoisted(() => ({
+const { mockStart, mockUnsubscribe, mockStopRecording, mockElMessageError, mockElMessageSuccess, mockElMessageWarning, mockElMessageCall, mockEnsureHeartbeat, mockStopModuleHeartbeat, mockBeat, mockSetHeartbeatPhase, postSpy, mockPrepareRecording } = vi.hoisted(() => ({
   mockStart: vi.fn(),
   mockUnsubscribe: vi.fn(),
   mockStopRecording: vi.fn(),
@@ -30,6 +30,7 @@ const { mockStart, mockUnsubscribe, mockStopRecording, mockElMessageError, mockE
   mockEnsureHeartbeat: vi.fn(),
   mockStopModuleHeartbeat: vi.fn(),
   mockBeat: vi.fn(),
+  mockSetHeartbeatPhase: vi.fn(),
   postSpy: vi.fn().mockResolvedValue({ data: { cancelled: true } }),
   mockPrepareRecording: vi.fn(),
 }))
@@ -80,6 +81,7 @@ vi.mock('@/composables/useRecordingHeartbeat', () => ({
   ensureHeartbeat: mockEnsureHeartbeat,
   stopHeartbeat: mockStopModuleHeartbeat,
   beat: mockBeat,
+  setHeartbeatPhase: mockSetHeartbeatPhase,
 }))
 
 vi.mock('element-plus', () => ({
@@ -298,5 +300,22 @@ describe('AudioRecorder P1-1: iOS Safari 5s 无分片提示', () => {
     vi.advanceTimersByTime(5000)
     await flushPromises()
     expect(mockElMessageCall).not.toHaveBeenCalled()
+  })
+})
+
+
+describe('AudioRecorder.doStop 恢复态无 blob 收尾 (2026-12-03 会议 303)', () => {
+  it('stop() 返回 null 且内存无 blob 时仍 emit audio-ready（空 blob 占位），'
+    + '让父组件走 finalize → merge-chunks(auto_stop) 收尾链', async () => {
+    const wrapper = mountAudio({ meetingId: 303 })
+    await wrapper.vm.doStop()
+    await flushPromises()
+    const emitted = wrapper.emitted('audio-ready')
+    expect(emitted).toBeTruthy()
+    expect(emitted).toHaveLength(1)
+    const blob = emitted[0][0]
+    expect(blob).toBeInstanceOf(Blob)
+    expect(blob.size).toBe(0)
+    expect(mockStopModuleHeartbeat).not.toHaveBeenCalled()
   })
 })

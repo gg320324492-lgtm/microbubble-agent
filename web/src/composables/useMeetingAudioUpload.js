@@ -236,7 +236,13 @@ async function finalizeMeetingAudioUploadCore({
   }
 
   let stats = readStats()
-  if (stats.totalChunks > 0 && stats.uploadedCount < stats.totalChunks) {
+  // 2026-12-03 会议 303 修复：页面刷新/跳转恢复后 chunkedRecorder 是全新实例，
+  // 本地 stats 全 0，但服务端 MinIO 上已有完整分片。原条件
+  // `totalChunks > 0 && uploadedCount < totalChunks` 在全 0 时不成立 ⇒ 跳过服务端查询
+  // ⇒ 空 blob 走一次性上传被 400 ⇒ 会议卡在 recording。
+  // 补一条：blob 为空（恢复态无内存音频）时无论如何都要查服务端。
+  const isEmptyBlob = !blob || blob.size === 0
+  if ((stats.totalChunks > 0 && stats.uploadedCount < stats.totalChunks) || isEmptyBlob) {
     const serverStats = await readServerStats(stats)
     if (serverStats) stats = serverStats
   }

@@ -381,7 +381,24 @@ async function doStop() {
   // 收尾上传仍需防孤儿清理：切到 finalizing 但不停止心跳。
   // 真正的 stopHeartbeat 由父组件 finalize 成功/失败后调用（见 onFinalizeComplete）。
   setHeartbeatPhase('finalizing')
-  const blob = await stop()
+  let blob = await stop()
+  // 2026-12-03 会议 303 根因修复：
+  // 页面刷新/跳转恢复后 MediaRecorder 可能已 inactive，useGlobalRecorder.stop()
+  // 直接 resolve(null)；而实时分片此时往往已完整落库 MinIO。原实现 blob 为 null
+  // 就只调 stopHeartbeat() 静默放弃 —— 父组件的 finalize → merge-chunks
+  // (auto_stop=true) → stop-recording 整条收尾链从不执行，会议永久卡 recording。
+  // 现场证据：303 的 6/6 分片 08:07:31 全部 200，08:08:21 胶囊消失（doStop
+  // 执行到 clearRecordingIndicator），但之后零 merge/stop 请求。
+  // 修法：优先取内存里残留的 audioChunks，仍无则用空 blob 占位让父组件走 finalize。
+  // finalizeMeetingAudioUpload 按服务端分片状态决策：分片完整时直接 merge，
+  // 根本不读 blob；分片不完整时空 blob 会在切片分支抛明确错误（用户可见），
+  // 也远好过静默卡死。
+  if (!blob) blob = getAudioBlob()
+  if (!blob && meetingIdRef.value) {
+    console.warn('[AudioRecorder] stop() 无 blob（录音会话已 inactive），'
+      + '用空 blob 触发服务端分片收尾; meetingId=', meetingIdRef.value)
+    blob = new Blob([], { type: 'audio/webm' })
+  }
   // 2026-11-29: MediaRecorder 的最后一片 dataavailable 可能还在 IDB/upload 队列里。
   // 不等队列排空就 emit audio-ready，后端会看到 totalChunks 已 +1、最后一片还没到。
   await chunkedRecorder.stop()
