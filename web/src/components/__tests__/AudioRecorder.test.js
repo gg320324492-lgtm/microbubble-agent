@@ -16,7 +16,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import axios from 'axios'
 
 // === vi.mock 会 hoist 到文件顶部, mock 引用的 fn 必须用 vi.hoisted 包起来 ===
-const { mockStart, mockUnsubscribe, mockStopRecording, mockElMessageError, mockElMessageSuccess, mockElMessageWarning, mockElMessageCall, mockEnsureHeartbeat, mockStopModuleHeartbeat, mockBeat, mockSetHeartbeatPhase, postSpy, mockPrepareRecording } = vi.hoisted(() => ({
+const { mockStart, mockUnsubscribe, mockStopRecording, mockElMessageError, mockElMessageSuccess, mockElMessageWarning, mockElMessageCall, mockEnsureHeartbeat, mockStopModuleHeartbeat, mockBeat, mockSetHeartbeatPhase, mockGlobalStop, mockChunkedStop, mockTotalChunks, postSpy, mockPrepareRecording } = vi.hoisted(() => ({
   mockStart: vi.fn(),
   mockUnsubscribe: vi.fn(),
   mockStopRecording: vi.fn(),
@@ -31,6 +31,9 @@ const { mockStart, mockUnsubscribe, mockStopRecording, mockElMessageError, mockE
   mockStopModuleHeartbeat: vi.fn(),
   mockBeat: vi.fn(),
   mockSetHeartbeatPhase: vi.fn(),
+  mockGlobalStop: vi.fn(),
+  mockChunkedStop: vi.fn(),
+  mockTotalChunks: { value: 0 },
   postSpy: vi.fn().mockResolvedValue({ data: { cancelled: true } }),
   mockPrepareRecording: vi.fn(),
 }))
@@ -45,7 +48,7 @@ vi.mock('@/composables/useGlobalRecorder', () => ({
     start: mockStart,
     pause: vi.fn(),
     resumePaused: vi.fn(),
-    stop: vi.fn().mockResolvedValue(null),
+    stop: mockGlobalStop,
     reset: vi.fn(),
     isActive: () => false,
     getAudioBlob: () => null,
@@ -72,7 +75,8 @@ vi.mock('@/composables/useChunkedRecorder', () => ({
     lastChunkIndex: { value: -1 },
     totalChunks: { value: 0 },
     status: { value: 'idle' },
-    stop: vi.fn().mockResolvedValue(undefined),
+    totalChunks: mockTotalChunks,
+    stop: mockChunkedStop,
   }),
 }))
 
@@ -118,6 +122,11 @@ beforeEach(() => {
   mockPrepareRecording.mockReset()
   mockPrepareRecording.mockResolvedValue({ meetingId: 207, resumed: false })
   mockStopRecording.mockClear()
+  mockGlobalStop.mockReset()
+  mockGlobalStop.mockResolvedValue(null)
+  mockChunkedStop.mockReset()
+  mockChunkedStop.mockResolvedValue(undefined)
+  mockTotalChunks.value = 0
   mockElMessageError.mockClear()
   mockElMessageWarning.mockClear()
   mockElMessageCall.mockClear()
@@ -317,5 +326,28 @@ describe('AudioRecorder.doStop 恢复态无 blob 收尾 (2026-12-03 会议 303)'
     expect(blob).toBeInstanceOf(Blob)
     expect(blob.size).toBe(0)
     expect(mockStopModuleHeartbeat).not.toHaveBeenCalled()
+  })
+})
+
+
+describe('AudioRecorder.doStop 长会议实时分片路径 (2026-12-03 会议 307)', () => {
+  it('有实时分片时 audio-ready 立即发出，不等待 stop() 组装 blob', async () => {
+    let resolveStop
+    mockGlobalStop.mockImplementationOnce(() => new Promise((r) => { resolveStop = r }))
+    mockTotalChunks.value = 6677
+    const wrapper = mountAudio({ meetingId: 307 })
+
+    const p = wrapper.vm.doStop()
+    await flushPromises()
+
+    // stop() 尚未 resolve，但 audio-ready 已发出（空 blob 占位）
+    expect(wrapper.emitted('audio-ready')).toHaveLength(1)
+    expect(wrapper.emitted('audio-ready')[0][0].size).toBe(0)
+    expect(resolveStop).toBeTypeOf('function')
+
+    resolveStop(null)
+    await p
+    await flushPromises()
+    expect(mockChunkedStop).toHaveBeenCalled()
   })
 })
