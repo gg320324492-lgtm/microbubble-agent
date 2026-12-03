@@ -19,7 +19,7 @@
  *   - GET /admin/kb-monitor/failures           → 失败列表
  *
  * 权限: admin/leader (后端 get_current_admin 兜底, 403 → 提示). write tier 30/min.
- * 主题: 全走 var(--color-*) token, dark mode 自动适配 (跟 AnalyticsView 一致).
+ * 主题: 全走 var(--color-*) token, dark mode 自动适配.
  */
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import * as echarts from 'echarts'
@@ -119,7 +119,7 @@ const loadAll = async () => {
   }
 }
 
-// 复用 AnalyticsView v31.1 fix: init 时显式传 width/height, 避免 hidden 容器 canvas 默认 100x150
+// init 时显式传 width/height, 避免 hidden 容器 canvas 默认 100x150
 const initChart = (refEl) => {
   if (!refEl) return null
   const w = refEl.clientWidth || refEl.getBoundingClientRect().width || 534

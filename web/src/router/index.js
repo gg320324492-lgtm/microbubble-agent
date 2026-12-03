@@ -220,7 +220,7 @@ const routes = [
         // RAG PR6 (W92): 检索日志 7 维管理页 (admin/leader only,
         // 后端 Depends(get_current_admin_user) 兜底)
         // 桌面 dashboard, 无移动端变体 → 直接 import (与 admin/kb-monitor 同一模式)
-        // 不加 meta.icon: 与 AnalyticsView 同属 admin 深链, 不占侧栏
+        // 不加 meta.icon: admin 深链, 不占侧栏
         path: 'admin/search-logs',
         name: 'SearchLogs',
         component: () => import('@/views/admin/SearchLogs.vue'),

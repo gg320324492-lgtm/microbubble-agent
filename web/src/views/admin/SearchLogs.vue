@@ -11,7 +11,7 @@
  *    search_logs 无检索耗时列, PR6 非 alembic 例外 PR 不得加。真检索耗时留 PR7。
  *    表头带 tooltip 明示, 禁止误标。
  *
- * 与既有 AnalyticsView.vue 的分工:
+ * 与原 AnalyticsView 的分工（后者已于 2026-12-04 删除：确认零引用的存量孤儿）:
  *   AnalyticsView = 聚合看板 (ECharts 趋势/模型对比), 本页 = 逐行日志 + 筛选 + 门禁。
  *   两者共用后端 search_logs 表, 互不改动对方代码。
  */

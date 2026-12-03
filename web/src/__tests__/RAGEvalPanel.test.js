@@ -6,7 +6,7 @@
  *
  * 路径修正: 派工 brief `web/src/__tests__/RAGEvalPanel.test.ts`
  * 经仓库实情真查 (__tests__/ 全 .js 扩展名: chatSSE.spec.js/cssVariables.spec.js
- * /textSanitize.spec.js), 修正为 .test.js, 与项目 vitest 模式一致.
+ * /textSanitize.spec.js —— 后者已于 2026-12-04 删除), 修正为 .test.js, 与项目 vitest 模式一致.
  * 类 20 #24 + #34 据实上报.
  *
  * 测试覆盖:

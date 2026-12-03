@@ -42,7 +42,7 @@ export const recordClick = (eventId, payload) =>
 export const fetchStats = (days = 7) =>
   axios.get('/api/v1/analytics/stats', { params: { days } }).then(r => r.data)
 
-/** 获取最近 N 条搜索日志 (用于 AnalyticsView 表格) */
+/** 获取最近 N 条搜索日志 */
 export const fetchRecentLogs = (limit = 50, source = null) =>
   axios.get('/api/v1/analytics/logs', {
     params: { limit, ...(source ? { source } : {}) },

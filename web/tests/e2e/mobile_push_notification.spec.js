@@ -7,7 +7,7 @@
  *
  * 复用:
  * - useMobilePushNotification (web/src/composables/useMobilePushNotification.ts)
- * - MobilePushPermissionDialog (web/src/components/mobile/MobilePushPermissionDialog.vue)
+ * - （MobilePushPermissionDialog 已于 2026-12-04 删除：确认零引用的存量孤儿）
  * - MobileSettingsView (web/src/views/mobile/MobileSettingsView.vue)
  * - setup.js polyfill (Notification / navigator.serviceWorker stub)
  *
