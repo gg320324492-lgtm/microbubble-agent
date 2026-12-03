@@ -201,13 +201,25 @@ jobs:
       # 结论 success, "扫了空气还报平安", 把 schedule 的 fail 语义整个架空。
       # 改为与 job 级 (:27) 同型惯用法: PR 维持 advisory 设计不变,
       # schedule/dispatch 构建失败 = 步骤失败 = job 红 (三个 skip 照 skip, job 已红无需兜底)。
+      # 2026-12-03: 只读复用 build-image.yml 写下的 GHA buildkit 缓存 (默认 scope).
+      # 原来这里每次 `docker build` 都从零构建: app 镜像实测 Build image 286~426s,
+      # 而 build-image.yml 用同一 Dockerfile + 同一 context, 命中缓存时 Build 只需 72~160s。
+      # **只读不写**: build-image 的注释已说明 scope 共享的互踢风险; 本 workflow
+      # 若 cache-to 写自己 scope, 6 个镜像的 mode=max 缓存会挤占 10GB 仓库配额,
+      # 反而把 build-image 的缓存顶掉 ⇒ 只加 cache-from, 不设 cache-to。
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
       - name: Build image
         id: build
         continue-on-error: ${{ github.event_name == 'pull_request' }}
-        run: |
-          docker build -f "${{ matrix.dockerfile }}" \
-            -t "microbubble-scan-${{ matrix.name }}:ci" \
-            "${{ matrix.context }}"
+        uses: docker/build-push-action@v5
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          tags: microbubble-scan-${{ matrix.name }}:ci
+          load: true
+          cache-from: type=gha
 
       # 镜像漏洞扫描 → sarif 上传
       - name: Trivy image scan (sarif)
@@ -346,13 +358,25 @@ jobs:
       # 结论 success, "扫了空气还报平安", 把 schedule 的 fail 语义整个架空。
       # 改为与 job 级 (:27) 同型惯用法: PR 维持 advisory 设计不变,
       # schedule/dispatch 构建失败 = 步骤失败 = job 红 (三个 skip 照 skip, job 已红无需兜底)。
+      # 2026-12-03: 只读复用 build-image.yml 写下的 GHA buildkit 缓存 (默认 scope).
+      # 原来这里每次 `docker build` 都从零构建: app 镜像实测 Build image 286~426s,
+      # 而 build-image.yml 用同一 Dockerfile + 同一 context, 命中缓存时 Build 只需 72~160s。
+      # **只读不写**: build-image 的注释已说明 scope 共享的互踢风险; 本 workflow
+      # 若 cache-to 写自己 scope, 6 个镜像的 mode=max 缓存会挤占 10GB 仓库配额,
+      # 反而把 build-image 的缓存顶掉 ⇒ 只加 cache-from, 不设 cache-to。
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
       - name: Build image
         id: build
         continue-on-error: ${{ github.event_name == 'pull_request' }}
-        run: |
-          docker build -f "${{ matrix.dockerfile }}" \
-            -t "microbubble-scan-${{ matrix.name }}:ci" \
-            "${{ matrix.context }}"
+        uses: docker/build-push-action@v5
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          tags: microbubble-scan-${{ matrix.name }}:ci
+          load: true
+          cache-from: type=gha
 
       # 镜像漏洞扫描 → sarif 上传
       - name: Trivy image scan (sarif)

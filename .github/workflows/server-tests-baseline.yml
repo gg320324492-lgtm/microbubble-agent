@@ -101,13 +101,38 @@ jobs:
           CREATE EXTENSION IF NOT EXISTS pg_trgm;
           SQL
 
-      # round-robin 分片: 排序后按 NR % 8 轮转分发, 每片混合全仓各类测试, 时长均匀
-      - name: Split test files into 8 shards
+      # 加权分片 (2026-12-03): 按"测试函数个数"降序, 贪心分给当前最轻的一片。
+      #
+      # 原实现是"字母序 round-robin", 实测 8 片负载差很大 —— run 46628885103 的
+      # junit 逐文件耗时显示 shard 0 = 566s vs shard 1 = 296s, 而整条 run 的墙钟
+      # 由最慢那片决定。用最近 3 次 run 的 junit 逐文件耗时做交叉验证, 比较
+      # 若干"自维护"权重 (不引入会过期的静态耗时清单) 的最慢片:
+      #   字母序 RR: 647s / 551s / 430s   (worst 647s)
+      #   文件行数:   482s / 467s / 435s   (worst 482s)
+      #   文件字节:   432s / 420s / 406s   (worst 432s)
+      #   测试函数数: 445s / 398s / 371s   (worst 445s)  ← 采用
+      # 判据 = 所有文件仍恰好跑一次 (下方守恒检查); 不改变任何测试的收集/执行方式。
+      - name: Split test files into weighted shards
         run: |
           mkdir -p .pytest-chunks
-          find tests -name "test_*.py" | sort | \
-            awk -v N=8 '{print > (".pytest-chunks/chunk-" (NR % N) ".txt")}'
+          find tests -name "test_*.py" -print0 | \
+            xargs -0 grep -cE '^[[:space:]]*(async[[:space:]]+)?def[[:space:]]+test_' | \
+            awk -F: '{ print $NF "\t" $1 }' | \
+            sort -k1,1nr -k2,2 | \
+            awk -F'\t' -v N=8 '
+              {
+                k = 0
+                for (j = 1; j < N; j++) if (load[j] < load[k]) k = j
+                print $2 > (".pytest-chunks/chunk-" k ".txt")
+                load[k] += $1
+              }'
           wc -l .pytest-chunks/chunk-*.txt
+          total=$(find tests -name "test_*.py" | wc -l)
+          split=$(cat .pytest-chunks/chunk-*.txt | wc -l)
+          if [ "$total" -ne "$split" ]; then
+            echo "FATAL: shard split mismatch: files=$total split=$split"
+            exit 1
+          fi
 
       - name: "Run shard ${{ matrix.shard }} (HARD GATE — any failure fails the job)"
         env:
