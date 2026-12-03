@@ -17,6 +17,11 @@ from app.models.member import Member
 from app.models.meeting import Meeting
 from app.services.file_service import file_service
 from app.services.faststart import run_faststart
+from app.services.meeting_audio import (
+    apply_audio_ready,
+    clear_audio_state,
+    probe_duration_after_remux,
+)
 
 from app.services.chunked_upload_service import chunked_upload_service
 from app.services.audio_metadata import ffprobe_duration_async
@@ -146,42 +151,22 @@ async def upload_audio(
         prefix="recordings"
     )
 
-    # 保存 object_name（而非 presigned URL，后者会过期）
-    meeting.audio_url = upload_result.get("object_name")
-    meeting.upload_status = "completed"
     # 2026-08-04 P0: 一次性上传视为"整段上传完成 1 块", 避免 completed + last_chunk_index=-1/total_chunks=NULL 的矛盾状态
     meeting.last_chunk_index = 0
     meeting.total_chunks = 1
-    # W2-7: 用 ffprobe 探测真实媒体时长，写入 media_duration_seconds
-    # audio_duration 由 stop-recording 阶段写入(有真实媒体时长时以它为准, 见该处注释)。
-    # 2026-11-16 加固：探测失败/时长无效必须 fail-loud —— 否则 reprocess 守卫
-    # 会拿到 None 当成"历史会议"放行，静音片段又被误当有效录音（会议 278 类事故）。
-    #
-    # 2026-12-04 修复（与 merge-chunks 的 20.257 同族）：探测必须在 faststart remux 之后。
-    # 实测 229/242/243/247 四场的原始 webm 报 `duration=N/A`（浏览器流式录制的 webm
-    # 无 duration metadata），直接 ffprobe 必返回 None ⇒ **合法录音被误判 400 拒绝**。
-    # remux 后四场都能正常解析出时长（846/2025/1384/190 秒）。
-    # 顺序：await run_faststart（同步等 remux 完成）→ download remux 后对象 → ffprobe。
-    media_dur = None
-    try:
-        faststart_result = await run_faststart(upload_result.get("object_name"))
-        if faststart_result.get("error"):
-            logger.warning(
-                f"upload-audio faststart 失败, 回退探测原始字节 (会议 {meeting_id}): "
-                f"{faststart_result['error']}"
-            )
-            media_dur = await ffprobe_duration_async(file_data)
-        else:
-            remuxed = await file_service.download_file(upload_result.get("object_name"))
-            media_dur = await ffprobe_duration_async(remuxed or file_data)
-    except Exception as e:  # noqa: BLE001 — 转成下面的统一 400
-        logger.warning(f"upload-audio ffprobe 探测失败 (会议 {meeting_id}): {e}")
+    # 2026-12-04 底层重写：四字段（audio_url / upload_status /
+    # media_duration_seconds / audio_duration）写入收敛到 apply_audio_ready ——
+    # 端点不再直接碰这些字段。探测顺序（remux → 下载 → ffprobe）与失败策略
+    # 只在 meeting_audio.py 一处实现，不会再现「三处各写各的子集」的漂移。
+    media_dur = await apply_audio_ready(
+        db, meeting, upload_result.get("object_name"),
+        fallback_bytes=file_data, caller="upload-audio",
+    )
     if media_dur is None or media_dur <= 0:
         raise HTTPException(
             status_code=400,
             detail=f"录音文件无法解析有效时长 (duration={media_dur})，请换完整录音文件重试",
         )
-    meeting.media_duration_seconds = media_dur
     await db.commit()
 
     return {"audio_url": meeting.audio_url, "size": len(file_data)}
@@ -320,15 +305,9 @@ async def reset_chunks_endpoint(
 
     meeting.last_chunk_index = -1
     meeting.total_chunks = 0
-    meeting.audio_url = None
-    meeting.upload_status = "pending"
-    # 2026-11-16 加固：恢复元数据一并归零，避免旧失败原因/旧时长误导状态机。
-    meeting.media_duration_seconds = None
-    # 2026-12-04 补齐：audio_duration 也必须归零 —— 原实现只清 media_duration_seconds，
-    # 旧墙钟值残留会被 quality_service 的
-    # `media_dur = media_duration_seconds or audio_duration` 回退读到，
-    # 让"已无音频"的会议带着一个旧时长参与 drift 计算（时长字段说谎，类 20.220）。
-    meeting.audio_duration = None
+    # 2026-12-04 底层重写：四字段清空收敛到 clear_audio_state（唯一清空入口），
+    # 不会再出现"清了 audio_url 却留着时长"的漂移。
+    clear_audio_state(meeting)
     meeting.error_reason = None
     await db.commit()
 
@@ -464,35 +443,11 @@ async def merge_chunks_endpoint(
         await db.commit()
         raise HTTPException(status_code=500, detail=f"合并失败: {e}")
 
-    # 更新会议字段
-    meeting.audio_url = merged_object_name
-    meeting.upload_status = "completed"
-    # 2026-12-03 会议 305 实证: raw 字节拼接的 webm 没有 duration metadata,
-    # 直接 ffprobe 必返回 None; faststart 的 ffmpeg -c copy remux 才会写入 duration。
-    # 原实现先 fire-and-forget 起 faststart 再探测 → 两者竞争同一个 MinIO object,
-    # 探测可能拿到旧(raw)对象, 也可能拿到重写中的半成品。
-    # 修法: **先 await faststart 完成, 再下载 remux 后的对象探测**, 严格串行。
-    # 副作用: merge 端点多等 faststart(秒级, 实测 21 片 205KB 会议 <1s),
-    # 换来 media_duration_seconds 不再被墙钟差(303 记成 359s / 实际 5.8s)冒充。
-    try:
-        faststart_result = await run_faststart(merged_object_name)
-        if faststart_result.get("error"):
-            logger.warning(
-                f"merge-chunks faststart 失败, 尝试直接探测原对象 (会议 {meeting_id}): "
-                f"{faststart_result['error']}"
-            )
-        merged_bytes = await file_service.download_file(merged_object_name)
-        if merged_bytes:
-            media_dur = await ffprobe_duration_async(merged_bytes)
-            if media_dur is not None and media_dur > 0:
-                meeting.media_duration_seconds = media_dur
-            else:
-                logger.warning(
-                    f"merge-chunks ffprobe 未取得有效时长 (会议 {meeting_id}): "
-                    f"duration={media_dur}, bytes={len(merged_bytes)}"
-                )
-    except Exception as e:  # noqa: BLE001 — best-effort 兜底
-        logger.warning(f"merge-chunks ffprobe 探测失败 (会议 {meeting_id}): {e}")
+    # 2026-12-04 底层重写：四字段写入收敛到 apply_audio_ready（唯一所有者）。
+    # 探测失败不阻断合并（best-effort）——时长留 NULL 优于让合并失败。
+    # 背景（raw 拼接 webm 无 duration metadata；remux 必须先于探测完成）
+    # 见 app/services/meeting_audio.py 的模块 docstring。
+    await apply_audio_ready(db, meeting, merged_object_name, caller="merge-chunks")
     await db.commit()
 
     # 2026-11-02 会议 265 事故：合并产物明显短于录音区间 ⇒ 保留分片不删（最后证据）
@@ -920,37 +875,13 @@ async def stop_recording(
                     f"stop-recording ffmpeg 合并失败, 回退字节拼接 (会议 {meeting_id}): {ffmpeg_err}"
                 )
                 merged_name = await chunked_upload_service.merge_chunks_raw(meeting_id)
-            meeting.audio_url = merged_name
-            meeting.upload_status = "completed"
             # 2026-11-16 加固：merged_name 为空代表 merge 服务"看似成功但没给产物"，
             # 必须 fail loud。
             if not merged_name:
                 raise RuntimeError("自动 merge 未返回 object_name")
-            # 2026-12-04 补齐（类 20.260：同族判据必须全路径一起修）：
-            # 原注释以「2h+ 会议上百 MB，下载可能 OOM」为由在此**不探测时长**，
-            # 后果是 media_duration_seconds 留 NULL ⇒ 下方
-            # `int(media_duration_seconds or delta.total_seconds())` 用墙钟差冒充媒体时长
-            # （303 记成 359s / 真实 5.8s 同型）。merge-chunks 路径已改为
-            # `await run_faststart → download → ffprobe` 并在 307（2h / 110MB）实测通过，
-            # 本路径按同一模式补齐，保持三条时长探测路径一致。
-            # 探测失败只记 warning，不阻断 stop-recording（时长缺失优于收尾失败）。
-            try:
-                await run_faststart(merged_name)
-                merged_bytes = await file_service.download_file(merged_name)
-                if merged_bytes:
-                    media_dur = await ffprobe_duration_async(merged_bytes)
-                    if media_dur is not None and media_dur > 0:
-                        meeting.media_duration_seconds = media_dur
-                    else:
-                        logger.warning(
-                            f"stop-recording 自动 merge 后 ffprobe 未取得有效时长 "
-                            f"(会议 {meeting_id}): duration={media_dur}, "
-                            f"bytes={len(merged_bytes)}"
-                        )
-            except Exception as probe_err:  # noqa: BLE001 — best-effort，不阻断收尾
-                logger.warning(
-                    f"stop-recording 自动 merge 后探测时长失败 (会议 {meeting_id}): {probe_err}"
-                )
+            # 2026-12-04 底层重写：四字段写入收敛到 apply_audio_ready（唯一所有者）。
+            # 探测失败不阻断收尾（时长缺失优于收尾失败）。
+            await apply_audio_ready(db, meeting, merged_name, caller="stop-recording")
             await db.commit()
         except Exception as e:
             logger.error(f"自动 merge 失败: {e}")
@@ -982,17 +913,11 @@ async def stop_recording(
     #        （算不出来 ≠ 0%，不冤枉也不掩盖）。
     #    三条探测路径（upload-audio / merge-chunks / stop-recording 自动 merge）
     #    都已改为「先 faststart remux 再 ffprobe」，本分支现在只在**探测真的失败**时进入。
-    if meeting.recording_started_at:
-        if meeting.media_duration_seconds:
-            meeting.audio_duration = int(meeting.media_duration_seconds)
-        else:
-            meeting.audio_duration = None
-            delta = now - meeting.recording_started_at
-            logger.warning(
-                f"stop-recording 未取得媒体时长, audio_duration 写 NULL 而非墙钟差 "
-                f"(会议 {meeting_id}): 墙钟差={int(delta.total_seconds())}s "
-                f"(仅供参考, 未写入)"
-            )
+    # 2026-12-04 底层重写：**墙钟差概念在音频时长上被彻底删除**。
+    # audio_duration 已由 apply_audio_ready 镜像 media_duration_seconds
+    # （media_duration_seconds / audio_duration 在 stop-recording 之前就已写好）。
+    # 需要"录音会话墙钟时长"的地方请自己用 recording_started_at / recording_ended_at 算，
+    # 不要让它冒充媒体时长（303 记成 359s / 真实 5.8s，差 62 倍）。
 
     await db.commit()
 
@@ -1073,16 +998,11 @@ async def cancel_recording(
     meeting.status = "error"
     meeting.error_reason = "录音启动失败已取消 (前端 catch 块调用 cancel-recording)"
     # 2026-07-20 P0: 防御性清空音频字段, 防 7/11 MinIO wipe 类孤儿
-    meeting.audio_url = None
     meeting.last_chunk_index = -1
     meeting.total_chunks = None
-    meeting.upload_status = "cancelled"
-    # 2026-12-04 补齐：两个时长字段也必须归零 —— audio_url 已清空后仍留着时长，
-    # 会让"无音频"的会议带着旧时长参与 quality_service 的
-    # `media_dur = media_duration_seconds or audio_duration` 回退计算
-    # （时长字段说谎，类 20.220）。与 chunks/reset 保持同一套归零口径。
-    meeting.media_duration_seconds = None
-    meeting.audio_duration = None
+    # 2026-12-04 底层重写：四字段清空收敛到 clear_audio_state（唯一清空入口）。
+    clear_audio_state(meeting)
+    meeting.upload_status = "cancelled"  # 取消态比 pending 更明确，覆盖上面的 pending
     await db.commit()
     await db.refresh(meeting)
 

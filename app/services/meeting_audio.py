@@ -1,0 +1,142 @@
+"""会议音频状态字段的**单一所有者**（2026-12-04 底层重写）。
+
+为什么需要这个模块
+------------------
+`audio_url` / `upload_status` / `media_duration_seconds` / `audio_duration`
+这四个字段原本由三个端点各自维护：
+
+* ``upload_audio``        —— 一次性上传路径
+* ``merge_chunks_endpoint`` —— 分片合并路径
+* ``stop_recording``      —— 自动 merge 兜底路径
+
+每个端点都只写**自己记得的子集**，于是字段必然漂移。2026-12-04 之前实测到的漂移：
+
+* 探测顺序三处不同（有的先 remux 再 ffprobe，有的直接探原始字节）——
+  原始 webm 没有 duration metadata，直接探测必返回 None ⇒ **合法录音被误判 400 拒绝**。
+* ``reset_chunks`` / ``cancel_recording`` 清了 ``audio_url`` 却留着时长 ——
+  quality_service 的 ``media_dur = media_duration_seconds or audio_duration``
+  会拿旧值算 drift。
+* ``stop_recording`` 在拿不到媒体时长时用**墙钟差**冒充媒体时长
+  （303 记成 359s / 真实 5.8s，差 62 倍；246 记成 3356s / 真实 1705s）。
+
+**只要「多个写入者各自写子集」这个结构不变，补丁就会一直漏。**
+本模块是这些字段的唯一写入者：端点只调函数，**不直接碰字段**。
+
+``audio_duration`` 语义变更（重要）
+-----------------------------------
+它原本是「录音会话墙钟差」，与媒体时长是两个不同概念，也因此成为说谎字段。
+现在它**镜像** ``media_duration_seconds``：媒体时长未知时两者同为 NULL。
+「墙钟差」这个概念在音频时长上被彻底删除——需要它的地方（排查）
+改为读 ``recording_started_at`` / ``recording_ended_at`` 自己算。
+"""
+import logging
+from typing import Optional
+
+from app.services.audio_metadata import ffprobe_duration_async
+from app.services.faststart import run_faststart
+from app.services.file_service import file_service
+
+logger = logging.getLogger("microbubble.meeting_audio")
+
+
+async def probe_duration_after_remux(
+    object_name: str,
+    *,
+    fallback_bytes: Optional[bytes] = None,
+    meeting_id: Optional[int] = None,
+    caller: str = "",
+) -> Optional[int]:
+    """探测媒体时长的**唯一入口**：先 faststart remux，再下载 remux 后对象做 ffprobe。
+
+    顺序不可颠倒：浏览器流式录制的 webm（以及 raw 字节拼接产物）**没有 duration
+    metadata**，直接 ffprobe 必返回 None（实测 229/242/243/247 四场 ``duration=N/A``）；
+    faststart 的 ``ffmpeg -c copy`` remux 才写入 duration。
+    且 remux 必须**同步等待完成**——fire-and-forget 会与它的 ``fput_object``
+    竞争同一个 MinIO object，探测可能拿到半成品。
+
+    Args:
+        object_name: MinIO 对象键。
+        fallback_bytes: remux 失败或下载为空时改探这份本地字节
+            （upload-audio 传上传的原始 file_data；其余路径不传）。
+        meeting_id / caller: 仅用于日志定位。
+
+    Returns:
+        媒体时长（秒，int）；拿不到返回 ``None``。
+        **失败策略由调用方决定**——本函数只负责"如实报告"，
+        不抛异常、不阻断业务流程。
+    """
+    label = f"{caller} " if caller else ""
+    try:
+        result = await run_faststart(object_name)
+        if result.get("error"):
+            logger.warning(
+                f"{label}faststart 失败 (会议 {meeting_id}): {result['error']}"
+            )
+            if fallback_bytes:
+                # 有本地字节就不必再下载（保留 upload-audio 的原行为）
+                return await ffprobe_duration_async(fallback_bytes)
+
+        remuxed = await file_service.download_file(object_name)
+        if remuxed:
+            duration = await ffprobe_duration_async(remuxed)
+            if duration is not None and duration > 0:
+                return duration
+            logger.warning(
+                f"{label}ffprobe 未取得有效时长 (会议 {meeting_id}): "
+                f"duration={duration}, bytes={len(remuxed)}"
+            )
+        elif fallback_bytes:
+            return await ffprobe_duration_async(fallback_bytes)
+    except Exception as e:  # noqa: BLE001 — 探测失败不得阻断业务
+        logger.warning(f"{label}探测时长失败 (会议 {meeting_id}): {e}")
+    return None
+
+
+async def apply_audio_ready(
+    db,
+    meeting,
+    object_name: str,
+    *,
+    fallback_bytes: Optional[bytes] = None,
+    caller: str = "",
+) -> Optional[int]:
+    """把会议标记为「音频已就绪」——四个字段的**唯一写入者**。
+
+    一次性写全 ``audio_url`` / ``upload_status`` / ``media_duration_seconds``
+    / ``audio_duration``，**不存在"只写子集"的入口**，因此不可能再漂移。
+
+    ``audio_duration`` 镜像 ``media_duration_seconds``；媒体时长未知时两者同为 NULL
+    （见模块 docstring 的语义变更说明）。
+
+    **不 commit** —— 由调用方在自己的事务边界内提交，
+    保证与该端点的其它状态迁移（status / error_reason 等）原子生效。
+
+    Returns:
+        探测到的媒体时长；拿不到返回 ``None``（调用方据此决定是否 fail-loud）。
+    """
+    duration = await probe_duration_after_remux(
+        object_name,
+        fallback_bytes=fallback_bytes,
+        meeting_id=getattr(meeting, "id", None),
+        caller=caller,
+    )
+    meeting.audio_url = object_name
+    meeting.upload_status = "completed"
+    meeting.media_duration_seconds = duration
+    meeting.audio_duration = duration  # 镜像，不再是墙钟差
+    return duration
+
+
+def clear_audio_state(meeting) -> None:
+    """清空会议的音频状态——与 :func:`apply_audio_ready` 对称的**唯一清空入口**。
+
+    用于 ``reset_chunks``（重传分片前）与 ``cancel_recording``（录音启动失败回滚）。
+    过去这两处各清各的子集，导致「audio_url 已清但时长还在」，被 quality_service
+    的 ``media_duration_seconds or audio_duration`` 回退读到旧值。
+
+    **不 commit** —— 由调用方提交。
+    """
+    meeting.audio_url = None
+    meeting.upload_status = "pending"
+    meeting.media_duration_seconds = None
+    meeting.audio_duration = None

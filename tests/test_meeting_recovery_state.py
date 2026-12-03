@@ -156,12 +156,17 @@ class TestUploadAudioHardGuard:
 
         meeting = _meeting(audio_url="recordings/278/merged.m4a", media_duration_seconds=4)
         db = _db(meeting)
+        async def fake_apply(db_, meeting, obj, **kw):
+            # 2026-12-04 底层重写：端点测试只 patch 接缝，不碰探测内部
+            meeting.audio_url = obj
+            meeting.upload_status = "completed"
+            meeting.media_duration_seconds = 600.0
+            meeting.audio_duration = 600.0
+            return 600.0
+
         with patch.object(mr, "file_service") as svc, \
-             patch.object(mr, "ffprobe_duration_async", new=AsyncMock(return_value=600.0)), \
-             patch.object(mr, "run_faststart", new=AsyncMock(return_value={"remuxed": True, "size": 1024, "error": None})):
+             patch.object(mr, "apply_audio_ready", new=fake_apply):
             svc.upload_file = AsyncMock(return_value={"object_name": "recordings/278/new.m4a"})
-            # 2026-12-04: upload-audio 探测 remux 后对象，需一并 mock download_file
-            svc.download_file = AsyncMock(return_value=b"remuxed")
             res = await mr.upload_audio(
                 meeting_id=278,
                 file=MagicMock(read=AsyncMock(return_value=b"x" * 1024)),
@@ -177,14 +182,13 @@ class TestUploadAudioHardGuard:
         db.commit.assert_awaited_once()
 
     async def test_probe_invalid_fails_loud(self):
-        """ffprobe 返回 0/None ⇒ 400，不写库。"""
+        """探测拿不到有效时长 ⇒ 400，不写库（fail-loud 由端点负责）。"""
         from app.api.v1 import meeting_recording as mr
 
         meeting = _meeting(audio_url=None)
         db = _db(meeting)
         with patch.object(mr, "file_service") as svc, \
-             patch.object(mr, "ffprobe_duration_async", new=AsyncMock(return_value=0)), \
-             patch.object(mr, "run_faststart", new=AsyncMock(return_value={"remuxed": True, "size": 1024, "error": None})):
+             patch.object(mr, "apply_audio_ready", new=AsyncMock(return_value=None)):
             svc.upload_file = AsyncMock(return_value={"object_name": "recordings/278/new.m4a"})
             with pytest.raises(HTTPException) as exc:
                 await mr.upload_audio(
@@ -309,13 +313,19 @@ class TestStopRecordingAutoMergeDuration:
         fake_task.delay = MagicMock()
         clear_heartbeat = AsyncMock()
         fake_heartbeat_module = MagicMock(clear_recording_heartbeat=clear_heartbeat)
-        download = AsyncMock(return_value=b"bytes")
-        probe = AsyncMock(return_value=3723.5)
+        applied = {}
+
+        async def fake_apply(db_, meeting, obj, **kw):
+            applied["obj"] = obj
+            applied["caller"] = kw.get("caller")
+            meeting.audio_url = obj
+            meeting.upload_status = "completed"
+            meeting.media_duration_seconds = 3723.5
+            meeting.audio_duration = 3723.5
+            return 3723.5
 
         with patch.object(mr.chunked_upload_service, "merge_chunks", new=AsyncMock(return_value="merged.m4a")), \
-             patch.object(mr.file_service, "download_file", new=download), \
-             patch.object(mr, "ffprobe_duration_async", new=probe), \
-             patch.object(mr, "run_faststart", new=AsyncMock(return_value={"remuxed": True, "size": 1024, "error": None})), \
+             patch.object(mr, "apply_audio_ready", new=fake_apply), \
              patch.dict(sys.modules, {
                  "app.services.post_meeting_tasks": MagicMock(post_meeting_process=fake_task),
                  "app.services.recording_heartbeat": fake_heartbeat_module,
@@ -323,20 +333,23 @@ class TestStopRecordingAutoMergeDuration:
             res = await mr.stop_recording(meeting_id=278, current_user=_user(), db=db)
 
         assert res["status"] == "processing"
-        assert meeting.audio_url == "merged.m4a"
-        # 新行为：探测后写入真实媒体时长（不再留 NULL 让墙钟差兜底）
+        # 自动 merge 后必须走唯一所有者写四字段（不再由端点直写）
+        assert applied["obj"] == "merged.m4a"
+        assert applied["caller"] == "stop-recording"
         assert meeting.media_duration_seconds == 3723.5
-        download.assert_awaited()
-        probe.assert_awaited()
+        # audio_duration 镜像媒体时长（墙钟兜底已删除）
+        assert meeting.audio_duration == 3723.5
         fake_task.delay.assert_called_once_with(278)
         clear_heartbeat.assert_awaited_once_with(278)
 
 
-class TestMergeChunksDurationProbeOrder:
-    async def test_faststart_precedes_probe_and_writes_duration(self):
-        """2026-12-03 会议 305 实证: raw 拼接的 webm 无 duration metadata,
-        ffprobe 必须先等 faststart remux 完成再探测, 否则拿到 None。
-        顺序断言: faststart → download → probe。"""
+class TestMergeChunksUsesAudioOwner:
+    async def test_merge_calls_apply_audio_ready_with_merged_object(self):
+        """2026-12-04 底层重写：merge 端点只调 apply_audio_ready（唯一所有者）。
+
+        探测顺序（remux → download → ffprobe）与四字段写入的断言已移到
+        tests/test_meeting_audio.py —— 那是模块职责，不再由端点测试锁实现细节。
+        """
         from app.api.v1 import meeting_recording as mr
 
         meeting = _meeting(
@@ -349,18 +362,15 @@ class TestMergeChunksDurationProbeOrder:
             recording_started_at=None,
         )
         db = _db(meeting)
-        events = []
+        applied = {}
 
-        async def fake_faststart(name):
-            events.append("faststart")
-            return {"remuxed": True, "size": 100, "error": None}
-
-        async def fake_download(name):
-            events.append("download")
-            return b"remuxed-webm-bytes"
-
-        async def fake_probe(data):
-            events.append("probe")
+        async def fake_apply(db_, meeting, obj, **kw):
+            applied["obj"] = obj
+            applied["caller"] = kw.get("caller")
+            meeting.audio_url = obj
+            meeting.upload_status = "completed"
+            meeting.media_duration_seconds = 6
+            meeting.audio_duration = 6
             return 6
 
         chunks = [
@@ -368,15 +378,22 @@ class TestMergeChunksDurationProbeOrder:
             {"chunk_index": 1, "object_name": "chunks/1.webm"},
         ]
 
-        with patch.object(mr.chunked_upload_service, "list_chunks", new=AsyncMock(return_value=chunks)),              patch.object(mr.chunked_upload_service, "merge_chunks_raw", new=AsyncMock(return_value="recordings/305/merged.webm")),              patch.object(mr.file_service, "download_file", new=fake_download),              patch.object(mr, "ffprobe_duration_async", new=fake_probe),              patch.object(mr, "run_faststart", new=fake_faststart),              patch.object(mr.chunked_upload_service, "should_preserve_chunks", new=MagicMock(return_value=False)),              patch.object(mr.chunked_upload_service, "delete_chunks", new=AsyncMock(return_value=2)),              patch.object(mr.chunked_upload_service, "delete_staged_chunks", new=AsyncMock(return_value=0)):
+        with patch.object(mr.chunked_upload_service, "list_chunks", new=AsyncMock(return_value=chunks)), \
+             patch.object(mr.chunked_upload_service, "merge_chunks_raw", new=AsyncMock(return_value="recordings/305/merged.webm")), \
+             patch.object(mr, "apply_audio_ready", new=fake_apply), \
+             patch.object(mr.chunked_upload_service, "should_preserve_chunks", new=MagicMock(return_value=False)), \
+             patch.object(mr.chunked_upload_service, "delete_chunks", new=AsyncMock(return_value=2)), \
+             patch.object(mr.chunked_upload_service, "delete_staged_chunks", new=AsyncMock(return_value=0)):
             res = await mr.merge_chunks_endpoint(
                 meeting_id=305, mode="raw", source="live",
                 auto_stop=False, current_user=_user(), db=db,
             )
 
         assert res["audio_url"] == "recordings/305/merged.webm"
+        assert applied["obj"] == "recordings/305/merged.webm"
+        assert applied["caller"] == "merge-chunks"
         assert meeting.media_duration_seconds == 6
-        assert events == ["faststart", "download", "probe"], events
+
 
 class TestResetHeartbeatCleanup:
     async def test_reset_clears_heartbeat_and_metadata(self):
