@@ -120,6 +120,43 @@
 **同批删除（用户看截图后追加批准）**：`AnalyticsView.vue` + 14 个存量孤儿
 + 3 个专测它们的测试文件，见下方第 10 项。
 
+### 11. 补齐数据库主键约束（2026-12-04）
+
+**根因**：生产库 226 张表只有 11 张有主键，而 ORM 模型声明了主键 ——
+「ORM 声明 `primary_key=True` 但数据库没有任何主键约束」。后果：id 可能重复
+（无唯一性保证）、外键无法引用（全库仅 6 个 FK）、ORM identity map 语义不可靠、
+`INSERT ... ON CONFLICT` 无法使用。源头是 `scripts/dump_prod_to_fixture.sh`
+用 `pg_dump --data-only`（**不含 schema**）恢复 ⇒ 约束全丢（类 20.256）。
+
+**两批迁移**（按类 20.256 ②③：幂等 alembic 迁移、清单硬编码、前置条件不满足就 raise）：
+
+| 迁移 | 表数 | 说明 |
+|---|---|---|
+| `156_add_missing_pks` | 57 | 首次枚举（**不完整**，见下） |
+| `157_add_remaining_pks` | 7 | 补 156 漏掉的活跃表 |
+
+**⚠️ 我犯的错（已写成类 20.261）**：156 枚举 ORM 时用了 `import app.models`，
+而 `app/models/__init__.py` **并未导入全部模型模块** —— 只注册 65 张表，
+逐个导入 46 个模型模块后是 **72 张** ⇒ 漏了 7 张活跃表
+（`meeting_chunks` 995 行 / `meeting_processing_stages` 649 行 /
+`meeting_processing_runs` 150 行 / `member_voice_history` 62 行 /
+`rag_eval_reports` 49 行 / 2 张 research 空表）。
+其中 `meeting_processing_stages.run_id` 引用 `meeting_processing_runs.id` ——
+后者无主键 ⇒ **该外键在数据库里根本建不出来**。
+
+**发现方式**：靠**矛盾交叉核对** —— 「有数据的表却没有 ORM 模型」这个矛盾
+（与类 20.229「未命中类判据先假设探针错了」同一纪律）。
+
+**验证（完整枚举）**：ORM 声明主键 72 | DB 有主键 75 | **缺口 0**。
+
+**仍无主键的 158 张表**（已刻画，**不需要补**）：
+- **126 张**是备份/快照表（`*_backup_*` / `*_removed_*`）—— 快照本就不需要主键
+- **32 张**非备份表：全部**没有 ORM 模型**，其中 13 张 `research_*` 与
+  `dft_jobs` / `inference_audit_log` / `project_memory_entries` 均 **0 行**（已下线功能），
+  `t_a` / `t_a3` / `t_b` / `t_b3` 是 1~2 行的**测试残留表**
+  ⚠️ 有数据的 6 张（`knowledge_formulas` 229 / `formula_categories` 24 /
+  `meeting_templates` 4 等）属已下线功能，是否清理待用户决定
+
 ### 10. 删除 AnalyticsView + 14 个存量孤儿（2026-12-04，用户追加批准）
 
 删除前补查了前一轮扫描的**盲区**（孤儿扫描排除了 `__tests__` 目录），

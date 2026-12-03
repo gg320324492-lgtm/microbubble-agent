@@ -2792,6 +2792,31 @@ import blocker 屏蔽它再全扫 import，若把**被屏蔽模块自身**也算
   （备份表 `meeting_304_backup_pre_duration_fix`）。重启后 `verify_probe_order.py`
   实测事件序列 `download → probe → faststart`、时长写入 6s，确认后端修复已就位。
 
+- **类 20.261**: **判「ORM 声明 vs 数据库实况」的缺口时，必须逐个导入 `app/models/*.py` 全部模块 ——
+  只 `import app.models` 会漏掉一大半模型** ——
+  2026-12-04 补主键时实测踩中：`import app.models` 后 `Base.metadata` 只有 **65 张表**，
+  而逐个导入 46 个模型模块后是 **72 张** ⇒ 第一次迁移（156）**漏了 7 张活跃表**
+  （`meeting_chunks` 995 行 / `meeting_processing_stages` 649 行 /
+  `meeting_processing_runs` 150 行 / `member_voice_history` 62 行 /
+  `rag_eval_reports` 49 行 / `research_user_profiles` / `research_workspaces`）。
+  其中 `meeting_processing_stages.run_id` 引用 `meeting_processing_runs.id` ——
+  后者无主键 ⇒ **该外键在数据库里根本建不出来**（PG 报
+  `no unique constraint matching given keys`，正是类 20.256 记录的症状）。
+  ⇒ **三条纪律**：
+  ① **枚举 ORM 必须逐个导入模块**：
+  ```python
+  import os, importlib, app.models as pkg
+  for f in sorted(os.listdir(os.path.dirname(pkg.__file__))):
+      if f.endswith('.py') and f != '__init__.py':
+          importlib.import_module('app.models.' + f[:-3])
+  ```
+  并**打印 `len(Base.metadata.tables)` 与 DB 表数对比** —— 数量差得离谱就是漏了模块。
+  ② **「0 缺口」这类结论必须报出枚举规模**：只说「缺口 0」而不说「基于 72 张 ORM 表」
+  无法判断这个 0 是真的还是分母太小（本次第一版就是基于 65 张得出的假 0）。
+  ③ **用矛盾交叉核对**：「有数据的表却没有 ORM 模型」这个矛盾是本次唯一的发现线索
+  —— 与类 20.229「未命中类判据先假设探针错了」同一纪律：
+  **探针的"没有"先怀疑探针漏了，别急着相信**。
+
 - ⚠️ **`MicroBubble-Auto-Recovery` 的"三层全修"是错的 —— 2026-10-13 逐层实测推翻**。
   原文（已废止，勿再引用）称"三层缺陷已于 2026-10-09 全修（触发器改 AtStartup /
   Action 补 powershell.exe 解释器 / alembic 断言改不变量），端到端验证 rc=0、`PASS 7/7`"。
