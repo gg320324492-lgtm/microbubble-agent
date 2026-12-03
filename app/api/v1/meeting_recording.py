@@ -324,6 +324,11 @@ async def reset_chunks_endpoint(
     meeting.upload_status = "pending"
     # 2026-11-16 加固：恢复元数据一并归零，避免旧失败原因/旧时长误导状态机。
     meeting.media_duration_seconds = None
+    # 2026-12-04 补齐：audio_duration 也必须归零 —— 原实现只清 media_duration_seconds，
+    # 旧墙钟值残留会被 quality_service 的
+    # `media_dur = media_duration_seconds or audio_duration` 回退读到，
+    # 让"已无音频"的会议带着一个旧时长参与 drift 计算（时长字段说谎，类 20.220）。
+    meeting.audio_duration = None
     meeting.error_reason = None
     await db.commit()
 
@@ -1053,6 +1058,12 @@ async def cancel_recording(
     meeting.last_chunk_index = -1
     meeting.total_chunks = None
     meeting.upload_status = "cancelled"
+    # 2026-12-04 补齐：两个时长字段也必须归零 —— audio_url 已清空后仍留着时长，
+    # 会让"无音频"的会议带着旧时长参与 quality_service 的
+    # `media_dur = media_duration_seconds or audio_duration` 回退计算
+    # （时长字段说谎，类 20.220）。与 chunks/reset 保持同一套归零口径。
+    meeting.media_duration_seconds = None
+    meeting.audio_duration = None
     await db.commit()
     await db.refresh(meeting)
 
