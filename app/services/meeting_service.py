@@ -289,61 +289,6 @@ class MeetingService:
             "speaker_mapping": meeting.speaker_mapping,
         }
 
-    async def reanalyze_with_speakers(
-        self,
-        meeting_id: int,
-        speaker_mapping: Dict[str, str],
-    ) -> Dict[str, Any]:
-        """用新的发言者映射重新分析已有会议。
-
-        1. 用映射重写 transcript 条目中的 speaker 字段
-        2. 重新生成摘要/要点/决策
-        3. 重新计算发言者统计
-        """
-        meeting = await self.get_meeting(meeting_id)
-        if not meeting or not meeting.transcript:
-            return {"error": "会议或转录内容不存在"}
-
-        # 重写 transcript 中的 speaker
-        if isinstance(meeting.transcript, list):
-            rewritten = []
-            for entry in meeting.transcript:
-                label = entry.get("speaker", "参会者")
-                real_name = speaker_mapping.get(label, label)
-                rewritten.append({"speaker": real_name, "text": entry.get("text", "")})
-            meeting.transcript = rewritten
-
-        # 重新生成全文
-        transcript_text = self._transcript_to_text(meeting.transcript)
-
-        # 重新分析
-        analysis = await meeting_analysis.analyze_transcript(
-            transcript_text, speaker_mapping
-        )
-
-        # 重新计算统计
-        if isinstance(meeting.transcript, list):
-            meeting.speaker_stats = meeting_analysis.compute_speaker_stats(
-                meeting.transcript
-            )
-
-        meeting.speaker_mapping = speaker_mapping
-        meeting.summary = analysis.get("summary", meeting.summary)
-        meeting.key_points = analysis.get("key_points") or meeting.key_points
-        meeting.decisions = analysis.get("decisions") or meeting.decisions
-
-        await self.db.commit()
-        await self.db.refresh(meeting)
-
-        return {
-            "meeting_id": meeting.id,
-            "summary": meeting.summary,
-            "key_points": meeting.key_points or [],
-            "decisions": meeting.decisions or [],
-            "speaker_stats": meeting.speaker_stats,
-            "speaker_mapping": meeting.speaker_mapping,
-        }
-
     async def update_transcript_speaker(
         self,
         meeting_id: int,

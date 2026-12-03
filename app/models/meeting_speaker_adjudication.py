@@ -2,9 +2,11 @@
 
 ## 为什么独立成表, 而不是往 ``meetings.transcript`` 里加个 ``speaker_manual`` 标记
 
-``reanalyze_with_speakers`` 重建转录时**只写** ``{"speaker", "text"}`` —— 丢掉
-``start`` / ``end`` / ``speaker_label`` 并覆盖整个 ``speaker_mapping``
-(CLAUDE.md H.9 教训)。裁决若只存在转录 JSON 里, 一次重跑就没了。
+历史上 ``reanalyze_with_speakers`` 重建转录时**只写** ``{"speaker", "text"}`` ——
+丢掉 ``start`` / ``end`` / ``speaker_label`` 并覆盖整个 ``speaker_mapping``
+(CLAUDE.md H.9 教训)。该函数与其端点已于 2026-12-04 删除（无前端/测试调用），
+但**教训仍然成立**：任何"重建转录"的路径都必须保字段。
+裁决若只存在转录 JSON 里, 一次重跑就没了。
 独立表只靠 (meeting_id, 时间区间) 与音频绑定, 转录怎么重建都不影响。
 
 ## 为什么需要"重跑时跳过"

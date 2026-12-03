@@ -19,7 +19,7 @@ from app.schemas.meeting import (
     MeetingCreate, MeetingUpdate, MeetingResponse, MeetingList, MeetingMinutes,
     SpeakerDetectRequest, SpeakerDetectResponse,
     TranscriptAnalyzeRequest, TranscriptAnalyzeResponse,
-    SpeakerMapRequest, MeetingAnalyticsResponse, TranscriptSpeakerRequest, TranscriptSpeakerUpdateRequest,
+    MeetingAnalyticsResponse, TranscriptSpeakerRequest, TranscriptSpeakerUpdateRequest,
 )
 from app.services.meeting_service import MeetingService
 from app.core.member_identity import avatar_public_url
@@ -413,29 +413,6 @@ async def delete_meeting(
     await db.delete(meeting)
     await db.commit()
     return {"message": "会议已删除"}
-
-
-@router.post("/meetings/{meeting_id}/speaker-map")
-async def apply_speaker_mapping(
-    meeting_id: int,
-    request: SpeakerMapRequest,
-    current_user: Member = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """为已有会议设置发言者映射并重新分析"""
-    meeting_service = MeetingService(db)
-
-    meeting = await meeting_service.get_meeting(meeting_id)
-    if not meeting:
-        raise NotFoundException("会议")
-
-    try:
-        result = await meeting_service.reanalyze_with_speakers(
-            meeting_id, request.speaker_mapping
-        )
-        return {"message": "发言者映射已应用并重新分析", **result}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"重新分析失败: {str(e)}")
 
 
 @router.post("/meetings/{meeting_id}/polish-text")

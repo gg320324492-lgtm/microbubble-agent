@@ -163,11 +163,6 @@ class MeetingAnalyticsResponse(BaseModel):
     meeting_stats: Dict[str, Any]
 
 
-class SpeakerMapRequest(BaseModel):
-    """发言者映射请求"""
-    speaker_mapping: Dict[str, str]
-
-
 class TranscriptSpeakerRequest(BaseModel):
     """转录发言人更新请求"""
     entry_index: int
