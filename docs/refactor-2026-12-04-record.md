@@ -120,6 +120,33 @@
 **同批删除（用户看截图后追加批准）**：`AnalyticsView.vue` + 14 个存量孤儿
 + 3 个专测它们的测试文件，见下方第 10 项。
 
+### 14. 上传状态三字段的写入权完整收拢（2026-12-04，用户批准「完整收拢」）
+
+收拢前 `upload_status`(8 处) / `last_chunk_index`(4 处) / `total_chunks`(4 处)
+散落在 4 个文件，其中**两条重置路径写出了不同的 `total_chunks`**
+（`reset_chunks` 写 `0` / `cancel_recording` 写 `None`）—— 同一个「无分片」语义两种值。
+
+**新增 7 个迁移函数**（`meeting_audio.py` 成为这三个字段的唯一写入者）：
+`init_audio_state` / `mark_chunk_received` / `mark_oneshot_uploaded` /
+`mark_upload_failed` / `mark_never_uploaded` / `mark_cancelled` /
+`mark_audio_ready_as_is`；并扩展 `clear_audio_state` 一并管分片计数器。
+
+**替换 9 个写入点**：`start_recording` / `upload_audio` / `upload_audio_chunk` /
+`reset_chunks` / `merge_chunks`(失败) / `stop_recording`(never_uploaded + 自动 merge 失败) /
+`cancel_recording` / `orphan_meeting_cleanup`(auto_finalize)。
+
+**已核实**：没有任何代码靠 `total_chunks is None` 区分语义（唯一读取点
+`meeting.py:132` 把 None 与 0 同等对待）⇒ 统一成 0 安全。
+
+**验证**：AST 扫描确认三字段在 `meeting_audio` 之外**零直接写入**；
+4 个相关测试文件 **82 passed**（2 个 `FileNotFoundError` 是容器缺仓库文件的既有问题）。
+
+⚠️ **过程中我自己踩的坑**：第一版脚本断言「两处 merge-failed」但只匹配到 1 处 ——
+两处**缩进不同**（`merge_chunks_endpoint` 里 8 空格 / `stop_recording` 自动 merge 里
+12 空格）。脚本是分步写文件的，失败时 `meeting_audio.py` 已改而调用点未改，
+仓库一度处于「函数已加、无人调用」的半完成状态。**教训：分步写文件的脚本失败后
+必须先确认每个文件的实际状态，不能假设「失败就等于没改」。**
+
 ### 12. 删除 speaker-map 端点 + 危险函数（2026-12-04，用户批准）
 
 `POST /meetings/{id}/speaker-map` 调用的 `reanalyze_with_speakers` 会把 transcript
