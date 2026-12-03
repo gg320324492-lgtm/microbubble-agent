@@ -47,6 +47,9 @@ from typing import Dict, List, Optional, Sequence
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+# 2026-12-04: 转录条目形状的唯一权威
+from app.services.meeting_transcript import entry_end, entry_start
+
 from app.models.meeting_cluster_adjudication import (
     MeetingClusterAdjudication,
     member_fingerprint,
@@ -87,11 +90,12 @@ def clusters_to_adjudication_rows(
             continue
         spans = []
         for seg in c.get("segments") or []:
-            s = seg.get("start")
-            e = seg.get("end")
-            if s is None or e is None or float(e) <= float(s):
+            # 2026-12-04: 走 meeting_transcript 的读取器（起点历史形状里可能只在 ts 键下）
+            s = entry_start(seg)
+            e = entry_end(seg)
+            if s is None or e is None or e <= s:
                 continue
-            spans.append([round(float(s), 3), round(float(e), 3)])
+            spans.append([round(s, 3), round(e, 3)])
         if not spans:
             continue
         spans.sort()

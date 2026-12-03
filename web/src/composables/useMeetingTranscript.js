@@ -25,11 +25,10 @@ export function useMeetingTranscript(meetingRef, pageSize = 50) {
   const visibleCount = ref(pageSize)
 
   function tsOf(seg) {
-    if (!seg) return null
-    if (typeof seg.ts === 'number') return seg.ts
-    if (typeof seg.start === 'number') return seg.start
-    if (typeof seg.timestamp === 'number') return seg.timestamp
-    return null
+    // 2026-12-04: 后端在 API 边界已把条目归一成规范形状（speaker/text/start/end）。
+    // ts / timestamp 是历史别名，库里也已回填为 start —— 前端不再兜底。
+    if (!seg || typeof seg.start !== 'number') return null
+    return seg.start
   }
 
   const displaySegments = computed(() => {

@@ -345,11 +345,11 @@
                       <el-tag v-if="entry.removed" size="small" type="info" effect="plain">已过滤</el-tag>
                       <el-tag v-else-if="entry.polish_failed" size="small" type="warning" effect="plain">降级</el-tag>
                       <span
-                        v-if="entry.ts"
+                        v-if="entry.start != null"
                         class="transcript-ts ts-seek"
-                        :title="`跳转到 ${formatTs(entry.ts)}`"
-                        @click.stop="seekToTs(entry.ts)"
-                      >▶ {{ formatTs(entry.ts) }}</span>
+                        :title="`跳转到 ${formatTs(entry.start)}`"
+                        @click.stop="seekToTs(entry.start)"
+                      >▶ {{ formatTs(entry.start) }}</span>
                     </div>
                     <div v-if="!entry.removed" class="transcript-text">
                       {{ getPolishedText(entry, i) }}
@@ -546,7 +546,7 @@ const currentTranscriptIdx = computed(() => {
   let idx = -1
   const list = displayedTranscriptEntries.value || []
   for (let i = 0; i < list.length; i++) {
-    const ts = list[i]?.ts
+    const ts = list[i]?.start
     if (ts == null) continue
     if (ts <= pbCurrent.value) idx = i
     else break
@@ -579,7 +579,7 @@ const transcriptEntries = computed(() => {
       ((current.text?.length || 0) + (entry.text?.length || 0)) < MERGE_THRESHOLD_CHARS
     ) {
       current.text = (current.text || '') + ' ' + (entry.text || '')
-      if (entry.ts) current.end_ts = entry.ts
+      if (entry.start != null) current.end_ts = entry.start
     } else {
       merged.push(current)
       current = { ...entry, text: entry.text || '', _origIndex: i }

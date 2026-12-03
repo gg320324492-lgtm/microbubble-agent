@@ -230,11 +230,8 @@ const PAGE_SIZE = 30
 // 2026-08-04 P0: 抽出 polished||raw + ts/start 兼容逻辑到 composable, 桌面/移动复用.
 const { displaySegments, totalSegments, hasMoreSegments, loadMoreSegments } = useMeetingTranscript(meeting, PAGE_SIZE)
 function formatSegTs(seg) {
-  if (!seg) return null
-  if (typeof seg.ts === 'number') return seg.ts
-  if (typeof seg.start === 'number') return seg.start
-  if (typeof seg.timestamp === 'number') return seg.timestamp
-  return null
+  // 2026-12-04: 后端在 API 边界已归一成规范形状，起点只在 start 键下
+  return seg && typeof seg.start === 'number' ? seg.start : null
 }
 
 const tabs = computed(() => [

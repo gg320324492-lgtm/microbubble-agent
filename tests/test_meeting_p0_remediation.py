@@ -194,16 +194,26 @@ async def test_list_meetings_total_uses_real_count():
 def test_upload_audio_authorization_and_metadata_in_source():
     """P0: upload-audio 必须有 created_by 守卫 + one-shot 元数据守恒.
 
-    不直接发请求 (需 DB), 静态扫描源码确认两个修复都到位.
+    不直接发请求 (需 DB): 守卫静态扫描源码; 元数据守恒改为**行为断言** ——
+    2026-12-04 录音四字段收敛到 `meeting_audio` 单一所有者后,
+    `last_chunk_index = 0` / `total_chunks = 1` 已不在端点里写字面量,
+    写死源码字符串的断言会误报 (且会把实现细节焊死, 类 20.251 ②)。
     """
+    from types import SimpleNamespace
+
     from app.api.v1 import meeting_recording as mr
+    from app.services.meeting_audio import mark_oneshot_uploaded
 
     src = open(mr.__file__, "r", encoding="utf-8").read()
     # 越权守卫
     assert 'meeting.created_by != current_user.id' in src
+    # 端点把元数据交给单一所有者写
+    assert 'mark_oneshot_uploaded(meeting)' in src
     # one-shot 元数据守恒
-    assert 'meeting.last_chunk_index = 0' in src
-    assert 'meeting.total_chunks = 1' in src
+    m = SimpleNamespace(last_chunk_index=None, total_chunks=None)
+    mark_oneshot_uploaded(m)
+    assert m.last_chunk_index == 0
+    assert m.total_chunks == 1
 
 
 def test_post_meeting_placeholder_title_pattern():

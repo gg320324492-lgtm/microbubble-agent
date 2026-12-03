@@ -19,6 +19,8 @@ from app.core.llm import (
     parse_llm_json,
 )
 from app.services.name_aliases import clean_text as clean_person_names
+# 2026-12-04: 转录条目形状的唯一权威（历史形状里正文可能在 text_polished、起点可能在 ts）
+from app.services.meeting_transcript import entry_speaker, entry_text
 
 logger = logging.getLogger("microbubble.meeting_analysis")
 
@@ -825,8 +827,10 @@ class MeetingAnalysisService:
         total_words = 0
 
         for entry in transcript_entries:
-            name = entry.get("speaker", "未知")
-            text = entry.get("text", "")
+            # 2026-12-04: 走 meeting_transcript 的读取器，不再写死 entry.get("text") ——
+            # 会议 85 的 polished 条目只有 text_polished 键，写死会得到 111 段空串。
+            name = entry_speaker(entry)
+            text = entry_text(entry)
             words = _char_count(text)
 
             if name not in speaker_data:

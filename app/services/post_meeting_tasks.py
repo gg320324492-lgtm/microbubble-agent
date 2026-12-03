@@ -38,6 +38,12 @@ from app.core.celery import celery_app
 from app.services.progress_service import ProgressStage, update_progress
 # 2026-12-04: 墙钟从时间戳算（audio_duration 已镜像媒体时长，不能再当墙钟）
 from app.services.meeting_audio import recording_session_seconds
+# 2026-12-04: 转录条目形状的唯一权威（写：规范形状；读：按 raw/polished 语义取正文）
+from app.services.meeting_transcript import (
+    build_polished_entries,
+    format_for_prompt,
+    normalize_raw_transcript,
+)
 
 logger = logging.getLogger("microbubble.post_meeting")
 
@@ -886,6 +892,10 @@ def post_meeting_process(self, meeting_id: int):
 
                 # 类 20.146 W2+N 修复: 显式初始化避免 UnboundLocalError（skip / 异常两条路径共用）
                 polished_segments = []
+                # 2026-12-04: 润色正文只存在这里（{raw 下标: 润色后正文}），
+                # **不再**回写成 raw 条目里的 `text_polished` 键 —— 那个键是历史形状，
+                # 读方写死 `seg.get("text")` 时会把整场读成空（会议 85 事故）。
+                polished_texts = {}
 
                 # 2026-10-09 主指挥决策: AI 润色默认关闭（MEETING_AI_POLISH_ENABLED=false）。
                 # 实测: 会议 255 (3331 段) 切 68 批耗时 ~50-60min, 而产物 100% 被
@@ -937,7 +947,7 @@ def post_meeting_process(self, meeting_id: int):
                             for i, polished in enumerate(polished_segments):
                                 if i < len(transcript_segments):
                                     new_text = polished.get("text", transcript_segments[i]["text"])
-                                    transcript_segments[i]["text_polished"] = new_text
+                                    polished_texts[i] = new_text
                                     if new_text != transcript_segments[i]["text"]:
                                         changed += 1
                             logger.info(
@@ -986,9 +996,10 @@ def post_meeting_process(self, meeting_id: int):
                 from app.services.meeting_analysis_service import meeting_analysis
 
                 # 优先使用润色后的文本进行分析
-                transcript_text = "\n".join(
-                    f"{seg.get('speaker', '未知')}: {seg.get('text_polished', seg['text'])}"
-                    for seg in transcript_segments
+                # 2026-12-04: 走 meeting_transcript 的构造器与格式化器（规范形状），
+                # 不再自造 `text_polished` / `ts` 键。
+                transcript_text = format_for_prompt(
+                    build_polished_entries(transcript_segments, polished_texts)
                 )
 
                 # 2026-08-04 P0: 占位标题判断扩展, 兼容"正在听会（ID N）"格式
@@ -1040,8 +1051,9 @@ def post_meeting_process(self, meeting_id: int):
                 for seg in transcript_segments:
                     if seg.get("text"):
                         seg["text"] = _name_clean(seg["text"])
-                    if seg.get("text_polished"):
-                        seg["text_polished"] = _name_clean(seg["text_polished"])
+                # 2026-12-04: 润色正文在 polished_texts 里（不再塞回 raw 条目的 text_polished）
+                for _i in list(polished_texts):
+                    polished_texts[_i] = _name_clean(polished_texts[_i])
 
                 # 保存转写结果（原始 + 润色版）
                 # 2026-08-04 Batch B-5: 落库前强制清洗 SenseVoice 控制 token,
@@ -1050,19 +1062,17 @@ def post_meeting_process(self, meeting_id: int):
                 for _seg in transcript_segments:
                     if isinstance(_seg.get("text"), str):
                         _seg["text"] = _sanitize_seg(_seg["text"])
-                    if isinstance(_seg.get("text_polished"), str):
-                        _seg["text_polished"] = _sanitize_seg(_seg["text_polished"])
+                for _i in list(polished_texts):
+                    polished_texts[_i] = _sanitize_seg(polished_texts[_i])
+                # 2026-12-04: 落库前归一成规范形状（speaker/text/start/end），
+                # 读方从此不必再为 ts / text_polished / 缺时间戳这些历史变体兜底。
+                transcript_segments = normalize_raw_transcript(transcript_segments)
                 meeting.transcript = transcript_segments
                 meeting.speaker_mapping = speaker_mapping
 
                 # 构建润色版转录（用于前端显示）
-                transcript_polished = []
-                for seg in transcript_segments:
-                    transcript_polished.append({
-                        "speaker": seg.get("speaker", "未知"),
-                        "text": seg.get("text_polished", seg["text"]),
-                        "ts": seg.get("start", 0),
-                    })
+                # 2026-12-04: 走 meeting_transcript 的唯一写入形状，不再自造 ts / text_polished 键
+                transcript_polished = build_polished_entries(transcript_segments, polished_texts)
                 meeting.transcript_polished = transcript_polished
                 logger.info(f"保存转录: {len(transcript_segments)} 段原始 + {len(transcript_polished)} 段润色")
 

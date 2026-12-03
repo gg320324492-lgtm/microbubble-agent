@@ -30,6 +30,9 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
+# 2026-12-04: 转录条目形状的唯一权威
+from app.services.meeting_transcript import entry_end, entry_start
+
 logger = logging.getLogger("microbubble.low_occupancy_filter")
 
 # ===== 阈值常量 (用户决策 2026-06-30) =====
@@ -64,10 +67,11 @@ def compute_cluster_durations(
         cid = seg.get("cluster_id")
         if cid is None or cid < 0:
             continue
-        try:
-            seg_dur = float(seg.get("end", 0)) - float(seg.get("start", 0))
-        except (TypeError, ValueError):
+        # 2026-12-04: 走 meeting_transcript 的读取器（起点历史形状里可能只在 ts 键下）
+        start, end = entry_start(seg), entry_end(seg)
+        if start is None or end is None:
             continue
+        seg_dur = end - start
         if seg_dur <= 0:
             continue
         if cid not in cluster_stats:

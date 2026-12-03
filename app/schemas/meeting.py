@@ -1,6 +1,12 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationInfo, field_validator
 from typing import Optional, List, Dict, Any
 from datetime import datetime
+
+# 2026-12-04: 转录条目形状的唯一权威（API 边界归一，前端只见到规范形状）
+from app.services.meeting_transcript import (
+    normalize_polished_transcript,
+    normalize_raw_transcript,
+)
 
 
 class MeetingBase(BaseModel):
@@ -83,6 +89,21 @@ class MeetingResponse(MeetingBase):
     error_reason: Optional[str] = None
     # 2026-08-04 P0: 上传模式 (one_shot / chunked), 客户端据此判断 chunk 字段语义
     upload_mode: Optional[str] = None
+
+    @field_validator("transcript", "transcript_polished", mode="before")
+    @classmethod
+    def _normalize_transcript_entries(cls, value, info: ValidationInfo):
+        """转录条目在出 API 之前一律归一成规范形状 `speaker/text/start/end`。
+
+        库里历史形状有 7 种（正文可能在 `text_polished`、起点可能在 `ts`、有的段
+        完全没有时间戳）。不在这里归一，前端就得各自兜底 —— 会议 85 的详情页
+        因此整屏转录正文为空（它的 polished 条目只有 `text_polished` 键）。
+        """
+        if not isinstance(value, list):
+            return value
+        if info.field_name == "transcript_polished":
+            return normalize_polished_transcript(value)
+        return normalize_raw_transcript(value)
 
     class Config:
         from_attributes = True

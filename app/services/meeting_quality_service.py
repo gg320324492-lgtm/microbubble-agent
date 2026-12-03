@@ -18,6 +18,12 @@ import re
 import statistics
 from typing import Any, Dict, List, Optional
 
+# 2026-12-04: 转录条目形状的唯一权威（历史形状里正文可能在 text_polished、起点可能在 ts）
+from app.services.meeting_transcript import (
+    normalize_polished_transcript,
+    normalize_raw_transcript,
+)
+
 
 # 2026-08-04 Batch B-5: 统一的 SenseVoice 控制 token 清洗
 # 正则粗略: 任意 <...大写字母/数字/下划线/管道/竖线/连字符...> 都视作控制 token, 一并清空
@@ -109,7 +115,10 @@ class MeetingQualityEvaluator:
         metrics["audio_url_present"] = bool(self.m.get("audio_url"))
 
         # ---- 转录 ----
-        transcript = self.m.get("transcript") or []
+        # 2026-12-04: 先归一 —— 历史形状有 7 种（正文可能在 text_polished、起点可能在 ts、
+        # 有的段完全没有时间戳）。归一后每段都一定有 speaker/text/start/end 四个键，
+        # 下面所有读取不再需要各自兜底。
+        transcript = normalize_raw_transcript(self.m.get("transcript"))
         segments_count = len(transcript)
         metrics["transcript_segment_count"] = segments_count
         if segments_count == 0:
@@ -120,34 +129,42 @@ class MeetingQualityEvaluator:
             })
             return self._finalize(metrics, issues, not_evaluable=False)
 
-        # 时间戳单调性
-        monotonic = all(
-            ((transcript[i].get("start") or 0) <= (transcript[i].get("end") or 0))
-            and (i == 0 or (transcript[i - 1].get("end") or 0) <= (transcript[i].get("start") or 0))
-            for i in range(segments_count)
-        )
-        metrics["transcript_monotonic"] = bool(monotonic)
-        if not monotonic:
-            issues.append({
-                "code": "transcript_non_monotonic",
-                "level": "fail",
-                "message": "转录时间戳非单调, 数据可能错位",
-            })
+        # 时间戳：**start 与 end 成对**才算「这一段有时间戳」
+        # 2026-12-04: 原实现把缺的键当 0（`(seg.get("start") or 0)`），于是
+        # 「有 start 无 end」的段会算出 `start - 0` 的假空档 / 假覆盖率。
+        # 类 20.250 ②：算不出来 ≠ 等于 0。⇒ 缺一半就整场判为「时间戳不完整」，不判。
+        spans = [
+            (seg["start"], seg["end"])
+            if seg["start"] is not None and seg["end"] is not None else None
+            for seg in transcript
+        ]
+        has_ts = all(span is not None for span in spans)
+        metrics["transcript_has_timestamps"] = has_ts
+
+        # 时间戳单调性（只有时间戳完整时才判）
+        if has_ts:
+            monotonic = all(
+                spans[i][0] <= spans[i][1]
+                and (i == 0 or spans[i - 1][1] <= spans[i][0])
+                for i in range(segments_count)
+            )
+            metrics["transcript_monotonic"] = bool(monotonic)
+            if not monotonic:
+                issues.append({
+                    "code": "transcript_non_monotonic",
+                    "level": "fail",
+                    "message": "转录时间戳非单调, 数据可能错位",
+                })
+            total_dur = sum(max(0.0, end - start) for start, end in spans)
+        else:
+            metrics["transcript_monotonic"] = None
+            total_dur = 0.0
 
         # 时间覆盖 + 最长 gap
-        total_dur = sum(
-            max(0.0, (seg.get("end") or 0) - (seg.get("start") or 0))
-            for seg in transcript
-        )
         # 2026-10-30: 转录**完全没有时间戳**时覆盖率**算不出来**(不是 0%) ——
         # 会议 242 的 591 段只有 text+speaker ⇒ 覆盖率被算成 0% ⇒ 稳定误报
         # transcript_low_coverage fail(假失败)。⇒ 算不出来就**不判覆盖率**,
         # 并把"算不出来"显式记进 metrics + 记一条 warn(可见, 不隐藏, 也不冤枉)。
-        has_ts = any(
-            seg.get("start") is not None and seg.get("end") is not None
-            for seg in transcript
-        )
-        metrics["transcript_has_timestamps"] = has_ts
         # 2026-11-17: MiniMax asr-1.0 按 480s 切片, 时间戳是**片边界**(近似分配),
         # 不是声学边界 ⇒ 覆盖率恒 100%、永远检测不到空档 ⇒ 两个判据都失真。
         # 与「没有时间戳」同构处理: 算不出来就不判, 显式记 warn (类 20.250 ②)。
@@ -183,16 +200,17 @@ class MeetingQualityEvaluator:
                     "code": "transcript_no_timestamps",
                     "level": "warn",
                     "message": (
-                        "转录没有任何时间戳 ⇒ 覆盖率与空窗判据都无法计算, "
+                        "转录缺少完整时间戳（start/end 未成对）⇒ 覆盖率与空窗判据都无法计算, "
                         "已跳过覆盖率门禁(不是覆盖率 0%)"
                     ),
                 })
 
         gaps = []
-        for i in range(1, segments_count):
-            gap = (transcript[i].get("start") or 0) - (transcript[i - 1].get("end") or 0)
-            if gap > 0:
-                gaps.append(gap)
+        if has_ts:
+            for i in range(1, segments_count):
+                gap = spans[i][0] - spans[i - 1][1]
+                if gap > 0:
+                    gaps.append(gap)
         if gaps:
             max_gap = max(gaps)
             metrics["transcript_max_gap_sec"] = round(max_gap, 2)
@@ -239,7 +257,7 @@ class MeetingQualityEvaluator:
         # ---- 清洗: 控制 token 泄漏 ----
         control_token_segs = 0
         for seg in transcript:
-            text = seg.get("text", "")
+            text = seg["text"]
             if text and SENSEVOICE_TAG_RE.search(text):
                 control_token_segs += 1
         ratio = control_token_segs / segments_count if segments_count else 0
@@ -261,12 +279,12 @@ class MeetingQualityEvaluator:
             metrics["ai_polish_skipped"] = True
             metrics["polish_real_change_ratio"] = None
         else:
-            polished = self.m.get("transcript_polished") or []
+            polished = normalize_polished_transcript(self.m.get("transcript_polished"))
             if polished:
                 diff_count = 0
                 valid = min(len(transcript), len(polished))
                 for i in range(valid):
-                    if (transcript[i].get("text") or "") != (polished[i].get("text") or ""):
+                    if transcript[i]["text"] != polished[i]["text"]:
                         diff_count += 1
                 polish_ratio = diff_count / valid if valid else 0
                 metrics["polish_real_change_ratio"] = round(polish_ratio, 4)

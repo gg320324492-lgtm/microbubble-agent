@@ -25,6 +25,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.meeting_speaker_adjudication import MeetingSpeakerAdjudication
+# 2026-12-04: 转录条目形状的唯一权威
+from app.services.meeting_transcript import entry_start, entry_text, polished_entry_text
 
 
 async def get_adjudications(
@@ -150,11 +152,12 @@ def collect_index_changes(entries, base, lookup) -> Dict[int, str]:
         if not isinstance(seg, dict) or not isinstance(base[i], dict):
             continue
         ref = base[i]
-        aligned = ((seg.get("text") or "").strip()
-                   == (ref.get("text") or "").strip())
-        if (not aligned and seg.get("ts") is not None
+        aligned = (polished_entry_text(seg).strip()
+                   == entry_text(ref).strip())
+        # 2026-12-04: 起点用 entry_start（历史形状里它只在 ts 键下）
+        ts = entry_start(seg)
+        if (not aligned and ts is not None
                 and isinstance(ref.get("start"), (int, float))):
-            ts = float(seg["ts"])
             aligned = float(ref["start"]) <= ts <= float(ref.get("end") or 0)
         if not aligned:
             continue

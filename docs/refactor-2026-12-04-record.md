@@ -315,6 +315,63 @@ Server Tests Baseline 出现 **5 个失败**，全部是 `tests/` 里的测试**
 （`MeetingView.delete.test.js` 全量跑失败、单独跑 3/3 ⇒ **既有并发 flaky**，
 非本次改动引入。）
 
+### 17. 转录条目形状漂移毁掉纪要 → 单一形状权威 + 覆盖守卫（2026-12-04）
+
+**事故**：用户批准「重新生成 3 场纪要」（12 / 85 / 246），结果 **12 与 85 的纪要被毁**：
+
+| 会议 | 改前 | 改后 |
+|---|---|---|
+| 12 | 120 字 / 7 要点 / 5 决议 | 44 / 3 / **0** |
+| 85 | 657 / 19 / 6 | 202 / 3 / **0** |
+| 246 | 468 / 8 / 4 | 578 / 8 / 10（变好，保留） |
+
+**根因（两层，都不是模型的问题）**：
+
+1. `transcript` / `transcript_polished` 是 JSON 列、**无 schema**，历史写入方各写各的形状。
+   全库普查 44 场：raw **7 种**形状、polished **4 种**。会议 85 的 polished 条目
+   **只有 `text_polished` 键** ⇒ `_stage_analysis` 写死 `seg.get('text', '')`
+   ⇒ **111 段全读成空串** ⇒ LLM 收到「徐佳乐: \n徐佳乐: \n…」，
+   产出「转录里没有可识别的发言正文」。
+2. 重跑 `analysis` **无条件覆盖**已有纪要：LLM 失败写空、结果退化也照写。
+
+会议 12 是另一回事：它的 `transcript` 只剩 1 段 `{"text":"测试","speaker":"系统"}`，
+真实内容早已不在库里（旧纪要是唯一记录）⇒ 任何重生成都只会更差。
+
+**数据处置**：
+
+- 从 `meetings_backup_pre_minutes_regen_20261204` 恢复 12 / 85 的纪要
+  （逐字段 `IS NOT DISTINCT FROM` 验证为真）；退化值另存
+  `meetings_backup_post_minutes_regen_degraded_20261204`（可逆）。
+- 246 保留新纪要。
+
+**改造（从底层，不是补丁）**：
+
+| 层 | 改动 |
+|---|---|
+| 形状权威 | 新建 `app/services/meeting_transcript.py`：`entry_text` / `polished_entry_text`（**raw 与 polished 的正文优先级相反**）/ `entry_start`（`start` 回退 `ts`）/ `entry_end` / `entry_speaker` / `normalize_raw_transcript` / `normalize_polished_transcript` / `display_entries`（polished 优先、回退 raw）/ `format_for_prompt` / `content_chars` / `build_polished_entries`（唯一合法 polished 写入形状）/ `to_polish_segments`（润色服务另一个形状契约的唯一入口） |
+| 覆盖守卫 | 新建 `app/services/meeting_minutes.py::degraded_reason`：决议 / 要点 / 摘要任一整类归零，或总字数低于旧值 50% ⇒ 判定退化 |
+| 重跑路径 | `_stage_analysis` **三道拒写**（正文为空 / LLM 失败 / 实质性退化）—— 任一命中都**不动旧纪要**并让 stage 失败；`ReprocessRequest.allow_degraded` 显式放行。`meeting_service.process_meeting_transcript` 共用同一道守卫 |
+| 消费方 | 重跑服务（title / polish / analysis / speaker）、`compute_speaker_stats`、质量门禁、chunk 索引、裁决写回、低占用过滤、簇命名、Agent 工具、原始流水线落库 —— 全部改走读取器 |
+| API 边界 | `MeetingResponse` 加 `field_validator`：转录条目出 API 前一律归一 ⇒ 前端只见到规范形状；前端 3 处 `entry.ts` 改读 `entry.start` |
+| 质量门禁 | 时间戳必须 `start`/`end` **成对**才算有数（原来缺的键当 0 ⇒ 「有 start 无 end」会算出假空档） |
+| 存量回填 | `scripts/normalize_transcripts.py`：dry-run 逐场核对正文总字数无损后写库，备份表 `meetings_backup_pre_transcript_normalize_20261204` |
+| 测试 | `tests/test_meeting_transcript.py`（含 AST 结构守卫：消费方**零**处直接读历史别名键） |
+
+新增铁律 **类 20.262**（无 schema 的 JSON 列必须有唯一形状权威；覆盖式重跑必须过退化守卫）。
+
+**验证（实测，容器内）**：
+
+- 回填后形状：raw 4 种 / polished 3 种，**全部是规范形状 + 各自保留的额外键**
+  （`speaker_label` / `time_precision` / `cluster_id`）；`text_polished` / `ts` 键 **0** 处残留。
+- 正文总字数逐场比对（当前 vs 备份表）**0 场不一致**；备份表 44 行。
+- 会议 85：polished 111 段**全部**有 `text`（改前 0 段）。
+- API 边界：`MeetingResponse` 对 85 / 246 输出 `speaker/text/start/end`（+ 额外键）。
+- 回归：12 / 85 纪要恢复为 **120/7/5** 与 **657/19/6**（逐字段 `IS NOT DISTINCT FROM` 为真）。
+- 测试：`tests/test_meeting_transcript.py` **56 例全过**；相关既有测试 199 passed / 7 skipped，
+  其中修掉 1 个把实现细节焊死的静态断言
+  （`test_upload_audio_authorization_and_metadata_in_source` 写死 `meeting.last_chunk_index = 0`
+  在端点源码里 —— 收敛到单一所有者后该字面量已不在端点，改为行为断言）。
+
 ---
 
 ## 二、尚未改造 / 待决

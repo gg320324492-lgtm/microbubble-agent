@@ -13,6 +13,9 @@ from app.models.task import Task, TaskStatus, TaskPriority
 from app.core.llm import LLMClient, extract_text_from_response
 from app.services.meeting_analysis_service import meeting_analysis
 from app.services.reminder_scheduler import reminder_scheduler
+# 2026-12-04: 转录条目形状的唯一权威 + 纪要覆盖守卫
+from app.services.meeting_minutes import degraded_reason
+from app.services.meeting_transcript import entry_speaker, entry_text
 
 logger = logging.getLogger("microbubble.meeting_service")
 
@@ -140,14 +143,13 @@ class MeetingService:
         return True
 
     def _transcript_to_text(self, transcript: Any) -> str:
-        """将转写 JSON 转为可分析的纯文本"""
+        """将转写 JSON 转为可分析的纯文本（2026-12-04: 走 meeting_transcript 的读取器）"""
         if isinstance(transcript, list):
-            lines = []
-            for entry in transcript:
-                speaker = entry.get("speaker", "参会者")
-                text = entry.get("text", "")
-                if text.strip():
-                    lines.append(f"【{speaker}】: {text}")
+            lines = [
+                f"【{entry_speaker(entry)}】: {entry_text(entry)}"
+                for entry in transcript
+                if isinstance(entry, dict) and entry_text(entry).strip()
+            ]
             return "\n".join(lines)
         if isinstance(transcript, str):
             return transcript
@@ -168,9 +170,27 @@ class MeetingService:
 
         analysis = await meeting_analysis.analyze_transcript(transcript_text)
 
-        meeting.summary = analysis.get("summary", "")
-        meeting.key_points = analysis.get("key_points") or None
-        meeting.decisions = analysis.get("decisions") or None
+        # 2026-12-04: 这条路径同样会**覆盖**已有纪要，所以与重跑路径共用同一道守卫：
+        # LLM 失败 ⇒ 直接抛（旧纪要不动）；新纪要实质性退化 ⇒ 直接抛（旧纪要不动）。
+        # 三个调用方（API / 腾讯会议 webhook / 语音）都把本方法包在 try/except 里。
+        if analysis.get("failure"):
+            first = (analysis.get("errors") or [{}])[0]
+            raise RuntimeError(
+                f"meeting analysis failure: {str(first.get('message', ''))[:300]}"
+            )
+        new_summary = analysis.get("summary") or ""
+        new_key_points = list(analysis.get("key_points") or [])
+        new_decisions = list(analysis.get("decisions") or [])
+        reason = degraded_reason(
+            meeting.summary, meeting.key_points, meeting.decisions,
+            new_summary, new_key_points, new_decisions,
+        )
+        if reason:
+            raise RuntimeError(f"analysis_degraded: {reason}；旧纪要保持不变")
+
+        meeting.summary = new_summary
+        meeting.key_points = new_key_points
+        meeting.decisions = new_decisions
         meeting.status = "completed"
 
         if isinstance(meeting.transcript, list):

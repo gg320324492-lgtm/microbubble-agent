@@ -18,6 +18,18 @@ from app.models.meeting import Meeting
 from app.models.meeting_processing import MeetingProcessingRun, MeetingProcessingStage
 # 2026-12-04: 墙钟从时间戳算（audio_duration 已镜像媒体时长，不能再当墙钟）
 from app.services.meeting_audio import recording_session_seconds
+# 2026-12-04: 转录条目形状的唯一权威 + 纪要覆盖守卫
+# （会议 85 的 polished 只有 text_polished 键 ⇒ 写死 seg.get("text") 的读方读到 111 段空串，
+#   重跑 analysis 把完好的纪要覆盖成「转录里没有可识别的发言正文」）
+from app.services.meeting_minutes import degraded_reason
+from app.services.meeting_transcript import (
+    build_polished_entries,
+    content_chars,
+    display_entries,
+    format_for_prompt,
+    normalize_raw_transcript,
+    to_polish_segments,
+)
 
 logger = logging.getLogger("microbubble.reprocessing")
 
@@ -67,6 +79,9 @@ class ReprocessRequest:
     trigger: str = "admin_reprocess"
     force: bool = False
     initiated_by: Optional[int] = None
+    # 2026-12-04: analysis 阶段默认**拒绝**用实质性退化的新纪要覆盖旧纪要。
+    # 确需接受更短的纪要时显式传 True（每一次接受都应是有意为之）。
+    allow_degraded: bool = False
 
     def __post_init__(self):
         unknown = [s for s in self.requested_stages if s not in SUPPORTED_STAGES]
@@ -196,7 +211,10 @@ class MeetingReprocessingService:
             self.db.add(stage_row)
             await self.db.flush()
             try:
-                await self._run_stage(stage, meeting, run, stage_row)
+                await self._run_stage(
+                    stage, meeting, run, stage_row,
+                    allow_degraded=req.allow_degraded,
+                )
                 result.completed_stages.append(stage)
             except Exception as e:
                 stage_row.status = "error"
@@ -261,6 +279,7 @@ class MeetingReprocessingService:
 
     async def _run_stage(
         self, stage: str, meeting: Meeting, run: MeetingProcessingRun, stage_row: MeetingProcessingStage,
+        *, allow_degraded: bool = False,
     ) -> None:
         started = datetime.now(timezone.utc).replace(tzinfo=None)
         if stage == "title":
@@ -268,7 +287,7 @@ class MeetingReprocessingService:
         elif stage == "polish":
             await self._stage_polish(meeting)
         elif stage == "analysis":
-            await self._stage_analysis(meeting)
+            await self._stage_analysis(meeting, allow_degraded=allow_degraded)
         elif stage == "speaker_assignment":
             await self._stage_speaker(meeting)
         elif stage == "transcription":
@@ -286,12 +305,13 @@ class MeetingReprocessingService:
 
     async def _stage_title(self, meeting: Meeting) -> None:
         from app.services.meeting_analysis_service import MeetingAnalysisService
-        polished = meeting.transcript_polished or []
-        if not polished:
+        # 2026-12-04: 原先只读 transcript_polished（为空就静默 return，raw 有内容也不看），
+        # 且写死 seg.get('text')（会议 85 的 polished 只有 text_polished ⇒ 整场读成空）。
+        # 现在统一走 display_entries：polished 优先、回退 raw，且按各自语义归一。
+        entries = display_entries(meeting)
+        if not entries:
             return
-        text = "\n".join(
-            f"{seg.get('speaker', '未知')}: {seg.get('text', '')}" for seg in polished[:200]
-        )
+        text = format_for_prompt(entries, limit=200)
         svc = MeetingAnalysisService()
         new_title = await svc.generate_title(text)
         if new_title and new_title != "未命名会议":
@@ -301,41 +321,68 @@ class MeetingReprocessingService:
         # 2026-09-15 P0: 与 post_meeting_tasks 一致改用**分批**润色 ——
         # 原实现把整场转录一次性发一个 prompt，长会议必然超模型上下文被截断。
         from app.services.meeting_ai_polish import polish_segments_batched
-        transcript = meeting.transcript or []
-        if not transcript:
+        # 2026-12-04: raw 先归一（历史形状里有 ts / text_polished / 无时间戳等变体），
+        # 润色正文只写进 transcript_polished，**不再往 raw 条目里塞 text_polished**。
+        raw = normalize_raw_transcript(meeting.transcript)
+        if not raw:
             return
-        segments = [
-            {"speaker": s.get("speaker", "未知"), "text": s.get("text", ""), "ts": s.get("start", 0)}
-            for s in transcript
-        ]
         result = await polish_segments_batched(
-            meeting.id, segments,
+            meeting.id, to_polish_segments(raw),
             {"title": meeting.title or "未命名会议", "participants": [], "topic": None, "context": []},
         )
         polished = result.get("polished", []) if isinstance(result, dict) else []
-        for i, seg in enumerate(polished):
-            if i < len(transcript):
-                transcript[i]["text_polished"] = seg.get("text", transcript[i].get("text", ""))
-        meeting.transcript_polished = [
-            {"speaker": t.get("speaker", "未知"), "text": t.get("text_polished", t.get("text", "")), "ts": t.get("start", 0)}
-            for t in transcript
-        ]
+        overrides = {
+            i: seg.get("text", raw[i]["text"])
+            for i, seg in enumerate(polished)
+            if i < len(raw) and isinstance(seg, dict)
+        }
+        meeting.transcript_polished = build_polished_entries(raw, overrides)
 
-    async def _stage_analysis(self, meeting: Meeting) -> None:
+    async def _stage_analysis(self, meeting: Meeting, *, allow_degraded: bool = False) -> None:
+        """重跑纪要。**任何会覆盖旧纪要的写入之前**都先过守卫。
+
+        2026-12-04 三处修正（原先都是「静默毁数据」）：
+        ① 读方写死 `seg.get('text')` ⇒ 会议 85 的 111 段读成空串，LLM 收到「徐佳乐: \\n…」；
+        ② LLM 失败时把 summary/key_points/decisions 写成空再把会议标 error ⇒ 旧纪要没了；
+        ③ 新纪要实质性退化（决议 5→0）也照写不误 ⇒ 旧纪要没了。
+        现在：正文为空 ⇒ 直接失败；LLM 失败 ⇒ 直接失败；退化 ⇒ 直接失败。
+        三种情况都**不动**已有纪要，失败原因落进 stage_row.error_message。
+        """
         from app.services.meeting_analysis_service import MeetingAnalysisService
-        polished = meeting.transcript_polished or []
-        if not polished:
-            return
-        text = "\n".join(f"{seg.get('speaker', '未知')}: {seg.get('text', '')}" for seg in polished)
+        entries = display_entries(meeting)
+        if not entries:
+            raise ValueError("转录为空，拒绝重生成纪要（现有纪要保持不变）")
+        chars = content_chars(entries)
+        if chars == 0:
+            raise ValueError(
+                f"转录 {len(entries)} 段但正文为 0 字，拒绝重生成纪要（现有纪要保持不变）"
+            )
         svc = MeetingAnalysisService()
-        result = await svc.analyze_transcript(text)
-        meeting.summary = result.get("summary")
-        meeting.key_points = result.get("key_points", [])
-        meeting.decisions = result.get("decisions", [])
+        result = await svc.analyze_transcript(format_for_prompt(entries))
         if result.get("failure"):
-            meeting.status = "error"
-            meeting.error_reason = f"reprocess analysis failure: {result.get('errors', [{}])[0].get('message', '')[:300]}"
-        elif result.get("warning"):
+            first = (result.get("errors") or [{}])[0]
+            raise RuntimeError(
+                f"reprocess analysis failure: {str(first.get('message', ''))[:300]}"
+            )
+
+        new_summary = result.get("summary") or ""
+        new_key_points = list(result.get("key_points") or [])
+        new_decisions = list(result.get("decisions") or [])
+        if not allow_degraded:
+            reason = degraded_reason(
+                meeting.summary, meeting.key_points, meeting.decisions,
+                new_summary, new_key_points, new_decisions,
+            )
+            if reason:
+                raise RuntimeError(
+                    f"analysis_degraded: {reason}；旧纪要保持不变"
+                    "（确需接受请传 allow_degraded=True）"
+                )
+
+        meeting.summary = new_summary
+        meeting.key_points = new_key_points
+        meeting.decisions = new_decisions
+        if result.get("warning"):
             meeting.status = "completed_with_warnings"
             first_err = (result.get("errors") or [{}])[0]
             meeting.error_reason = f"reprocess analysis partial: {first_err.get('error_class', '?')}: {first_err.get('message', '')[:200]}"
@@ -345,12 +392,10 @@ class MeetingReprocessingService:
 
     async def _stage_speaker(self, meeting: Meeting) -> None:
         from app.services.meeting_analysis_service import MeetingAnalysisService
-        polished = meeting.transcript_polished or meeting.transcript or []
-        if not polished:
+        # 2026-12-04: 归一后再算（原实现把原始条目直接喂进去，会议 85 的 word_count 会全为 0）；
+        # 且不再吞异常 —— speaker_assignment 算失败就该让这个 stage 失败，而不是静默通过。
+        entries = display_entries(meeting)
+        if not entries:
             return
         svc = MeetingAnalysisService()
-        try:
-            stats = svc.compute_speaker_stats(polished)
-            meeting.speaker_stats = stats
-        except Exception:
-            pass
+        meeting.speaker_stats = svc.compute_speaker_stats(entries)

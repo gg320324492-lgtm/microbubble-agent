@@ -20,6 +20,9 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy import delete, select
 
+# 2026-12-04: 转录条目形状的唯一权威
+from app.services.meeting_transcript import entry_end, entry_start, polished_entry_text
+
 logger = logging.getLogger("microbubble.meeting_chunk_service")
 
 # 转录文本窗口目标大小 (字符) — 与知识库 chunking 的 800 字窗对齐
@@ -57,15 +60,14 @@ def build_chunks_from_transcript(
     for seg in transcript:
         if not isinstance(seg, dict):
             continue
-        text = _clean_segment_text(str(seg.get("text_polished") or seg.get("text") or ""))
+        # 2026-12-04: 走 meeting_transcript 的读取器（原来写死 text_polished/text、start/end，
+        # 历史形状里起点可能只在 ts ⇒ 时间窗全 NULL）。
+        text = _clean_segment_text(polished_entry_text(seg))
         if not text:
             continue
         speaker = str(seg.get("speaker") or seg.get("speaker_label") or "").strip()
-        try:
-            start = float(seg.get("start")) if seg.get("start") is not None else None
-            end = float(seg.get("end")) if seg.get("end") is not None else None
-        except (TypeError, ValueError):
-            start = end = None
+        start = entry_start(seg)
+        end = entry_end(seg)
         cleaned.append({"text": text, "speaker": speaker, "start": start, "end": end})
 
     # 2. 累积成窗口 (段边界对齐)

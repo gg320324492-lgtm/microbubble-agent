@@ -18,6 +18,12 @@ from typing import Any, List, Optional
 from pydantic import BaseModel, Field
 
 from app.agent.tool_registry import ToolContext, tool
+# 2026-12-04: 转录条目形状的唯一权威
+from app.services.meeting_transcript import (
+    display_entries,
+    normalize_polished_transcript,
+    normalize_raw_transcript,
+)
 
 logger = logging.getLogger("microbubble.agent.tools.meeting")
 
@@ -401,14 +407,15 @@ async def get_meeting_transcript(input: GetMeetingTranscriptInput, ctx: ToolCont
             "entries_count": 0, "truncated": False,
         }
 
-    # 按 format 选择源
+    # 按 format 选择源（2026-12-04: 先归一成规范形状 —— 历史形状里正文可能在
+    # text_polished、起点可能在 ts，写死 entry.get("text") 会整场读成空）
     source_data = None
     if input.format == "polished":
-        source_data = m.transcript_polished
+        source_data = normalize_polished_transcript(m.transcript_polished)
     elif input.format == "raw":
-        source_data = m.transcript
+        source_data = normalize_raw_transcript(m.transcript)
     else:  # text 默认优先 polished
-        source_data = m.transcript_polished or m.transcript
+        source_data = display_entries(m)
 
     # 转纯文本
     if isinstance(source_data, list):
@@ -416,9 +423,7 @@ async def get_meeting_transcript(input: GetMeetingTranscriptInput, ctx: ToolCont
         lines = []
         for entry in source_data:
             if isinstance(entry, dict):
-                speaker = entry.get("speaker", "未知")
-                text = entry.get("text", "")
-                lines.append(f"【{speaker}】{text}")
+                lines.append(f"【{entry['speaker']}】{entry['text']}")
             elif isinstance(entry, str):
                 lines.append(entry)
         text = "\n".join(lines)
