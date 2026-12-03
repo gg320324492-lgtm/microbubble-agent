@@ -2693,6 +2693,35 @@ import blocker 屏蔽它再全扫 import，若把**被屏蔽模块自身**也算
   `tests/test_meeting_recovery_state.py::TestMergeChunksDurationProbeOrder` 用事件序列断言
   `["download","probe","faststart"]` 把顺序焊死（容器独立脚本实测通过）。
 
+- **类 20.258**: **录音/上传这类"页面内存对象"失效时，禁止静默放弃服务端收尾 —— 本地没有 blob ≠ 没有音频；分片可能已完整落库** ——
+  2026-12-03 会议 303 完整根因链（与 20.257 的时长 bug 是同一次事故的两个独立缺陷）：
+  ① 用户录音 5.8 秒，6/6 分片在 08:07:31 全部 PUT 200 到 MinIO；
+  ② 页面刷新/跳转后 `MediaRecorder` 已 inactive，`useGlobalRecorder.stop()`
+     直接 `resolve(null)`；
+  ③ `AudioRecorder.doStop()` 的 `if (blob) emit('audio-ready') else stopHeartbeat()`
+     走 else —— **只停心跳，不 emit**，父组件 finalize → `merge-chunks(auto_stop=true)`
+     → `stop-recording` 整条链从未执行，会议永久卡 `recording`；
+  ④ 用户点结束后胶囊消失（`clearRecordingIndicator` 执行了）、08:08:21 后
+     **零 POST/PUT 请求**，但列表页 GET 继续轮询 —— 浏览器没关，是 JS 静默放弃。
+  ⇒ **三条纪律**：
+  ① **收尾判定必须以服务端为准**：`finalizeMeetingAudioUpload` 只在
+     `0 < local.uploadedCount < totalChunks` 时查 `/upload-status` ⇒ 页面恢复后
+     local 全 0 会跳过查询，空 blob 误走一次性上传被 400。改为
+     **`blob 为空时无条件查服务端`**（`const k=!blob||blob.size===0; if(...||k) readServerStats()`）。
+  ② **本地对象丢失不能变成控制流终点**：`stop()` 返回 null 时先取内存残留
+     `getAudioBlob()`，仍无则构造空 blob 触发父组件 finalize —— 让服务端分片状态决定
+     merge / 切片 / 一次性哪条路，**不要替服务端做"没有音频"的判断**。
+  ③ **"用户点了结束"的可观测信号必须落到副作用**：胶囊消失只是 UI 状态，
+     **判据是 audit_log 里有没有 merge/stop 请求**（类 20.220 的状态字段说谎）。
+     本次正是靠「08:08:21 后零写请求 + 列表页 GET 仍在」定位到 JS 静默分支，
+     而不是靠"用户说结束了"。
+
+  **已落地修复与验证**：源码 `a610cd54c` + dist `eaf7372e1`（生产指纹 `index-DDJnPjG0.js`
+  双侧一致）；回归测试 `AudioRecorder.test.js`（15/15）与新增
+  `web/src/composables/__tests__/useMeetingAudioUpload.test.js`（1/1）分别锁住
+  doStop 空 blob 仍 emit 与空 blob 必查服务端；生产 dist 的
+  `useRecordingHeartbeat-BzvVu-Hp.js` 已确认含 `||k`（空 blob 兜底）。
+
 - ⚠️ **`MicroBubble-Auto-Recovery` 的"三层全修"是错的 —— 2026-10-13 逐层实测推翻**。
   原文（已废止，勿再引用）称"三层缺陷已于 2026-10-09 全修（触发器改 AtStartup /
   Action 补 powershell.exe 解释器 / alembic 断言改不变量），端到端验证 rc=0、`PASS 7/7`"。
