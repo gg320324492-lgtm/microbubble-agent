@@ -110,6 +110,13 @@ celery_app.conf.update(
             "task": "app.services.orphan_meeting_cleanup.cleanup_orphan_meetings",
             "schedule": 600.0,  # 10 分钟
         },
+        # 2026-12-04 主指挥拍板「尽量减少人为改动」：失败会议自动恢复。
+        # 15 分钟一次（比孤儿清理略慢，给人工介入留窗口）；内容失败永不重试，
+        # 重试上限 2 次（数 meeting_processing_runs，不改 schema）。
+        "auto-recover-failed-meetings": {
+            "task": "app.services.meeting_auto_recovery.auto_recover_failed_meetings",
+            "schedule": 900.0,
+        },
         # 2026-06-30 #043 Phase 7: chat_sessions 软删除 30 天物理清除
         # 对齐 task 垃圾桶 1h 调度频率（CLAUDE.md 2026-06-03 教训：1h 粒度是准点清理的合理上限）
         "chat-history-cleanup-soft-deleted": {
@@ -214,6 +221,7 @@ celery_app.conf.imports = [
     "app.services.knowledge_evolution_tasks",
     "app.services.task_service",
     "app.services.orphan_meeting_cleanup",
+    "app.services.meeting_auto_recovery",  # 2026-12-04 失败会议自动恢复（必须显式注册，否则 worker 静默丢弃）
     "app.services.agent_trace_tasks",  # 2026-06-12 可观测性
     "app.services.content_formatter_service",  # 2026-06-20 v28 step 18 异步重排
     "app.services.paper_layout_service",  # v28 step 105 vision 看整篇论文

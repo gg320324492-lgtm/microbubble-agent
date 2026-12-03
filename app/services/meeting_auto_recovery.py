@@ -1,0 +1,163 @@
+"""失败会议自动恢复（2026-12-04，主指挥拍板「尽量减少人为改动」）。
+
+背景
+----
+303/307 两场会议的形态都是「分片完整落库 MinIO，但从没 merge / 没进流水线」，
+用户在前端看到「处理失败」却没有任何自救入口（失败卡片刻意零按钮，见
+CLAUDE.md D2② 订正），只能由运维在容器里手动调 merge_chunks_endpoint。
+308/309 则是「录音本身静音」—— 这类**重试永远不会成功**。
+
+设计（零 schema 变更）
+--------------------
+* 触发：**定时扫描**（不是失败通知）—— 会议通知能力不存在（2026-10-13 裁定不做，
+  且 notification_service 只管 file_mentions，FK 指向 knowledge，会议进不去）。
+* 分类判据**全部同源**：能自动重跑的一律读 `evaluate_recovery()`，
+  不在本模块另写一套（否则必然出现「前端/任务显示可重试、后端回 400」）。
+* **内容失败永不重试**：`error_reason` 命中「未检测到可转写的语音 / 全程静音 /
+  麦克风未采集 / 无可转写」等 ⇒ 跳过。实测 309 一次 GPU ASR 跑 29 分钟，
+  重试两次就是白烧 1 小时 GPU。
+* **重试上限 2 次**：数 `meeting_processing_runs`（1 初始 + 2 自动 = 3），
+  用现有表，**不改 schema**。
+* **孤儿分片未合并**（303/307 模式）：`evaluate_recovery` 给 `merge_first`
+  ⇒ 先自动 merge-chunks（复用生产端点，含时长探测与分片保留判定），再派发后处理。
+
+为什么不复用 reprocess_meeting 端点
+----------------------------------
+它需要 FastAPI 的 current_user / db 依赖且只处理「已有 audio_url」；
+本任务在 celery 里跑，需要用 created_by 的 Member 走同一条生产代码路径
+（`merge_chunks_endpoint`），保证时长探测、faststart、should_preserve_chunks
+等行为与用户手动触发完全一致。
+"""
+import asyncio
+import logging
+from datetime import datetime
+
+from app.core.celery import celery_app
+
+logger = logging.getLogger("microbubble.meeting_auto_recovery")
+
+# 1 次初始 + 2 次自动重试 = 3 轮；达到即不再自动重试
+MAX_RUNS = 3
+
+# 内容失败：重试永远不会成功，必须跳过（否则白烧 GPU）
+CONTENT_FAILURE_PATTERNS = (
+    "未检测到可转写的语音",
+    "全程静音",
+    "麦克风未采集",
+    "无可转写",
+    "未收到任何音频",
+    "never_uploaded",
+)
+
+
+def is_content_failure(error_reason: str | None) -> bool:
+    """按 error_reason 文本判定「内容失败」（重试无意义）。"""
+    if not error_reason:
+        return False
+    return any(p in error_reason for p in CONTENT_FAILURE_PATTERNS)
+
+
+def should_retry(runs_count: int) -> bool:
+    """重试上限：已跑满 MAX_RUNS 轮（1 初始 + 2 自动）就不再自动重试。"""
+    return runs_count < MAX_RUNS
+
+
+@celery_app.task(name="app.services.meeting_auto_recovery.auto_recover_failed_meetings")
+def auto_recover_failed_meetings():
+    """Celery beat 调度：扫描 status='error' 的会议并按分类自动恢复。"""
+    logger.info("开始扫描失败会议")
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    try:
+        result = loop.run_until_complete(_scan_and_recover())
+        logger.info(f"失败会议自动恢复完成: {result}")
+        return result
+    finally:
+        loop.close()
+
+
+async def _scan_and_recover() -> dict:
+    from sqlalchemy import func, select
+    from app.core.celery_db import create_celery_engine_and_session
+    from app.models.meeting import Meeting
+    from app.models.member import Member
+    from app.models.meeting_processing import MeetingProcessingRun
+    from app.services.meeting_recovery import evaluate_recovery
+
+    engine, session_factory = create_celery_engine_and_session()
+    recovered, skipped_content, skipped_cap, skipped_not_retryable, errors = [], [], [], [], []
+
+    try:
+        async with session_factory() as db:
+            rows = (await db.execute(
+                select(Meeting).where(Meeting.status == "error")
+            )).scalars().all()
+
+            for m in rows:
+                try:
+                    # ---- 分类 1：内容失败永不重试 ----
+                    if is_content_failure(m.error_reason):
+                        skipped_content.append(m.id)
+                        continue
+
+                    # ---- 分类 2：重试上限（数现有 runs 表，不改 schema）----
+                    runs = (await db.execute(
+                        select(func.count()).select_from(MeetingProcessingRun)
+                        .where(MeetingProcessingRun.meeting_id == m.id)
+                    )).scalar_one()
+                    if not should_retry(runs):
+                        skipped_cap.append(m.id)
+                        continue
+
+                    # ---- 分类 3：同源判定，不另写判据 ----
+                    recovery = evaluate_recovery(m)
+                    action = recovery["recommended_action"]
+
+                    if action == "merge_first":
+                        # 303/307 模式：分片完整但从未 merge ⇒ 先自动合并
+                        user = (await db.execute(
+                            select(Member).where(Member.id == m.created_by)
+                        )).scalar_one_or_none()
+                        if user is None:
+                            errors.append(f"{m.id}: created_by={m.created_by} 成员不存在")
+                            continue
+                        from app.api.v1.meeting_recording import merge_chunks_endpoint
+                        await merge_chunks_endpoint(
+                            meeting_id=m.id, mode="auto", source="live",
+                            auto_stop=False, allow_gaps=False,
+                            current_user=user, db=db,
+                        )
+                        await db.refresh(m)
+                        recovery = evaluate_recovery(m)
+                        action = recovery["recommended_action"]
+
+                    if action != "reprocess" or not recovery["can_reprocess"]:
+                        # 其余动作（reupload / resume / none）需要人补传，不自动做
+                        skipped_not_retryable.append(f"{m.id}:{action}")
+                        continue
+
+                    # ---- 自动重跑：与手动 reprocess 同链路 ----
+                    from app.services.post_meeting_tasks import post_meeting_process
+                    m.status = "processing"
+                    m.error_reason = None
+                    await db.commit()
+                    post_meeting_process.delay(m.id)
+                    recovered.append(m.id)
+                    logger.warning(
+                        f"会议 {m.id} 自动重跑 (runs={runs}, action={action})"
+                    )
+                except Exception as e:  # noqa: BLE001 — 单场失败不影响其余
+                    errors.append(f"{m.id}: {type(e).__name__}: {e}")
+                    logger.warning(f"会议 {m.id} 自动恢复失败: {e}", exc_info=True)
+
+        return {
+            "scanned": len(rows),
+            "recovered": recovered,
+            "skipped_content": skipped_content,
+            "skipped_cap": skipped_cap,
+            "skipped_not_retryable": skipped_not_retryable,
+            "errors": errors,
+            "at": datetime.utcnow().isoformat(),
+        }
+    finally:
+        await engine.dispose()
