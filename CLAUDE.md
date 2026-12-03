@@ -2722,6 +2722,30 @@ import blocker 屏蔽它再全扫 import，若把**被屏蔽模块自身**也算
   doStop 空 blob 仍 emit 与空 blob 必查服务端；生产 dist 的
   `useRecordingHeartbeat-BzvVu-Hp.js` 已确认含 `||k`（空 blob 兜底）。
 
+- **类 20.259**: **bind mount 让源码文件立即更新，但运行中的 Python 进程仍持有旧模块 —— 后端代码改动必须重启容器才算部署** ——
+  2026-12-03 验证会议 304 时踩中：类 20.257 的 ffprobe-before-faststart 修复已提交并
+  `docker exec python -c "inspect.getsource(...)"` 确认**文件是新版**，但 304 合并依旧
+  `media_duration_seconds=NULL`（墙钟差兜底 63s，手动 ffprobe 同文件 62s），
+  且新加的 warning 一条没打 —— 因为 app 进程在修复前启动，内存里仍是旧代码。
+  `docker restart microbubble-agent-app-1` 后新代码才真正生效。
+  ⇒ **三条纪律**：
+  ① **判"后端修复是否已部署"不能读文件 / 不能 `docker exec python` 新起进程**（那只证明
+     磁盘上的新文件可被导入），**判据是运行中的服务产生的新副作用**：新日志文案出现、
+     新写入字段非空、新行为触发。
+  ② **源码 bind mount 的容器，改完 `app/` 必须 `docker restart` 相关服务** ——
+     本项目 CLAUDE.md「部署必做」早有 `docker compose restart app celery-worker`
+     一条，本次因为急于验证忘了执行，白跑一场会议。
+  ③ **端到端验证要在部署动作之后做**：先重启 → 再开新会议 → 再看副作用。
+     顺序反了得到的"修复无效"结论是错的（本次 304 的前端修复确实生效，
+     只有后端时长修复因没重启而未生效）。
+
+  **会议 304 验证结果（2026-12-03）**：前端修复**完全生效** ——
+  `POST /meetings/304/merge-chunks?auto_stop=true` 08:46:51 自动发出 200，
+  61 个分片合并，`stop-recording` 自动触发，流水线 `completed`（摘要 115 字 / 2 段转录），
+  会议**没有卡死**（这正是 303 前端 bug 的修复目标）；时长字段因未重启仍为空，已回填 62s
+  （备份表 `meeting_304_backup_pre_duration_fix`）。重启后 `verify_probe_order.py`
+  实测事件序列 `download → probe → faststart`、时长写入 6s，确认后端修复已就位。
+
 - ⚠️ **`MicroBubble-Auto-Recovery` 的"三层全修"是错的 —— 2026-10-13 逐层实测推翻**。
   原文（已废止，勿再引用）称"三层缺陷已于 2026-10-09 全修（触发器改 AtStartup /
   Action 补 powershell.exe 解释器 / alembic 断言改不变量），端到端验证 rc=0、`PASS 7/7`"。
