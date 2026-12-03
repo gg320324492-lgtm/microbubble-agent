@@ -191,9 +191,20 @@ EXPECTED_RENDER_EVIDENCE = {
     "04-task-trash": "232:103",
     "05-file-comments": "299:137",
     # 窄视口 (mobile-iphone14 390 / mobile-comments 390 / harmonyos-arkweb 720)
-    "01-chat-narrow": "129:108",
+    #
+    # 2026-12-03 重标定 129:108 → 121:86（commit 1ecc3ed49 同步了基线文件，本表当时漏改）
+    #
+    # 依据: 第二轮 iOS 适配（commit 3667ffcfa）删掉 MobileHeader 的「眼睛」
+    # （AI 记住了什么）按钮 + 摘除 ContextPanel 抽屉 + 输入栏从双行胶囊
+    # 简化为单行「+ 输入框 发送」。可见元素 -8、正文 -22 字符。
+    # CI 实测值: axe-core a11y run 46868216467 三个移动 project 全部报 121:86。
+    # ⚠️ 这张表与 web/tests/visual/a11y/__snapshots__/*.txt 是同一事实的两处登记，
+    # 重录基线后必须同步改这里 —— 否则 server-tests-baseline 的 shard 1 会红
+    # （server-tests-baseline 的 push paths 不含 web/tests/**，所以 a11y 基线
+    #  单独提交时不会立刻引爆，要等下一次改 tests/** 或 app/** 才暴露）。
+    "01-chat-narrow": "121:86",
     "02-drive-narrow": "88:74",
-    "03-mobile-chat-narrow": "129:108",
+    "03-mobile-chat-narrow": "121:86",
     "04-task-trash-narrow": "71:55",
     "05-file-comments-narrow": "68:66",
 }
