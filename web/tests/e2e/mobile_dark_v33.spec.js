@@ -34,9 +34,8 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 
-// 6 view 列表
+// 5 view 列表（2026-12-04: MobileTaskView 已删除 —— 用户确认不再使用）
 const VIEWS = [
-  { name: 'MobileTaskView', path: '@/views/mobile/MobileTaskView.vue' },
   { name: 'MobileDriveView', path: '@/views/mobile/MobileDriveView.vue' },
   { name: 'MobileMeetingView', path: '@/views/mobile/meeting/MobileMeetingView.vue' },
   { name: 'MobileKnowledgeView', path: '@/views/mobile/MobileKnowledgeView.vue' },
@@ -487,7 +486,7 @@ describe('mobile_dark_v33: 总计 48 场景执行完成', () => {
     expect(total).toBe(48)
 
     console.log(`[Z] mobile_dark_v33 总场景数: ${total}`)
-    console.log(`[Z]   - 6 view: ${VIEWS.map((v) => v.name).join(', ')}`)
+    console.log(`[Z]   - ${VIEWS.length} view: ${VIEWS.map((v) => v.name).join(', ')}`)
     console.log(`[Z]   - 4 theme: ${THEMES.map((t) => t.label).join(', ')}`)
     console.log(`[Z]   - 2 viewport: ${VIEWPORTS.map((v) => v.name).join(', ')}`)
   })
