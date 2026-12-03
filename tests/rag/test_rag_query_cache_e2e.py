@@ -119,7 +119,10 @@ async def test_e2e_03_ttl_set_correctly() -> None:
         cache = RAGQueryCache(ttl=60)
         payload = {"results": [{"id": 1}], "citations": [], "retrieval_method": "hybrid", "score": 0.5, "top_k": 1}
         await cache.set("ttl e2e", user_id=1, tenant_id=1, result=payload)
-        key = _exact_cache_key("ttl e2e", 1, 1)
+        # 2026-12-04 修 flaky：key 必须用**写它的那个实例**算。
+        # 模块级 _exact_cache_key 委托给 get_rag_query_cache() 单例，而 key 里含
+        # self._kb_version_snapshot()；两实例版本不同就 key 对不上 ⇒ ttl 返回 -2。
+        key = cache._exact_cache_key("ttl e2e", 1, 1)
         ttl = await fake.ttl(key)
         assert 0 < ttl <= 60
 
@@ -371,10 +374,13 @@ async def test_e2e_16_redis_unavailable_silently_degrade() -> None:
 async def test_e2e_17_corrupted_json_silently_degrade() -> None:
     """Redis 返坏 JSON → 不抛, 返 None"""
     fake = fakeredis.aioredis.FakeRedis(decode_responses=True)
-    key = _exact_cache_key("corrupt", 1, 1)
+    # 2026-12-04 修：先建实例，再用**它**算 key —— 原先用模块级 _exact_cache_key
+    # （单例）算 key 写入、却用本地实例读；KB 版本不同则 key 对不上，
+    # 「读不到 key」也返 None ⇒ 本测试会**假通过**（测的不是坏 JSON 降级）。
+    cache = RAGQueryCache()
+    key = cache._exact_cache_key("corrupt", 1, 1)
     await fake.set(key, "broken{json")
     with patch("app.services.base_semantic_cache.get_redis", new=AsyncMock(return_value=fake)):
-        cache = RAGQueryCache()
         cached = await cache.get("corrupt", user_id=1, tenant_id=1)
         assert cached is None
 
