@@ -62,12 +62,29 @@
 `media_duration_seconds`；前端优先读 media，显示不受影响。
 
 **② 前端失败态 UI（桌面 + 移动端）**：新增 `web/src/utils/meetingFailure.js`，把 `error_reason`
-归成 5 类失败、翻译成**用户能据此行动**的话，并给出补救动作判定；两端各加一张失败卡片
-（标题 / 说明 / 技术详情折叠 / 补救按钮）。改前：桌面只有一枚「处理失败」徽标，
+归成 5 类失败、翻译成**用户能据此行动**的话；两端各加一张失败卡片
+（标题 / 说明 / 技术详情折叠）。改前：桌面只有一枚「处理失败」徽标，
 移动端**直接把裸技术串**（「录音超过 30min 未 stop, (last_chunk_index=-1, total_chunks=None),
-[UA: ...]」）甩给用户；而后端早有 `reprocess` 补救能力、前端一处都没调用
-⇒ 用户看到失败会议**完全无法自救**。补救动作判定与后端守卫同源
-（`audio_url` 非空 或 `last_chunk_index >= 0`），否则会出现「前端显示可重试、后端回 400」。
+[UA: ...]」）甩给用户。
+
+> ⚠️ **2026-12-04 实测订正（本段原文有三处与代码不符，勿再引用）**：
+> ① **没有「补救按钮」** —— 两端 `failure-banner` / `failure-card` 只有 title / detail /
+>    technical 三段，**零按钮、零 reprocess 调用**；且这是**刻意设计**：
+>    `MeetingDetailView.vue` 与 `MobileMeetingDetailView.vue` 都写着
+>    「会议一旦结束（含失败）就是终态：不再提供补传 / 重新处理 / 重新录制入口」
+>    （与 `useRecordingSessionGuard.js` 2026-12-01 的「一个会议结束就是结束了」契约一致）。
+> ② **前端没有「补救动作判定」** —— `meetingFailure.js` 只按 `error_reason` 文本正则归类，
+>    **不计算 `can_reprocess` / `can_merge`**；全前端 `grep -rn "recovery\|can_reprocess\|can_merge"`
+>    **零命中**（`LoginView` 的 `recovery_code` 是密码找回，无关）。
+> ③ 因此原文那句「补救动作判定与后端守卫同源（`audio_url` 非空 或 `last_chunk_index >= 0`）」
+>    **不成立**：真正与后端同源的判定在 `app/services/meeting_recovery.py::evaluate_recovery`，
+>    它由 `GET /meetings/{id}/upload-status` 以 `recovery` 字段返回（且对全体登录成员可读，
+>    非 owner 也能拿到判定），**但前端从未消费它**。
+> ⇒ **后果（303/307 实证）**：分片完整落库却从未 merge 时，用户在前端**没有任何自救入口**，
+>   只能由运维在容器里手动调 `merge_chunks_endpoint(auto_stop=True)`。
+>   **若将来要放开补救入口**（属设计变更，需主指挥拍板），必须**直接消费后端 `recovery`**
+>   的 `recommended_action` / `can_reprocess`，**不要在前端另写一套判据**
+>   —— 否则必然出现「前端显示可重试、后端回 400」（本段原文担心的正是这个）。
 
 **③ 云端磁盘 100% 满 ⇒ 部署静默中止 10 天（事故，见 `docs/incident/2026-10-25-cloud-disk-full-silent-deploy-failure.md`）**：
 pm2 托管的 staging 实例缺 `JWT_ACCESS_SECRET` 启动即崩，**无限重启把同一段堆栈刷成 18 GB 日志**

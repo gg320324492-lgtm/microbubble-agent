@@ -215,10 +215,23 @@ async def _scan_and_cleanup() -> dict:
                         except Exception as e:
                             logger.warning(f"清理会议 {m.id} chunks 失败: {e}")
                     else:
+                        # 2026-12-04: 补救提示必须与后端守卫同源，不能写死 "reprocess"。
+                        # 本分支的前提是 audio_complete 不成立；其中 audio_url 为空时
+                        # （303/307 模式：分片完整但从未 merge）reprocess 会返 400，
+                        # 正确路径是先 merge-chunks。原先无条件写 "可用 POST /reprocess"
+                        # 会把排查者引向一条走不通的路。
+                        from app.services.meeting_recovery import evaluate_recovery
+                        recovery = evaluate_recovery(m)
+                        hint = (
+                            "可用 POST /reprocess 重启流水线"
+                            if recovery["can_reprocess"]
+                            else f"recommended_action={recovery['recommended_action']} "
+                                 f"(先 POST /merge-chunks 合并分片，再 POST /reprocess)"
+                        )
                         logger.warning(
                             f"会议 {m.id} preserved: 保留 MinIO 供用户补救 "
-                            f"(chunks={chunks_count}, presence_recent={presence_recent}); "
-                            f"可用 POST /api/v1/meetings/{m.id}/reprocess 重启流水线"
+                            f"(chunks={chunks_count}, presence_recent={presence_recent}, "
+                            f"audio_url={'有' if m.audio_url else '无'}); {hint}"
                         )
 
                     # 推 WS 通知
