@@ -120,6 +120,32 @@
 **同批删除（用户看截图后追加批准）**：`AnalyticsView.vue` + 14 个存量孤儿
 + 3 个专测它们的测试文件，见下方第 10 项。
 
+### 16. speaker_stats 形状漂移导致分析端点 500（2026-12-04，用户批准「两者都做」）
+
+**发现方式**：不靠「7 个写入方所以有风险」的理论推断，而是**验数据不变量** ——
+从 transcript 重算说话人统计与库内值比对。首版脚本崩在 `KeyError: 'turn_count'`，
+**崩溃本身就是发现**：同一个字段有多种形状。
+
+**实测（44 场有 speaker_stats 的会议）**：
+- **3 种形状**：完整形状 32 场 / 旧形状 `{char_count,name,turn_count}` 11 场 /
+  第三种 `{dist,name,total_segments}` 1 场（会议 203）
+- **13 场过不了 `List[SpeakerStatsItem]` 强类型校验** ⇒
+  `GET /meetings/{id}/analytics`（`response_model=MeetingAnalyticsResponse`）**返回 500**
+- 其中 1 场（273）形状完整但 `avg_turn_length=24.8` 是 float，schema 要 int
+
+**两步修（用户批准「两者都做」）**：
+1. **schema 止血**：`word_count` / `speaking_ratio` / `avg_turn_length` 改带默认值，
+   `avg_turn_length` 改 `float`（接受 24.8）。校验失败 **13 → 1**（只剩 203 缺 `turn_count`）。
+2. **数据回填**：13 场从 transcript 重算写回。**前置比对**（我承诺差异大先报）——
+   12 场名字完全一致（纯形状升级）；仅 203 是**纯增量**（3 人 → 4 人，新增 `发言人?`，
+   原有名字全保留，不丢人工裁决）。备份表 `meetings_backup_pre_speaker_stats_backfill_20261204`。
+
+**验证**：校验通过 **44 / 44，失败 0**（回填前 43/1，再往前 31/13）。
+
+⇒ **纪律**：**判「多写入方是否有害」不能靠推断，要验数据不变量**（从源头重算 vs 库内值）。
+本次首版脚本的 `KeyError` 崩溃比任何静态分析都更早暴露了形状漂移 ——
+**探针崩溃往往是发现的开始，不要当"脚本写错了"草草改掉**。
+
 ### 15. 修「删文件打红的 Python 测试」+ 记录我的第二个盲区（2026-12-04）
 
 删了（用户批准）commercial views 目录 / `AuditLogView.vue` / `QaBenchR10Monitor.vue` 后，

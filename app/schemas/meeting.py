@@ -148,12 +148,25 @@ class TranscriptAnalyzeResponse(BaseModel):
 
 
 class SpeakerStatsItem(BaseModel):
-    """单个发言者统计"""
+    """单个发言者统计
+
+    2026-12-04 放宽（止血）：实测 44 场会议里 **13 场过不了强类型校验**
+    ⇒ `GET /meetings/{id}/analytics` 返回 500。实测形状分布：
+      * 11 场是旧形状 `{char_count, name, turn_count}` —— 缺 3 个必填字段
+      * 1 场（203）是第三种形状 `{dist, name, total_segments}`
+      * 1 场（273）形状完整但 `avg_turn_length=24.8` 是 float（schema 要 int）
+    根因是 `speaker_stats` 有 **7 个写入方**各写各的形状；本类原先把
+    `word_count` / `speaking_ratio` / `avg_turn_length` 声明为**必填**，
+    于是「数据形状漂移」直接变成「接口 500」。
+
+    改为带默认值 + `avg_turn_length` 接受 float：**先止血**（不碰任何数据），
+    存量数据的形状统一另由回填处理。
+    """
     name: str
     turn_count: int
-    word_count: int
-    speaking_ratio: float
-    avg_turn_length: int
+    word_count: int = 0
+    speaking_ratio: float = 0.0
+    avg_turn_length: float = 0.0
     topics: Optional[List[str]] = None
 
 
