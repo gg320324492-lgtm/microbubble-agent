@@ -16,6 +16,8 @@ from sqlalchemy import select, and_, desc
 from app.config import settings
 from app.models.meeting import Meeting
 from app.models.meeting_processing import MeetingProcessingRun, MeetingProcessingStage
+# 2026-12-04: 墙钟从时间戳算（audio_duration 已镜像媒体时长，不能再当墙钟）
+from app.services.meeting_audio import recording_session_seconds
 
 logger = logging.getLogger("microbubble.reprocessing")
 
@@ -211,6 +213,8 @@ class MeetingReprocessingService:
                 "audio_url": meeting.audio_url,
                 "audio_duration": meeting.audio_duration,
                 "media_duration_seconds": getattr(meeting, "media_duration_seconds", None),
+                # 2026-12-04: 质量门禁的墙钟来源（两个写入方共用同一函数）
+                "recording_duration_seconds": recording_session_seconds(meeting),
                 "transcript": meeting.transcript,
                 "transcript_polished": meeting.transcript_polished,
                 # 2026-10-30: 与 post_meeting_tasks.py 的原始流水线对齐 —— 重跑路径此前漏了

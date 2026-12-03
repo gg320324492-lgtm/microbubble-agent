@@ -36,6 +36,8 @@ from sqlalchemy.pool import NullPool
 from app.core.celery_db import create_celery_engine_and_session
 from app.core.celery import celery_app
 from app.services.progress_service import ProgressStage, update_progress
+# 2026-12-04: 墙钟从时间戳算（audio_duration 已镜像媒体时长，不能再当墙钟）
+from app.services.meeting_audio import recording_session_seconds
 
 logger = logging.getLogger("microbubble.post_meeting")
 
@@ -1135,6 +1137,8 @@ def post_meeting_process(self, meeting_id: int):
                     "audio_url": meeting.audio_url,
                     "audio_duration": meeting.audio_duration,
                     "media_duration_seconds": getattr(meeting, "media_duration_seconds", None),
+                    # 2026-12-04: 质量门禁的墙钟来源（两个写入方共用同一函数）
+                    "recording_duration_seconds": recording_session_seconds(meeting),
                     "transcript": meeting.transcript,
                     "transcript_polished": meeting.transcript_polished,
                     # 2026-10-09: 告诉质量门禁润色是被配置关掉的（而非"润色了但 0 段变化"），

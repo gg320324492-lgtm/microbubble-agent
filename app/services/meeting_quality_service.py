@@ -72,8 +72,18 @@ class MeetingQualityEvaluator:
 
         # ---- 音频 ----
         media_dur = self.m.get("media_duration_seconds") or self.m.get("audio_duration")
-        record_dur = self.m.get("recording_duration_seconds") or self.m.get("audio_duration")
-        if media_dur and record_dur and record_dur > 0:
+        # 2026-12-04: 墙钟**不得**再回退 audio_duration —— 它已镜像媒体时长，
+        # 回退会让 media_dur 与 record_dur 恒等 ⇒ drift 恒为 0 ⇒ 门禁形同虚设。
+        # 墙钟由两个写入方经 meeting_audio.recording_session_seconds() 传入。
+        record_dur = self.m.get("recording_duration_seconds")
+        # 2026-12-04: 只在「媒体 ≤ 墙钟」时判 drift —— 这是**物理约束**不是阈值：
+        # 真实录音不可能在 33 秒的会话里产出 2.5 小时音频。实测导入会议
+        # 283（媒体 9216s / 墙钟 33s）与 280（3023s / 45s）的时间戳记的是
+        # **导入窗口**而非录音会话，判 drift 会得到 27827% 的假失败。
+        # 门禁的设计目的是抓「媒体明显短于会话」（265 类丢分片事故），
+        # 媒体长于会话不在该定义域内。
+        session_is_real = bool(record_dur and media_dur and media_dur <= record_dur)
+        if media_dur and record_dur and record_dur > 0 and session_is_real:
             drift = abs(media_dur - record_dur) / record_dur
             metrics["audio_drift_ratio"] = round(drift, 4)
             if drift > self.THRESHOLDS["duration_drift_fail_ratio"]:
@@ -88,6 +98,14 @@ class MeetingQualityEvaluator:
                     "level": "warn",
                     "message": f"媒体/墙钟时长差异 {drift*100:.1f}% > 5%",
                 })
+        else:
+            # 类 20.250 ②: 「算不出来」与「等于 0」是两种状态，不许把前者渲染成后者。
+            # 不加 issue —— 缺时间戳 / 时间戳不代表录音会话（导入会议）都不是质量缺陷，
+            # 贸然加 warn 会翻转存量会议的 quality_status（需用户决定是否重算）。
+            metrics["audio_drift_ratio"] = None
+            metrics["audio_drift_not_judged"] = (
+                "no_recording_session" if not record_dur else "session_not_recording_window"
+            )
         metrics["audio_url_present"] = bool(self.m.get("audio_url"))
 
         # ---- 转录 ----

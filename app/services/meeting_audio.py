@@ -127,6 +127,30 @@ async def apply_audio_ready(
     return duration
 
 
+def recording_session_seconds(meeting) -> Optional[int]:
+    """录音会话墙钟时长（秒）—— 从时间戳算，**墙钟概念的唯一合法来源**。
+
+    2026-12-04：``audio_duration`` 已镜像 ``media_duration_seconds``，
+    **不能再当墙钟用** —— 否则质量门禁的
+    ``media_dur = media_duration_seconds or audio_duration`` 与
+    ``record_dur = recording_duration_seconds or audio_duration`` 会拿到同一个值，
+    drift 恒为 0，``audio_drift_high`` 永远不会触发（门禁形同虚设）。
+
+    Returns:
+        墙钟秒数；缺时间戳或区间非正时返回 ``None``（调用方据此"不判"，
+        不要把它当成 0 —— 类 20.250 ②）。
+    """
+    start = getattr(meeting, "recording_started_at", None)
+    end = getattr(meeting, "recording_ended_at", None)
+    if not start or not end:
+        return None
+    try:
+        delta = (end - start).total_seconds()
+    except (TypeError, AttributeError):
+        return None
+    return int(delta) if delta > 0 else None
+
+
 def clear_audio_state(meeting) -> None:
     """清空会议的音频状态——与 :func:`apply_audio_ready` 对称的**唯一清空入口**。
 
