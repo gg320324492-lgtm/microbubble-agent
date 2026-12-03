@@ -371,6 +371,10 @@ Server Tests Baseline 出现 **5 个失败**，全部是 `tests/` 里的测试**
   其中修掉 1 个把实现细节焊死的静态断言
   （`test_upload_audio_authorization_and_metadata_in_source` 写死 `meeting.last_chunk_index = 0`
   在端点源码里 —— 收敛到单一所有者后该字面量已不在端点，改为行为断言）。
+- 同族：CI 基线 shard 1 另有 4 个用例红在**同一种病**上，已一并修掉 ——
+  `test_meeting_recording_cancel.py` 3 处写死 `total_chunks is None`
+  （「无分片」已统一为 0）、`test_meeting_recording_user_agent.py` 写死
+  `captured["upload_status"]`（初值已改由 `init_audio_state` 给出，不在构造参数里）。
 
 ---
 

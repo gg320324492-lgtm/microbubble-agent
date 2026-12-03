@@ -124,8 +124,13 @@ class TestUserAgentTruncation:
         assert len(captured["user_agent"]) == 500
         assert captured["created_by"] == mock_user.id
         assert captured["status"] == "recording"
-        assert captured["upload_status"] == "pending"
-        assert captured["last_chunk_index"] == -1
+        # 2026-12-04: 三个上传状态字段的初值由 meeting_audio.init_audio_state 统一给出，
+        # 不再散写在 Meeting(...) 构造参数里 —— 断言改为「handler 调完后对象上的值」。
+        assert "upload_status" not in captured
+        assert "last_chunk_index" not in captured
+        assert mock_meeting.upload_status == "pending"
+        assert mock_meeting.last_chunk_index == -1
+        assert mock_meeting.total_chunks == 0
 
     def test_start_recording_handler_with_empty_ua(self):
         """端到端: 客户端没传 UA 头时, Meeting.user_agent 应是 '' 而不是 None."""

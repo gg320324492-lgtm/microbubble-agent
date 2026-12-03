@@ -75,7 +75,7 @@ class TestCancelRecording:
         # 关键字段清空 (P0 修复: 防 MeetingDetailView AudioPlayer 永久 404)
         assert meeting.audio_url is None
         assert meeting.last_chunk_index == -1
-        assert meeting.total_chunks is None
+        assert meeting.total_chunks == 0  # 2026-12-04: 「无分片」统一为 0（原 None，与 reset_chunks 两种值）
         assert meeting.upload_status == "cancelled"
         assert meeting.status == "error"
         # error_reason 写入
@@ -201,7 +201,7 @@ class TestCancelRecording:
         assert meeting.audio_url is None
         assert meeting.upload_status == "cancelled"
         assert meeting.last_chunk_index == -1
-        assert meeting.total_chunks is None
+        assert meeting.total_chunks == 0  # 2026-12-04: 「无分片」统一为 0（原 None，与 reset_chunks 两种值）
         assert result["cancelled"] is True
 
     async def test_cancel_clears_last_chunk_index_and_total_chunks(self):
@@ -227,7 +227,7 @@ class TestCancelRecording:
         )
 
         assert meeting.last_chunk_index == -1
-        assert meeting.total_chunks is None
+        assert meeting.total_chunks == 0  # 2026-12-04: 「无分片」统一为 0（原 None，与 reset_chunks 两种值）
         assert meeting.upload_status == "cancelled"
 
     # -- status 字段终态 -------------------------------------------------
