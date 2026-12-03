@@ -449,18 +449,30 @@ async def merge_chunks_endpoint(
     # 更新会议字段
     meeting.audio_url = merged_object_name
     meeting.upload_status = "completed"
-    # 2026-09-13: faststart 重排 (moov 前置), 修复拖动进度条要顺序拖完已播字节的慢 seek
-    ensure_faststart_async(merged_object_name)
     # W2-7: 下载合并后的文件，ffprobe 探测真实媒体时长写入 media_duration_seconds
-    # audio_duration 由 stop-recording 阶段写入(有真实媒体时长时以它为准, 见该处注释)
+    # audio_duration 由 stop-recording 阶段写入(有真实媒体时长时以它为准, 见该处注释)。
+    #
+    # 2026-12-03 会议 303 修复: 探测必须**先于** faststart 重排。
+    # 原顺序是 ensure_faststart_async() 先起后台 ffmpeg -c copy 重排, 再 download_file()
+    # 重新从 MinIO 下载同一对象探测 —— 两者竞争同一个 object: faststart 的 fput_object
+    # 覆盖窗口内下载到的可能是半成品, ffprobe 失败被 best-effort 吞掉 ⇒
+    # media_duration_seconds 留 NULL ⇒ stop-recording 用墙钟差兜底(303 记成 359s
+    # 而真实音频只有 5.8s)。改为先探测刚合并好的完整对象, 再启动后台重排, 二者串行不竞争。
     try:
         merged_bytes = await file_service.download_file(merged_object_name)
         if merged_bytes:
             media_dur = await ffprobe_duration_async(merged_bytes)
             if media_dur is not None and media_dur > 0:
                 meeting.media_duration_seconds = media_dur
+            else:
+                logger.warning(
+                    f"merge-chunks ffprobe 未取得有效时长 (会议 {meeting_id}): "
+                    f"duration={media_dur}, bytes={len(merged_bytes)}"
+                )
     except Exception as e:  # noqa: BLE001 — best-effort 兜底
         logger.warning(f"merge-chunks ffprobe 探测失败 (会议 {meeting_id}): {e}")
+    # 2026-09-13: faststart 重排 (moov 前置), 修复拖动进度条要顺序拖完已播字节的慢 seek
+    ensure_faststart_async(merged_object_name)
     await db.commit()
 
     # 2026-11-02 会议 265 事故：合并产物明显短于录音区间 ⇒ 保留分片不删（最后证据）

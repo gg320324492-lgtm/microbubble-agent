@@ -321,6 +321,51 @@ class TestStopRecordingAutoMergeDuration:
         clear_heartbeat.assert_awaited_once_with(278)
 
 
+class TestMergeChunksDurationProbeOrder:
+    async def test_ffprobe_precedes_faststart_and_writes_duration(self):
+        """2026-12-03 会议 303: ffprobe 必须在 faststart 之前探测, 否则两者
+        竞争同一个 MinIO object, 探测失败被吞 ⇒ media_duration NULL ⇒
+        stop-recording 用墙钟差兜底(359s vs 真实 5.8s)。"""
+        from app.api.v1 import meeting_recording as mr
+
+        meeting = _meeting(
+            status="recording",
+            last_chunk_index=1,
+            total_chunks=2,
+            upload_status="uploading",
+            audio_url=None,
+            media_duration_seconds=None,
+            recording_started_at=None,
+        )
+        db = _db(meeting)
+        events = []
+
+        async def fake_download(name):
+            events.append("download")
+            return b"webm-bytes"
+
+        async def fake_probe(data):
+            events.append("probe")
+            return 6
+
+        def fake_faststart(name):
+            events.append("faststart")
+
+        chunks = [
+            {"chunk_index": 0, "object_name": "chunks/0.webm"},
+            {"chunk_index": 1, "object_name": "chunks/1.webm"},
+        ]
+
+        with patch.object(mr.chunked_upload_service, "list_chunks", new=AsyncMock(return_value=chunks)),              patch.object(mr.chunked_upload_service, "merge_chunks_raw", new=AsyncMock(return_value="recordings/303/merged.webm")),              patch.object(mr.file_service, "download_file", new=fake_download),              patch.object(mr, "ffprobe_duration_async", new=fake_probe),              patch.object(mr, "ensure_faststart_async", new=fake_faststart),              patch.object(mr.chunked_upload_service, "should_preserve_chunks", new=MagicMock(return_value=False)),              patch.object(mr.chunked_upload_service, "delete_chunks", new=AsyncMock(return_value=2)),              patch.object(mr.chunked_upload_service, "delete_staged_chunks", new=AsyncMock(return_value=0)):
+            res = await mr.merge_chunks_endpoint(
+                meeting_id=303, mode="raw", source="live",
+                auto_stop=False, current_user=_user(), db=db,
+            )
+
+        assert res["audio_url"] == "recordings/303/merged.webm"
+        assert meeting.media_duration_seconds == 6
+        assert events == ["download", "probe", "faststart"], events
+
 class TestResetHeartbeatCleanup:
     async def test_reset_clears_heartbeat_and_metadata(self):
         from app.api.v1 import meeting_recording as mr
