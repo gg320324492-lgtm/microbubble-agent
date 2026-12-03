@@ -101,23 +101,24 @@ jobs:
           CREATE EXTENSION IF NOT EXISTS pg_trgm;
           SQL
 
-      # 加权分片 (2026-12-03): 按"测试函数个数"降序, 贪心分给当前最轻的一片。
+      # 加权分片 (2026-12-03): 按文件字节数降序, 贪心分给当前最轻的一片。
       #
       # 原实现是"字母序 round-robin", 实测 8 片负载差很大 —— run 46628885103 的
       # junit 逐文件耗时显示 shard 0 = 566s vs shard 1 = 296s, 而整条 run 的墙钟
-      # 由最慢那片决定。用最近 3 次 run 的 junit 逐文件耗时做交叉验证, 比较
-      # 若干"自维护"权重 (不引入会过期的静态耗时清单) 的最慢片:
-      #   字母序 RR: 647s / 551s / 430s   (worst 647s)
-      #   文件行数:   482s / 467s / 435s   (worst 482s)
-      #   文件字节:   432s / 420s / 406s   (worst 432s)
-      #   测试函数数: 445s / 398s / 371s   (worst 445s)  ← 采用
+      # 由最慢那片决定。用 4 次 run (含本改动的实验 run) 的 junit 逐文件耗时
+      # 交叉验证若干"自维护"权重 (不引入会过期的静态耗时清单) 的最慢片:
+      #   字母序 RR: 647s / 551s / 430s / 424s   (worst 647s)
+      #   文件行数:   482s / 467s / 435s / 441s   (worst 482s)
+      #   测试函数数: 445s / 398s / 371s / 448s   (worst 448s)
+      #   文件字节:   432s / 420s / 406s / 403s   (worst 432s)  ← 采用
+      # 文件字节在 4 个样本上全部优于现状, 且是方差最小的代理指标; 测试函数数
+      # 在实验 run 上反而比如今稍差 (+23s), 故不采用。
       # 判据 = 所有文件仍恰好跑一次 (下方守恒检查); 不改变任何测试的收集/执行方式。
       - name: Split test files into weighted shards
         run: |
           mkdir -p .pytest-chunks
-          find tests -name "test_*.py" -print0 | \
-            xargs -0 grep -cE '^[[:space:]]*(async[[:space:]]+)?def[[:space:]]+test_' | \
-            awk -F: '{ print $NF "\t" $1 }' | \
+          find tests -name "test_*.py" -print0 | xargs -0 wc -c | \
+            awk '$2 != "total" { print $1 "\t" $2 }' | \
             sort -k1,1nr -k2,2 | \
             awk -F'\t' -v N=8 '
               {
