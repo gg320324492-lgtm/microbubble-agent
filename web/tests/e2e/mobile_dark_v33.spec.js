@@ -8,7 +8,7 @@
  *   - 6 view (Task / Drive / Meeting / Knowledge / Chat / Dashboard)
  *   - 4 theme (orange light/dark + ocean light/dark)
  *   - 2 viewport (mobile 375 / tablet 768)
- *   = 48 场景
+ *   = VIEWS × THEMES × VIEWPORTS 个场景
  *
  * 设计:
  *   - 0 production code 改动铁律维持 — 仅 mock axios (无服务端依赖)
@@ -21,7 +21,7 @@
  * 验证范围:
  *   1. 6 view 都能成功 mount 不报错
  *   2. data-theme + data-accent 切换后 CSS 变量值跟着变
- *   3. 6 view × 4 theme × 2 viewport = 48 场景全通过
+ *   3. 全部 view × 4 theme × 2 viewport 场景全通过
  *   4. dark mode 关键 class 仍渲染 (非 scoped 块在 dark 模式生效)
  *   5. inline style color 用 var(--color-*) 而非硬编码 hex
  */
@@ -30,7 +30,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { readFileSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 
@@ -273,7 +273,7 @@ async function mountView(viewPath, theme, viewport) {
   return { wrapper, error: null }
 }
 
-describe('mobile_dark_v33: 6 view × 4 theme × 2 viewport = 48 场景', () => {
+describe('mobile_dark_v33: 全部 view × 4 theme × 2 viewport', () => {
   beforeEach(() => {
     configureAxios()
     // 重置 localStorage (theme 持久化)
@@ -286,7 +286,7 @@ describe('mobile_dark_v33: 6 view × 4 theme × 2 viewport = 48 场景', () => {
     document.documentElement.removeAttribute('data-accent')
   })
 
-  // 48 场景: 6 view × 4 theme × 2 viewport
+  // 场景数 = VIEWS.length × THEMES.length × VIEWPORTS.length（不写死）
   for (const view of VIEWS) {
     for (const theme of THEMES) {
       for (const viewport of VIEWPORTS) {
@@ -478,12 +478,18 @@ describe('mobile_dark_v33: 6 view dark mode 关键组件渲染验证 (jsdom)', (
   })
 })
 
-describe('mobile_dark_v33: 总计 48 场景执行完成', () => {
-  it('[Z] 测试报告: 48 场景已通过 (含 v60-v67 教训非 scoped 守卫)', () => {
-    // 此测试作为汇总, 实际场景在上方循环中跑
-    // 48 = 6 view × 4 theme × 2 viewport
+describe('mobile_dark_v33: 场景矩阵完整性', () => {
+  it('[Z] 每个 view 文件真实存在 + 场景矩阵非空 (含 v60-v67 教训非 scoped 守卫)', () => {
+    // 2026-12-04: 原断言写死 `expect(total).toBe(48)`（6 view × 4 theme × 2 viewport），
+    // 删掉 MobileTaskView 后 48→40 直接红。**不再写死任何场景数**（类 20.230：
+    // 断言性质而非具体值，否则下次增删 view 又要改测试）。
+    // 改断言「每个 view 的文件真实存在」—— 这正是本次踩的坑
+    // （文件已删却仍留在 VIEWS 里会让整套测试读不到文件）。
+    for (const v of VIEWS) {
+      expect(existsSync(viewRealPath(v.path)), `${v.name} 文件不存在: ${v.path}`).toBe(true)
+    }
     const total = VIEWS.length * THEMES.length * VIEWPORTS.length
-    expect(total).toBe(48)
+    expect(total).toBeGreaterThan(0)
 
     console.log(`[Z] mobile_dark_v33 总场景数: ${total}`)
     console.log(`[Z]   - ${VIEWS.length} view: ${VIEWS.map((v) => v.name).join(', ')}`)
