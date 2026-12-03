@@ -969,11 +969,30 @@ async def stop_recording(
     #    它等于**导入耗时**(实测 1 秒) 而媒体是 77 分钟 ⇒ 质量门禁的 audio_drift
     #    判据算出 |4631-1|/1 = 4630 ⇒ 463000% ⇒ **假失败**(会议 263 实测)。
     #    同一坑已出现三次(259: audio_duration=39 而真实 8669 秒; 262/263: 导入耗时)。
-    #    ⇒ 有 ffprobe 的真实媒体时长时**以它为准**(实时录音下墙钟本就≈媒体时长);
-    #      拿不到媒体时长才回退墙钟差。
+    #
+    # ⚠️ 2026-12-04 主指挥拍板: **拿不到媒体时长时写 NULL，不再回退墙钟差**。
+    #    墙钟差包含页面停留/离开/人工补救时间（303 记成 359s 而真实 5.8s，差 62 倍），
+    #    用它冒充媒体时长就是**状态字段说谎**（类 20.220）：前端会显示一个假时长，
+    #    quality_service 的 `media_dur = media_duration_seconds or audio_duration`
+    #    还会拿这个假值算 drift。
+    #    写 NULL 的后果是「时长未知」而非「时长是错的」：
+    #      * 前端 MeetingDetailView 的 `v-if="effectiveDuration"` 会**隐藏时长标签**，
+    #        统计块 formatDuration(0) 返回空串 —— 不再显示假数字；
+    #      * quality_service 的 drift 判据因 `media_dur` 为空而**不计算**
+    #        （算不出来 ≠ 0%，不冤枉也不掩盖）。
+    #    三条探测路径（upload-audio / merge-chunks / stop-recording 自动 merge）
+    #    都已改为「先 faststart remux 再 ffprobe」，本分支现在只在**探测真的失败**时进入。
     if meeting.recording_started_at:
-        delta = now - meeting.recording_started_at
-        meeting.audio_duration = int(meeting.media_duration_seconds or delta.total_seconds())
+        if meeting.media_duration_seconds:
+            meeting.audio_duration = int(meeting.media_duration_seconds)
+        else:
+            meeting.audio_duration = None
+            delta = now - meeting.recording_started_at
+            logger.warning(
+                f"stop-recording 未取得媒体时长, audio_duration 写 NULL 而非墙钟差 "
+                f"(会议 {meeting_id}): 墙钟差={int(delta.total_seconds())}s "
+                f"(仅供参考, 未写入)"
+            )
 
     await db.commit()
 
