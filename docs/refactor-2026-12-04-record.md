@@ -120,6 +120,40 @@
 **同批删除（用户看截图后追加批准）**：`AnalyticsView.vue` + 14 个存量孤儿
 + 3 个专测它们的测试文件，见下方第 10 项。
 
+### 12. 删除 speaker-map 端点 + 危险函数（2026-12-04，用户批准）
+
+`POST /meetings/{id}/speaker-map` 调用的 `reanalyze_with_speakers` 会把 transcript
+重建成**只含 `{"speaker","text"}`**，丢掉 `start` / `end` / `speaker_label`
+（CLAUDE.md H.9 明确「别用它」）。
+
+**取证**：唯一调用方是该端点；**无前端调用**（grep 命中的 3 处全是
+`SpeakerMappingPanel.vue` 的 CSS 类名，属「提及 vs 用法」的区分）；
+无测试调用；任何登录用户可对任意会议调用（`meeting.py` 全文件 0 处归属守卫）。
+
+**删除**：端点 + `reanalyze_with_speakers`（55 行）+ 随之变成死代码的
+`SpeakerMapRequest`（schema 类 + import）。正确路径
+`transcript_editor.update_transcript_speaker` 已存在。
+`meeting_speaker_adjudication.py` 的注释订正为「已删除 + 教训仍成立」。
+
+### 13. 删除 9 张遗留表（2026-12-04，用户批准「全删 9 张」）
+
+迁移 `158_drop_legacy_tables`（幂等，先查存在性）。共同特征：
+**有数据、无 ORM 模型、无主键**。
+
+| 表 | 行数 | 性质 |
+|---|---|---|
+| `t_a` / `t_a3` / `t_b` / `t_b3` | 1~2 | 测试残留 |
+| `knowledge_formulas` / `formula_categories` | 229 / 24 | 公式功能（2026-09-13 下线） |
+| `meeting_templates` | 4 | 模板管理已并入 /meetings 的 TemplatesPanel |
+| `member_enrollment_candidates_*` ×2 | 各 201 | 声纹实验产物 |
+
+**安全性已核实**：全库 6 个 FK 无一指向/来自这些表 ⇒ `DROP TABLE` 不需要 CASCADE。
+执行：已删 9 张、跳过 0 张；库表数 226 → 217。
+
+⚠️ **遗留**：`member_enrollment_candidates_*` 两张由
+`scripts/voiceprint/enroll_phase*.py` 用 `CREATE TABLE IF NOT EXISTS` 创建 ——
+**重跑那两个脚本会重建**。彻底移除需同时处理那两个脚本（未获授权，未动）。
+
 ### 11. 补齐数据库主键约束（2026-12-04）
 
 **根因**：生产库 226 张表只有 11 张有主键，而 ORM 模型声明了主键 ——
