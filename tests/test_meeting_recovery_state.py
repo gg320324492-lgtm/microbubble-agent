@@ -160,6 +160,8 @@ class TestUploadAudioHardGuard:
              patch.object(mr, "ffprobe_duration_async", new=AsyncMock(return_value=600.0)), \
              patch.object(mr, "run_faststart", new=AsyncMock(return_value={"remuxed": True, "size": 1024, "error": None})):
             svc.upload_file = AsyncMock(return_value={"object_name": "recordings/278/new.m4a"})
+            # 2026-12-04: upload-audio 探测 remux 后对象，需一并 mock download_file
+            svc.download_file = AsyncMock(return_value=b"remuxed")
             res = await mr.upload_audio(
                 meeting_id=278,
                 file=MagicMock(read=AsyncMock(return_value=b"x" * 1024)),
@@ -282,8 +284,15 @@ class TestStopRecordingAutoMergeDuration:
         assert exc.value.status_code == 500
         fake_task.delay.assert_not_called()
 
-    async def test_automerge_success_does_not_download_merged_object(self):
-        """自动 merge 不再为了 ffprobe 下载整个大对象，直接落 audio_url 并触发后处理。"""
+    async def test_automerge_success_probes_duration_after_remux(self):
+        """2026-12-04 行为变更：自动 merge 后**必须**探测时长。
+
+        旧行为（2026-11-16）以「2h+ 会议下载可能 OOM」为由不探测，
+        后果是 media_duration_seconds 留 NULL ⇒ stop-recording 用墙钟差冒充媒体时长
+        （303 记成 359s / 真实 5.8s，时长字段说谎，类 20.220）。
+        现在三条探测路径统一为「先 faststart remux 再 ffprobe」，
+        merge-chunks 路径已在 307（2h / 110MB）实测可承受。
+        """
         from app.api.v1 import meeting_recording as mr
 
         meeting = _meeting(
@@ -306,6 +315,7 @@ class TestStopRecordingAutoMergeDuration:
         with patch.object(mr.chunked_upload_service, "merge_chunks", new=AsyncMock(return_value="merged.m4a")), \
              patch.object(mr.file_service, "download_file", new=download), \
              patch.object(mr, "ffprobe_duration_async", new=probe), \
+             patch.object(mr, "run_faststart", new=AsyncMock(return_value={"remuxed": True, "size": 1024, "error": None})), \
              patch.dict(sys.modules, {
                  "app.services.post_meeting_tasks": MagicMock(post_meeting_process=fake_task),
                  "app.services.recording_heartbeat": fake_heartbeat_module,
@@ -314,9 +324,10 @@ class TestStopRecordingAutoMergeDuration:
 
         assert res["status"] == "processing"
         assert meeting.audio_url == "merged.m4a"
-        assert meeting.media_duration_seconds is None
-        download.assert_not_awaited()
-        probe.assert_not_awaited()
+        # 新行为：探测后写入真实媒体时长（不再留 NULL 让墙钟差兜底）
+        assert meeting.media_duration_seconds == 3723.5
+        download.assert_awaited()
+        probe.assert_awaited()
         fake_task.delay.assert_called_once_with(278)
         clear_heartbeat.assert_awaited_once_with(278)
 

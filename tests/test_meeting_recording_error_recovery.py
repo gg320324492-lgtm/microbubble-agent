@@ -288,6 +288,10 @@ class TestReprocessEndpoint:
             mock_file_service.upload_file = AsyncMock(
                 return_value={"object_name": "recordings/255/full.m4a"}
             )
+            # 2026-12-04: upload-audio 改为「先 faststart remux 再 ffprobe」，
+            # 探测对象来自 download_file —— 整体 patch file_service 时必须一并 mock，
+            # 否则 MagicMock 不可 await，异常被 best-effort 吞掉 ⇒ 误报 400。
+            mock_file_service.download_file = AsyncMock(return_value=b"remuxed")
             res = await mr.upload_audio(
                 meeting_id=255,
                 file=_make_upload_file(),
