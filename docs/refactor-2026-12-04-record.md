@@ -96,6 +96,30 @@
 - 新增铁律：类 20.257（探测顺序）、20.258（本地 blob 丢失不得静默放弃）、
   20.259（bind mount 改后端必须重启）、20.260（同族缺陷要 grep 全路径）
 
+### 9. 删除 7 个死视图 + 连带孤儿（2026-12-04，用户看截图后确认全部不用）
+
+删除前**逐个截图取证**（用户据截图判断），7 个视图全部零引用
+（router 命中 0、全仓无 import、未作组件使用）：
+
+| 文件 | 界面 |
+|---|---|
+| `admin/AuditLogView.vue` | 审计日志（唯一入口是已删的「项目动态」） |
+| `admin/QaBenchR10Monitor.vue` | qa-bench 灰度监控（仍在 5min 轮询，但无入口） |
+| `commercial/BillingView.vue` | 商业化订阅（支付全是 mock） |
+| `commercial/PaymentMethodSelector.vue` | 选择支付方式（价格渲染成 ¥NaN） |
+| `commercial/PaymentResultView.vue` | 支付成功 |
+| `mobile/MobileTaskView.vue` | 移动端任务管理（已并入 Dashboard） |
+| `mobile/commercial/MobileSubscriptionView.vue` | 订阅套餐 |
+
+**连带孤儿**：`commercial/PlanSelector.vue` —— 其唯一引用者是被删的 `BillingView`。
+两个 commercial 目录删空后一并移除。
+
+**同步修**：`web/tests/e2e/mobile_dark_v33.spec.js` 移除已删的 MobileTaskView 条目
+（否则读不到文件必失败），注释与 console.log 改为动态计数。
+
+⚠️ **顺带扫出 14 个存量孤儿**（与本次删除无关 —— 被删视图并不 import 它们），
+见下方 B 段，未获授权故未删。
+
 ---
 
 ## 二、尚未改造 / 待决
@@ -104,9 +128,9 @@
 
 | 事项 | 现状 | 说明 |
 |---|---|---|
-| **`AuditLogView.vue` / `AnalyticsView.vue` 孤儿** | 唯一入口是已删的「项目动态」 | 注释写「admin/audit 路由已删，改用 `/project-stats?tab=audit`」。删除后无入口。是否一并删除？ |
+| **`AnalyticsView.vue` 仍孤儿** | 唯一入口是已删的「项目动态」，至今无入口 | `AuditLogView` 已随 7 视图删除（用户确认）；**AnalyticsView 不在授权范围内，未删**。实测其 5 处 grep 命中**全是注释提及、无一处 import**（类 20.225：匹配用法而非提及）。是否删除待拍板 |
 | **前端失败卡片补救入口** | 刻意零按钮（终态设计） | 303/307 证明用户无法自救，只能找运维。若放开必须**直接消费后端 `recovery`**，不要在前端另写判据 |
-| **存量会议 `quality_status` 是否重算** | drift 门禁恢复后，307 会从 pass 变 warn | 需 `scripts/reeval_meeting_quality.py --write`；属数据操作 |
+| **存量会议 `quality_status` 是否重算** | **dry-run 已出结论：44 场仅 1 场会变**（307 `pass → warn`） | 需 `scripts/reeval_meeting_quality.py --write` 才真写库；属数据操作，等用户决定 |
 
 ### B. 已识别但未改
 
@@ -114,7 +138,8 @@
 |---|---|---|
 | 会议通知能力不存在 | `notification_service.py` | 2026-10-13 主指挥裁定不做；`FileMention.file_id` FK 指向 `knowledge.id`，会议进不去。自动恢复因此用**定时扫描**替代「失败通知触发」 |
 | `upload_status` 仍有端点直写 | `meeting_recording.py` | `uploading` / `failed` / `never_uploaded` / `cancelled` 四种状态迁移未收敛进 `meeting_audio`（`apply_audio_ready` 只管 `completed`） |
-| 其它界面未系统排查 | `web/src/views/**` | 本轮只按用户指出的「项目动态」删了死代码，未做全量 UI 审查 |
+| **14 个存量孤儿前端文件** | `components/` `composables/` `utils/` | 2026-12-04 扫出，**与本次删除无关**（被删视图并不 import 它们）：`UploadStatusBadge` / `StorageQuotaBadge` / `BillingChip` / `MobileLongPressUpgradeAction` / `MobilePushPermissionDialog` / `MobileResponsiveGrid` / `MobileSettingsUpgradeEntry` / `ParagraphActions` / `TranslationPanel` / `ConfidenceChart` / `useDarkMode.ts` / `useNotificationPrefs` / `researchAreaSkills` / `textSanitize`。⚠️ 其中 `MobilePushPermissionDialog` **有测试引用**，删了会打红测试。未获授权故未删 |
+| 其它界面已系统扫过一轮 | `web/src/views/**` | 已做全量孤儿扫描（views + composables/api/components/utils/stores）。**路由健康度已验证**：16 组 `resolveMobileComponent` + 8 个动态 import 全部能解析到文件，无白屏路由 |
 | `ensure_faststart_async` 死函数 | `app/services/faststart.py` | 两条路径改用 `await run_faststart` 后已无生产调用方；定义保留（模块公开 API） |
 | 声纹 / RAG / 其它模块 | — | 本轮未审查 |
 
