@@ -201,25 +201,24 @@ jobs:
       # 结论 success, "扫了空气还报平安", 把 schedule 的 fail 语义整个架空。
       # 改为与 job 级 (:27) 同型惯用法: PR 维持 advisory 设计不变,
       # schedule/dispatch 构建失败 = 步骤失败 = job 红 (三个 skip 照 skip, job 已红无需兜底)。
-      # 2026-12-03: 只读复用 build-image.yml 写下的 GHA buildkit 缓存 (默认 scope).
-      # 原来这里每次 `docker build` 都从零构建: app 镜像实测 Build image 286~426s,
-      # 而 build-image.yml 用同一 Dockerfile + 同一 context, 命中缓存时 Build 只需 72~160s。
-      # **只读不写**: build-image 的注释已说明 scope 共享的互踢风险; 本 workflow
-      # 若 cache-to 写自己 scope, 6 个镜像的 mode=max 缓存会挤占 10GB 仓库配额,
-      # 反而把 build-image 的缓存顶掉 ⇒ 只加 cache-from, 不设 cache-to。
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
+      # ⛔ 2026-12-03 回滚: 曾在此加 `cache-from: type=gha` 复用 build-image 的缓存,
+      #    实测让**安全扫描看到过期的 OS 包** —— 这是正确性问题, 不是性能取舍。
+      #    硬证据 (run 47021326741 日志):
+      #      #11 [runtime 4/8] RUN ... apt-get update && apt-get upgrade -y ...  →  #11 CACHED
+      #    Dockerfile:75 (builder) 与 :154 (runtime) 都有 `apt-get upgrade -y`。
+      #    该层一旦命中缓存就**再也不执行** ⇒ 镜像里的 OS 包冻结在缓存生成那天:
+      #      有缓存 → libpq5 15.19 → trivy 报 44 条 HIGH(全部有修复版) → gate 红
+      #      无缓存 → libpq5 15.20 → gate 绿 (run 44764633212, 11-20 对照)
+      #    而 trivy 漏洞库每天更新 ⇒ 过期镜像只会越扫越红, 且掩盖真实风险。
+      #    ⇒ 性能优化须另找路子 (如 `--no-cache-filter runtime` 只让 runtime 段
+      #      失效缓存、保留 builder 段缓存), **不能整体 cache-from**。
       - name: Build image
         id: build
         continue-on-error: ${{ github.event_name == 'pull_request' }}
-        uses: docker/build-push-action@v5
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.dockerfile }}
-          tags: microbubble-scan-${{ matrix.name }}:ci
-          load: true
-          cache-from: type=gha
+        run: |
+          docker build -f "${{ matrix.dockerfile }}" \
+            -t "microbubble-scan-${{ matrix.name }}:ci" \
+            "${{ matrix.context }}"
 
       # 镜像漏洞扫描 → sarif 上传
       - name: Trivy image scan (sarif)
@@ -358,25 +357,24 @@ jobs:
       # 结论 success, "扫了空气还报平安", 把 schedule 的 fail 语义整个架空。
       # 改为与 job 级 (:27) 同型惯用法: PR 维持 advisory 设计不变,
       # schedule/dispatch 构建失败 = 步骤失败 = job 红 (三个 skip 照 skip, job 已红无需兜底)。
-      # 2026-12-03: 只读复用 build-image.yml 写下的 GHA buildkit 缓存 (默认 scope).
-      # 原来这里每次 `docker build` 都从零构建: app 镜像实测 Build image 286~426s,
-      # 而 build-image.yml 用同一 Dockerfile + 同一 context, 命中缓存时 Build 只需 72~160s。
-      # **只读不写**: build-image 的注释已说明 scope 共享的互踢风险; 本 workflow
-      # 若 cache-to 写自己 scope, 6 个镜像的 mode=max 缓存会挤占 10GB 仓库配额,
-      # 反而把 build-image 的缓存顶掉 ⇒ 只加 cache-from, 不设 cache-to。
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
+      # ⛔ 2026-12-03 回滚: 曾在此加 `cache-from: type=gha` 复用 build-image 的缓存,
+      #    实测让**安全扫描看到过期的 OS 包** —— 这是正确性问题, 不是性能取舍。
+      #    硬证据 (run 47021326741 日志):
+      #      #11 [runtime 4/8] RUN ... apt-get update && apt-get upgrade -y ...  →  #11 CACHED
+      #    Dockerfile:75 (builder) 与 :154 (runtime) 都有 `apt-get upgrade -y`。
+      #    该层一旦命中缓存就**再也不执行** ⇒ 镜像里的 OS 包冻结在缓存生成那天:
+      #      有缓存 → libpq5 15.19 → trivy 报 44 条 HIGH(全部有修复版) → gate 红
+      #      无缓存 → libpq5 15.20 → gate 绿 (run 44764633212, 11-20 对照)
+      #    而 trivy 漏洞库每天更新 ⇒ 过期镜像只会越扫越红, 且掩盖真实风险。
+      #    ⇒ 性能优化须另找路子 (如 `--no-cache-filter runtime` 只让 runtime 段
+      #      失效缓存、保留 builder 段缓存), **不能整体 cache-from**。
       - name: Build image
         id: build
         continue-on-error: ${{ github.event_name == 'pull_request' }}
-        uses: docker/build-push-action@v5
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.dockerfile }}
-          tags: microbubble-scan-${{ matrix.name }}:ci
-          load: true
-          cache-from: type=gha
+        run: |
+          docker build -f "${{ matrix.dockerfile }}" \
+            -t "microbubble-scan-${{ matrix.name }}:ci" \
+            "${{ matrix.context }}"
 
       # 镜像漏洞扫描 → sarif 上传
       - name: Trivy image scan (sarif)
