@@ -2852,6 +2852,28 @@ import blocker 屏蔽它再全扫 import，若把**被屏蔽模块自身**也算
   `{"text":"测试","speaker":"系统"}`，真实内容早已不在库里（旧纪要是唯一记录）⇒
   重生成只会更差；这类会议**只能恢复旧纪要**，漂移本身无解。
 
+- **类 20.263**: **云端 nginx 的 upstream 用域名 + `Restart=no` = 一次 DNS 抖动就让两个站点静默下线；判「生产可用」只能打生产域名** ——
+  2026-12-04 08:22 用户报「主站与 agent 站都登录不上」。实测本机容器全部 healthy、隧道进程在、
+  DNS 正常，但 `agent.mnb-lab.cn:443` 与 `mnb-lab.cn:443` **TCP 连不上**（22 与 9001 通）。
+  云端 `systemctl status nginx` = `failed since 06:12:04`：
+  `nginx: [emerg] host not found in upstream "mnb-workbench-releases.oss-cn-beijing-internal.aliyuncs.com" in /etc/nginx/conf.d/releases.conf:33`。
+  同一时刻 webhook 服务也重启、`unattended-upgrade` 在 06:12:35–06:12:48 完成
+  ⇒ 是**自动包升级触发的服务重启**，启动瞬间 OSS 内网域名解析失败 ⇒ 单元 failed，
+  而 `Restart=no` ⇒ **再也没人重试**，静默下线 2 小时 10 分（与当时最后一次部署 03:45 无关）。
+  隧道守卫 08:11 起每 5 分钟写 `end-to-end probe failed … 需人工判断`，**没有人看见**
+  （与类 20.238 / 20.239 同族：自动化失败必须有人看见）。
+  ⇒ **四条纪律**：
+  ① **云端 nginx 的 upstream 若用域名，启动瞬间的 DNS 抖动 = 启动失败** ⇒ 必须配
+     `Restart=on-failure` + `RestartSec`（2026-12-04 已加 drop-in
+     `/etc/systemd/system/nginx.service.d/restart.conf`，`systemctl show nginx -p Restart` 回读为 `on-failure`）；
+     ⚠️ **云端配置不在仓库里**，换机 / 重建云端要手动同步。
+  ② **判「生产可用」的唯一判据是打生产域名**（`curl https://agent.mnb-lab.cn/health`）——
+     本机容器 healthy / 隧道进程活着 / DNS 解析正常，**三者全对也可能是全站下线**（类 20.238 同型）。
+  ③ **「连接不上服务器」先分层定位**：DNS → 端口（`Test-NetConnection -Port`）→ 云端 `systemctl status`；
+     **22/9001 通而 80/443 不通 = 云端 nginx 没在听**，与本机容器和隧道无关。
+  ④ **自动化探测到失败必须有人看见**：隧道守卫的 e2e 告警只写日志 ⇒ 本次 2 小时无人知
+     （要一个触达人的通道，**待办**）。
+
 - ⚠️ **`MicroBubble-Auto-Recovery` 的"三层全修"是错的 —— 2026-10-13 逐层实测推翻**。
   原文（已废止，勿再引用）称"三层缺陷已于 2026-10-09 全修（触发器改 AtStartup /
   Action 补 powershell.exe 解释器 / alembic 断言改不变量），端到端验证 rc=0、`PASS 7/7`"。

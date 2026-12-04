@@ -2,5 +2,5 @@ page: 02-drive  route: /drive
 target: drive-view.css 引用页 (DesktopDriveView/MobileDriveView)
 project: desktop-chrome
 authed: yes   redirected-to-login: no
-render-evidence: 468:240
+render-evidence: 442:233
 violations: 0
