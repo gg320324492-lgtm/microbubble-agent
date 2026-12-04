@@ -37,7 +37,7 @@
 #   ⚠ 探针必须带 --noproxy '*': 本机 HTTP_PROXY=127.0.0.1:7897 (Clash) 会劫持
 #     对外请求；NO_PROXY 只含 localhost,127.0.0.1 ⇒ 端到端那条探针会被代理。
 $ErrorActionPreference = 'Stop'
-$LogFile = 'E:\microbubble-agent\logs\tunnel-guard.log'
+$LogFile = if ($env:MNB_GUARD_LOG_FILE) { $env:MNB_GUARD_LOG_FILE } else { 'E:\microbubble-agent\logs\tunnel-guard.log' }
 $SshErrLog = 'E:\microbubble-agent\logs\tunnel-guard-ssh.err.log'
 $SshExe  = 'C:\Windows\System32\OpenSSH\ssh.exe'
 $KeyFile = 'C:\Users\pc\.ssh\id_ed25519'
@@ -62,9 +62,115 @@ $DataPathTargets = @(
 # 容器启动不足这个秒数时不重启 (它可能只是还在启动中) —— 防重启风暴
 $MinAgeBeforeRestartSec = 120
 
+# 端到端失败告警 (2026-12-04)
+#   事故: 云端 nginx 06:12 起没起来 ⇒ 两个站点下线 2 小时 10 分; 本守卫 08:11 起
+#   每 5 分钟写 "end-to-end probe failed … 需人工判断", 但**没有人看见**
+#   (类 20.263 ④)。⇒ 连续 $E2EAlertAfterRounds 轮失败就播报一次语音告警 + Windows 通知,
+#   同一次故障只播一次; 探测恢复后状态清零。
+$E2EAlertAfterRounds = 3
+$E2EStateFile = if ($env:MNB_GUARD_STATE_FILE) { $env:MNB_GUARD_STATE_FILE } else { 'E:\microbubble-agent\logs\tunnel-guard-e2e-state.json' }
+$VoiceAlert    = 'E:\microbubble-agent\scripts\voice-alert.ps1'
+# 本轮是否判定「生产端到端不通」+ 失败明细（Test-DataPath / 隧道缺失分支置位）
+$script:RoundE2EFailed = $false
+$script:RoundE2EFailures = @()
+
+# 测试钩子 (生产环境永不设置; 只为能验证状态机而不真断网/不出声/不污染生产日志):
+#   MNB_GUARD_SIMULATE_E2E_FAIL=1  所有 https:// 探针直接判失败
+#   MNB_GUARD_ALERT_DRYRUN=1       告警只写日志, 不调用 voice-alert
+#   MNB_GUARD_LOG_FILE / MNB_GUARD_STATE_FILE  把日志与状态文件指到别处
+
 function Log($msg) {
     New-Item -ItemType Directory -Force -Path (Split-Path $LogFile) | Out-Null
     "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $msg" | Add-Content -Path $LogFile -Encoding utf8
+}
+
+function Read-E2EState {
+    try {
+        if (-not (Test-Path -LiteralPath $E2EStateFile)) { return $null }
+        return Get-Content -LiteralPath $E2EStateFile -Raw -Encoding utf8 | ConvertFrom-Json
+    } catch {
+        return $null
+    }
+}
+
+# 原子写: 先写临时文件再 Replace/Move —— 绝不截断目标文件 (类 20.234)。
+# 写失败就保留旧状态 (旧状态只会让告警晚一点, 坏文件才会让状态错乱)。
+function Write-E2EState($state) {
+    $tmp = "$E2EStateFile.tmp"
+    $bak = "$E2EStateFile.bak"
+    try {
+        ($state | ConvertTo-Json -Compress) | Set-Content -LiteralPath $tmp -Encoding utf8 -NoNewline
+        if (Test-Path -LiteralPath $E2EStateFile) {
+            # ⚠️ File.Replace 的第三个参数**不能传 $null** —— PowerShell 会把它绑成空串,
+            # .NET 抛「路径的形式不合法」(2026-12-04 模拟测试实测)。给一个真实备份文件名。
+            [System.IO.File]::Replace($tmp, $E2EStateFile, $bak)
+            try { Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue } catch {}
+        } else {
+            [System.IO.File]::Move($tmp, $E2EStateFile)
+        }
+        return $true
+    } catch {
+        Log "WARNING - e2e alert state write failed: $_ (保留旧状态)"
+        try { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force } } catch {}
+        return $false
+    }
+}
+
+function Invoke-E2EAlert($consecutive, $details) {
+    $msg = "生产站点可能不可用，端到端探测已连续 $consecutive 轮失败"
+    if ($env:MNB_GUARD_ALERT_DRYRUN -eq '1') {
+        Log "E2E ALERT (dry-run) - would speak: $msg [$details]"
+        return
+    }
+    if (-not (Test-Path -LiteralPath $VoiceAlert)) {
+        Log "E2E ALERT - voice-alert script not found: $VoiceAlert"
+        return
+    }
+    try {
+        # voice-alert.ps1: -OnError 把消息拼成「错误：…」; -ShowToast 额外弹 Windows 通知
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $VoiceAlert -OnError $msg -ShowToast 2>&1 | Out-Null
+        Log "E2E ALERT - voice alert delivered: $msg"
+    } catch {
+        Log "E2E ALERT - voice alert failed: $_"
+    }
+}
+
+# 状态机: 记连续失败轮数; 到阈值且本次故障还没告警过 ⇒ 播报一次; 探测恢复 ⇒ 清零。
+function Update-E2EAlert {
+    $state = Read-E2EState
+    $consecutive = 0; $alerted = $false; $lastAlert = ''
+    if ($state) {
+        try { $consecutive = [int]$state.consecutive_failures } catch { $consecutive = 0 }
+        try { $alerted = [bool]$state.alerted } catch { $alerted = $false }
+        try { $lastAlert = [string]$state.last_alert } catch { $lastAlert = '' }
+    }
+    $now = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+
+    if (-not $script:RoundE2EFailed) {
+        if ($consecutive -gt 0) {
+            Log "E2E RECOVERED - end-to-end probe OK after $consecutive consecutive failing round(s); alert state reset"
+            Write-E2EState ([pscustomobject]@{
+                consecutive_failures = 0; alerted = $false; last_failure = ''; last_alert = $lastAlert
+            }) | Out-Null
+        }
+        return
+    }
+
+    $consecutive += 1
+    $details = ($script:RoundE2EFailures -join ', ')
+    $newAlerted = $alerted
+    if ($consecutive -ge $E2EAlertAfterRounds -and -not $alerted) {
+        $newAlerted = $true
+        $lastAlert = $now
+        Log "E2E ALERT - end-to-end failed $consecutive consecutive rounds ($details) => firing voice alert"
+        Invoke-E2EAlert $consecutive $details
+    }
+    Write-E2EState ([pscustomobject]@{
+        consecutive_failures = $consecutive
+        alerted              = $newAlerted
+        last_failure         = $now
+        last_alert           = $lastAlert
+    }) | Out-Null
 }
 
 function Get-LiveTunnel {
@@ -77,6 +183,8 @@ function Get-LiveTunnel {
 # "隧道通不通"。返回 $true/$false, 不抛异常。
 function Test-Http200($url, $timeoutSec) {
     try {
+        # 测试钩子: 模拟端到端失败 (只影响 https:// 探针, 本地探针照常真跑)
+        if ($env:MNB_GUARD_SIMULATE_E2E_FAIL -eq '1' -and $url -like 'https://*') { return $false }
         if (-not (Test-Path -LiteralPath $CurlExe)) { return $false }
         $out = & $CurlExe -sS -o NUL -w '%{http_code}' --max-time $timeoutSec --noproxy '*' $url 2>$null
         $rc  = $LASTEXITCODE
@@ -109,6 +217,8 @@ function Test-DataPath($target) {
         # 本地侧正常; 再验端到端 (云端 nginx -> 隧道 -> 宿主 -> 容器)
         if (-not (Test-Http200 $target.E2E 15)) {
             Log "WARNING - [$name] local OK but end-to-end probe failed ($($target.E2E)) => 隧道/云端侧问题; 不自动重启隧道 (2026-09-15 教训), 需人工判断"
+            $script:RoundE2EFailed = $true
+            $script:RoundE2EFailures += "$name(e2e)"
         }
         return $true
     }
@@ -116,6 +226,8 @@ function Test-DataPath($target) {
     $up = Get-ContainerUptimeSec $target.Container
     if ($up -ge 0 -and $up -lt $MinAgeBeforeRestartSec) {
         Log "DATA PATH BROKEN - [$name] local probe failed but container started ${up}s ago (< ${MinAgeBeforeRestartSec}s) => 可能仍在启动中, 本轮不重启"
+        $script:RoundE2EFailed = $true
+        $script:RoundE2EFailures += "$name(local)"
         return $false
     }
     Log "DATA PATH BROKEN - [$name] local probe failed ($($target.Local)) => docker host port forward is wedged; restarting $($target.Container) to rebuild it"
@@ -130,6 +242,8 @@ function Test-DataPath($target) {
         return $true
     }
     Log "STILL BROKEN - [$name] local probe still failing after container restart (需人工介入: 查 Docker backend / com.docker.backend)"
+    $script:RoundE2EFailed = $true
+    $script:RoundE2EFailures += "$name(local)"
     return $false
 }
 
@@ -143,6 +257,7 @@ try {
         foreach ($t in $DataPathTargets) {
             Test-DataPath $t | Out-Null
         }
+        Update-E2EAlert
         Log "alive (pid=$pids) - no action"
         exit 0
     }
@@ -165,11 +280,17 @@ try {
     # 启动后复核：立刻退出（端口被占/认证失败）必须留痕，而不是只记"started"
     $now = Get-LiveTunnel
     if ($now) {
+        # 隧道刚拉起来: 本轮没跑端到端探针 ⇒ **不动告警状态**
+        # (否则隧道抖动时会把「正在发生的故障」误判成已恢复, 永远等不到告警)
         Log "TUNNEL MISSING - started new ssh (hidden window, pid=$(($now | Select-Object -First 1).ProcessId))"
     } else {
         $tail = ''
         try { $tail = (Get-Content $SshErrLog -Tail 3 -ErrorAction SilentlyContinue) -join ' | ' } catch {}
         Log "TUNNEL MISSING - ssh exited immediately. stderr: $tail"
+        # 隧道起不来 = 生产端到端必然不通
+        $script:RoundE2EFailed = $true
+        $script:RoundE2EFailures += 'tunnel-missing'
+        Update-E2EAlert
     }
     exit 0
 } catch {

@@ -2871,8 +2871,16 @@ import blocker 屏蔽它再全扫 import，若把**被屏蔽模块自身**也算
      本机容器 healthy / 隧道进程活着 / DNS 解析正常，**三者全对也可能是全站下线**（类 20.238 同型）。
   ③ **「连接不上服务器」先分层定位**：DNS → 端口（`Test-NetConnection -Port`）→ 云端 `systemctl status`；
      **22/9001 通而 80/443 不通 = 云端 nginx 没在听**，与本机容器和隧道无关。
-  ④ **自动化探测到失败必须有人看见**：隧道守卫的 e2e 告警只写日志 ⇒ 本次 2 小时无人知
-     （要一个触达人的通道，**待办**）。
+  ④ **自动化探测到失败必须有人看见**：隧道守卫的 e2e 告警原先只写日志 ⇒ 本次 2 小时无人知。
+     ✅ **2026-12-04 已补**：`scripts/tunnel/guard-ssh-tunnel.ps1` 加了告警状态机 ——
+     端到端**连续 3 轮（约 15 分钟）失败** ⇒ 调 `scripts/voice-alert.ps1 -OnError … -ShowToast`
+     播报一次（**同一次故障只播一次**），探测恢复后清零；状态存
+     `logs/tunnel-guard-e2e-state.json`（原子写）。
+     ⚠️ 已知坑：`[System.IO.File]::Replace` 第三个参数**不能传 `$null`** ——
+     PowerShell 把它绑成空串 ⇒ 「路径的形式不合法」；要给真实的备份文件名。
+     测试钩子（生产永不设）：`MNB_GUARD_SIMULATE_E2E_FAIL` / `MNB_GUARD_ALERT_DRYRUN` /
+     `MNB_GUARD_LOG_FILE` / `MNB_GUARD_STATE_FILE` —— 模拟测试正是靠它们抓到上面那个 Replace 的坑
+     （第一版 4 轮模拟里状态只写了 1 次、告警从未触发）。
 
 - ⚠️ **`MicroBubble-Auto-Recovery` 的"三层全修"是错的 —— 2026-10-13 逐层实测推翻**。
   原文（已废止，勿再引用）称"三层缺陷已于 2026-10-09 全修（触发器改 AtStartup /
