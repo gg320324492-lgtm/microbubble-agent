@@ -62,13 +62,18 @@ logger = logging.getLogger(__name__)
 # 配置 (环境变量覆盖, 缺失走默认)
 # ==========================================================================
 
-# VAPID private key 文件路径 (deployment 必做: 持久化到固定路径,
-# 重启加载避免用户全部重新订阅)
+# VAPID 密钥文件路径。**必须在持久化挂载上** —— 密钥换了 = 所有已订阅的浏览器
+# 端点全部失效（用户必须重新授权）。
+#
+# 2026-12-05: 默认值由 `/data/push/` 改为 `/app/data/push/`。
+# 实测 app 容器**只**挂了 `./data:/app/data`（`/data` 是容器自己的可写层，
+# 重建容器即丢）⇒ 旧默认值每次重建容器都会重新生成密钥。
+# `push_subscriptions` 实测 0 行，现在换路径零代价。
 VAPID_KEY_FILE = os.environ.get(
-    "PUSH_VAPID_KEY_FILE", "/data/push/vapid_private.pem",
+    "PUSH_VAPID_KEY_FILE", "/app/data/push/vapid_private.pem",
 )
 VAPID_PUBLIC_KEY_FILE = os.environ.get(
-    "PUSH_VAPID_PUBLIC_KEY_FILE", "/data/push/vapid_public.pem",
+    "PUSH_VAPID_PUBLIC_KEY_FILE", "/app/data/push/vapid_public.pem",
 )
 VAPID_SUBJECT = os.environ.get(
     "PUSH_VAPID_SUBJECT", "mailto:admin@mnb-lab.cn",
@@ -117,17 +122,33 @@ class VAPIDKeys:
     def load_or_generate(self) -> None:
         """启动时调用: 文件存在则加载, 不存在则生成+保存
 
-        启动可能并发 (lifespan + workers), 用 file lock 避免多进程同时写
+        2026-12-05 修两处:
+        ① **加载成功也要算 `public_key_b64url`** —— 旧实现在加载成功那条路径上
+           直接 `return`，从不赋值 ⇒ `get_vapid_public_key()` 永远返回空串
+           ⇒ 前端拿到空公钥 ⇒ 订阅不可能成功。旧实现因为 ② 每次都走"重新生成"
+           分支，这个缺陷被**掩盖**了（类 20.220：修上游缺陷会暴露下游缺陷）。
+        ② **加载失败不许覆盖磁盘上已有的密钥** —— 密钥一换，所有已订阅端点全部
+           失效且不可恢复。文件是 tmp + `os.replace` 原子写，损坏几乎只可能是
+           瞬时 I/O / 权限问题，此时正确处置是「本次用内存密钥 + 保留文件 + 报错」，
+           而不是销毁它。
         """
         if os.path.exists(VAPID_KEY_FILE) and os.path.exists(VAPID_PUBLIC_KEY_FILE):
             try:
                 self._load_from_files()
+                self.public_key_b64url = self._encode_public_key()
                 logger.info("[PUSH] VAPID 密钥从文件加载: %s", VAPID_KEY_FILE)
                 return
             except Exception as e:
-                logger.warning("[PUSH] 文件加载失败, 重新生成: %s", e)
+                logger.error(
+                    "[PUSH] 密钥文件存在但加载失败 —— **保留文件不覆盖**, 本次用内存密钥"
+                    "（已订阅端点本次不可用; 请排查 %s）: %s",
+                    VAPID_KEY_FILE, e,
+                )
+                self._generate_in_memory()
+                self.public_key_b64url = self._encode_public_key()
+                return
 
-        # 生成新密钥 + 持久化
+        # 文件不存在 ⇒ 首次部署: 生成 + 持久化
         try:
             self._generate_and_save()
             logger.info("[PUSH] VAPID 密钥已生成 + 持久化: %s", VAPID_KEY_FILE)
@@ -139,7 +160,12 @@ class VAPIDKeys:
         self.public_key_b64url = self._encode_public_key()
 
     def _load_from_files(self) -> None:
-        with open(VAPID_PRIVATE_KEY_FILE, "rb") as f:
+        # 2026-12-05 修复: 旧实现读的是**不存在的常量** VAPID_PRIVATE_KEY_FILE
+        # (模块里只有 VAPID_KEY_FILE) ⇒ 每次启动 load_or_generate 都走
+        # `except Exception` → "文件加载失败, 重新生成" → **覆盖磁盘上已有的密钥**。
+        # 实测日志: 2026-12-04 11:08:37 `name 'VAPID_PRIVATE_KEY_FILE' is not defined`
+        # ⇒ 密钥每次重启都换 ⇒ 所有已订阅的浏览器端点全部失效(类 20.220: 状态字段说谎)。
+        with open(VAPID_KEY_FILE, "rb") as f:
             self.private_key = serialization.load_pem_private_key(
                 f.read(), password=None,
             )

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import select
@@ -126,7 +127,7 @@ async def load_member_names(db: AsyncSession) -> list[str]:
 def build_instructions(
     member_names: list[str],
     meeting_context: str = "",
-    now: Optional["datetime"] = None,
+    now: Optional[datetime] = None,
 ) -> str:
     """构造 system instructions
 
@@ -136,9 +137,10 @@ def build_instructions(
     ⚠️ **当前日期也必须注入** —— 实测不注入时，模型以为今天是 2026-05-18，
        用户问「上周组会」它就去查 5 月的记录，完全查不到。
     """
-    from datetime import datetime as _dt
-
-    now = now or _dt.now()
+    # 2026-12-05 修复: 注解写的是 "datetime" 字符串, 但模块**从未 import datetime**
+    # ⇒ 任何调用方(以及 get_type_hints / 文档生成)解析注解都会 NameError。
+    # 本仓有 from __future__ import annotations, 注解本是惰性的, 但名字必须存在。
+    now = now or datetime.now()
     weekday = "一二三四五六日"[now.weekday()]
     parts = [
         "你是课题组助手「小气」，通过语音与用户实时对话。",

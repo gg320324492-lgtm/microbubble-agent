@@ -49,7 +49,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any as TypingAny
+from typing import Any
 from typing import Dict, List, Optional
 
 _logger = logging.getLogger(__name__)

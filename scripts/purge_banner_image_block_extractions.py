@@ -1,4 +1,4 @@
-"""agent28 (2026-10-09): 删除挂在模板装饰横幅上的 ``image_block`` extraction。
+r"""agent28 (2026-10-09): 删除挂在模板装饰横幅上的 ``image_block`` extraction。
 
 承接 agent22 的 ``ed0358faf`` 与 agent 的 ``scripts/purge_banner_image_noise.py``
 

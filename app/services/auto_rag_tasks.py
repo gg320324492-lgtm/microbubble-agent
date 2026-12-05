@@ -160,17 +160,11 @@ def retrieve_and_cache_task(
     except Exception as e:
         logger.error(f"[W101 P2] retrieve_and_cache_task failed: {e}", exc_info=True)
         # 重试 (派工 v10 E10: Celery 任务误实现 → 重试兜底)
-        try:
-            raise self.retry(exc=e)
-        except self.MaxRetriesExceededError:
-            return {
-                "event_type": event_type,
-                "entity_id": entity_id,
-                "hits": 0,
-                "cached": False,
-                "cache_key": _build_cache_key(event_type, entity_id),
-                "error": str(e),
-            }
+            # 2026-12-05: celery 5.3.6 的 Task.retry(exc=e) 在次数用尽时用
+            # raise_with_context 重抛**原始异常**, MaxRetriesExceededError 永远不会被
+            # 抛出 ⇒ 原来的 except 是死代码。刻意**不**把最终失败转成 return {...}
+            # —— 那会让 Celery 记 SUCCESS, 失败被静默抹掉。
+        raise self.retry(exc=e)
 
 
 async def get_cached_auto_rag(event_type: str, entity_id: int) -> Optional[Dict[str, Any]]:

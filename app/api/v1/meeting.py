@@ -3,12 +3,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from typing import Optional
 from datetime import datetime, timedelta
-import json
 import logging
 
 from app.core.database import get_db
 from app.core.security import get_current_user
-from app.core.exceptions import NotFoundException, ValidationException, ForbiddenException
+from app.core.exceptions import NotFoundException, ValidationException, ForbiddenException, ConflictException
 from app.schemas.pagination import PaginatedResponse
 from app.models.meeting import Meeting, MeetingParticipant
 from app.models.member import Member
@@ -24,6 +23,9 @@ from app.schemas.meeting import (
 from app.services.meeting_service import MeetingService
 from app.core.member_identity import avatar_public_url
 from app.services.meeting_analysis_service import is_placeholder_meeting_title, meeting_analysis
+# 2026-12-04: 纪要唯一写入者 + 转录形状唯一权威
+from app.services.meeting_minutes import MinutesRefused, apply_minutes
+from app.services.meeting_transcript import content_chars, format_for_prompt, normalize_raw_transcript
 from app.services.progress_service import init_progress
 from app.services.post_meeting_tasks import post_meeting_process
 
@@ -277,24 +279,32 @@ async def generate_meeting_minutes(
     current_user: Member = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """生成会议纪要"""
+    """生成会议纪要
+
+    2026-12-04 收拢：原先这里是纪要的**另一个无守卫写入方** ——
+    LLM 失败也把 summary/key_points/decisions 写成空并标 completed（静默毁数据）。
+    现在走 `meeting_minutes.apply_minutes`（唯一写入者）：
+    LLM 失败 / 新纪要实质性退化 ⇒ 409，**一个字段都不改**。
+    """
     result = await db.execute(select(Meeting).where(Meeting.id == meeting_id))
     meeting = result.scalar_one_or_none()
 
     if not meeting:
         raise NotFoundException("会议")
 
-    if not meeting.transcript:
+    entries = normalize_raw_transcript(meeting.transcript)
+    if content_chars(entries) == 0:
         raise ValidationException("会议转写内容为空")
 
-    transcript_text = json.dumps(meeting.transcript, ensure_ascii=False)
+    transcript_text = format_for_prompt(entries)
 
     # 直接调用 AI 分析服务，不走 agent.chat()（避免污染会话状态）
     analysis = await meeting_analysis.analyze_transcript(transcript_text)
 
-    meeting.summary = analysis.get("summary", "")
-    meeting.key_points = analysis.get("key_points") or None
-    meeting.decisions = analysis.get("decisions") or None
+    try:
+        apply_minutes(meeting, analysis)
+    except MinutesRefused as e:
+        raise ConflictException(f"拒绝覆盖现有纪要：{e.reason}", resource="meeting_minutes")
     meeting.status = "completed"
     await db.commit()
 
@@ -331,6 +341,9 @@ async def analyze_meeting_transcript(
             "decisions": result["decisions"],
             "tasks_created": result["tasks_created"],
         }
+    except MinutesRefused as e:
+        # LLM 失败 / 新纪要实质性退化 ⇒ 旧纪要原样保留，返回 409（不是 500）
+        raise ConflictException(f"拒绝覆盖现有纪要：{e.reason}", resource="meeting_minutes")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"分析失败: {str(e)}")
 
@@ -581,7 +594,9 @@ async def end_meeting_call(
         raise ForbiddenException("非会议参与者")
 
     # 更新状态
-    meeting.status = "completed"
+    # 2026-12-04：这里原先标 `completed` —— 流水线**还没跑**就宣称完成，是状态字段在说谎
+    # （流水线要跑十几分钟；失败时才会被覆盖成 error）。与 stop-recording 同口径标 processing。
+    meeting.status = "processing"
     meeting.end_time = datetime.datetime.utcnow()
     await db.commit()
 

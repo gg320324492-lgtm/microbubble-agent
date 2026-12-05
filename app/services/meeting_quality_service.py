@@ -183,27 +183,39 @@ class MeetingQualityEvaluator:
                     "覆盖率与长空档判据失真, 已跳过（不是覆盖率 100%）"
                 ),
             })
-        if media_dur and not clip_precision:
-            if has_ts:
-                coverage = total_dur / media_dur if media_dur > 0 else 0
-                metrics["transcript_coverage_ratio"] = round(coverage, 4)
-                if coverage < 0.3:
-                    issues.append({
-                        "code": "transcript_low_coverage",
-                        "level": "fail",
-                        "message": f"转录覆盖率仅 {coverage*100:.1f}% < 30%",
-                    })
-            else:
-                metrics["transcript_coverage_ratio"] = None
-                metrics["transcript_coverage_uncomputable"] = True
+        # 2026-12-04 修嵌套：原先「无时间戳 ⇒ 记一条 warn」被嵌在 `if media_dur` 里面，
+        # 于是**没有音频**的会议（media_dur 为 None）即使转录一个时间戳都没有，
+        # 也既不记 warn、也不写 `transcript_coverage_ratio`（键直接缺失）——
+        # 与本段注释承诺的「算不出来就显式记进 metrics + 记一条 warn（可见，不隐藏）」相反。
+        # 实测会议 12 / 137 因此被静默判成 pass。
+        # 现在按「为什么算不出来」分三种互斥情形，各自都显式落 metrics：
+        if clip_precision:
+            pass  # 上面已记 clip 边界 warn
+        elif not has_ts:
+            metrics["transcript_coverage_ratio"] = None
+            metrics["transcript_coverage_uncomputable"] = True
+            issues.append({
+                "code": "transcript_no_timestamps",
+                "level": "warn",
+                "message": (
+                    "转录缺少完整时间戳（start/end 未成对）⇒ 覆盖率与空窗判据都无法计算, "
+                    "已跳过覆盖率门禁(不是覆盖率 0%)"
+                ),
+            })
+        elif media_dur:
+            coverage = total_dur / media_dur if media_dur > 0 else 0
+            metrics["transcript_coverage_ratio"] = round(coverage, 4)
+            if coverage < 0.3:
                 issues.append({
-                    "code": "transcript_no_timestamps",
-                    "level": "warn",
-                    "message": (
-                        "转录缺少完整时间戳（start/end 未成对）⇒ 覆盖率与空窗判据都无法计算, "
-                        "已跳过覆盖率门禁(不是覆盖率 0%)"
-                    ),
+                    "code": "transcript_low_coverage",
+                    "level": "fail",
+                    "message": f"转录覆盖率仅 {coverage*100:.1f}% < 30%",
                 })
+        else:
+            # 有时间戳但**没有媒体时长**（音频已不存在）⇒ 覆盖率没有分母。
+            # 与 audio_drift 同处理：这不是质量缺陷，不加 issue，只显式记「算不出来」。
+            metrics["transcript_coverage_ratio"] = None
+            metrics["transcript_coverage_uncomputable"] = True
 
         gaps = []
         if has_ts:

@@ -60,9 +60,23 @@ def strip_all_tags(text: str) -> str:
     return text
 
 
+# 去标点用的字符集。2026-12-05 修复: 原写法把全角引号 “ ” ‘ ’ 写成了
+# **ASCII** 引号 —— 在 r"..." 字符串里 " 直接结束字符串, 于是整段被解析成
+# 三个字面量拼接, 第三个不是 raw ⇒ 反斜杠触发 DeprecationWarning, 而**全角引号
+# 从未被纳入字符类**。实测 `_is_repetitive_text("“哈哈哈哈”")` 返回 False
+# (应为 True), `apply_7_layers("“哈哈哈哈”")` 也原样放行。这个错误自首个提交
+# 1ca0240cc (2026-06-30) 起就在, 且全仓无任何 asr_filters 测试。
+#
+# 两个消费点共用**同一个**字符集常量(预编译, 调用点是逐段热路径):
+# 两处各写一遍正是当初漂移的成因。
+_PUNCT_CHARS = "，。！？、；：“”‘’《》（）.,!?"
+_PUNCT_RE = re.compile("[" + _PUNCT_CHARS + "]")
+_PUNCT_WS_RE = re.compile("[" + _PUNCT_CHARS + r"\s]")
+
+
 def _is_repetitive_text(text: str) -> bool:
     """检测同短子串重复 (1字≥4次, 2-6字≥3次), 去标点后判断"""
-    clean = re.sub(r"[，。！？、；：""''《》（）\.\,\!\?]", "", text).strip()
+    clean = _PUNCT_RE.sub("", text).strip()
     if len(clean) < 2:
         return False
     # 1字重复
@@ -87,8 +101,13 @@ def _is_repetitive_text(text: str) -> bool:
 
 
 def _is_alphanumeric_run(text: str) -> bool:
-    """检测字母+数字纯串 (Whisper 臆造 "G6G7G10G11...")"""
-    clean = re.sub(r"[，。！？、；：\s\.\,\!\?]", "", text)
+    """检测字母+数字纯串 (Whisper 臆造 "G6G7G10G11...")
+
+    2026-12-05: 改用共享字符集 `_PUNCT_WS_RE`。旧的内联字符类**漏了全角括号
+    `（）`**，于是 `（G6）` 这类被全角括号包住的短编号会被误判成幻觉串
+    （实测 old=True / shared=False）—— 这是修掉一个假阳性，不是回归。
+    """
+    clean = _PUNCT_WS_RE.sub("", text)
     if len(clean) < 4:
         return False
     # 必须全是字母+数字 (无中文)
@@ -159,7 +178,8 @@ def apply_7_layers(
         return ""
 
     # 第 4 层: 文本去标点后 < 2 字符视为短噪音
-    clean = re.sub(r"[，。！？、；：""''《》（）\.\,\!\?\s]", "", text).strip()
+    # 2026-12-05: 与 _is_repetitive_text 共用同一个字符集常量。
+    clean = _PUNCT_WS_RE.sub("", text).strip()
     if len(clean) < 2:
         return ""
 

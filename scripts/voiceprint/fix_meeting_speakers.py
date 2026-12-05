@@ -209,22 +209,35 @@ async def run(args):
                   f"meeting_{args.meeting}_backup_pre_voiceprint_fix（{n} 行）")
 
         # ---------- 5. transcript / polished ----------
-        # ⚠️ 两列的时间字段名不同: transcript 用 start/end, polished 用 ts
-        for field, tkey in (("transcript", "start"), ("transcript_polished", "ts")):
+        # 2026-12-04 收拢两处「静默失效」：
+        # ① 原先写死 polished 的起点键是 `ts` —— 存量数据归一后起点只在 `start` 下
+        #    ⇒ `float(s.get("ts"))` 抛 TypeError 被 continue 吞掉，**polished 一段都不改**；
+        #    现在两列统一走 entry_start（raw/polished 历史别名都在它里面识别）。
+        # ② 原先把 speaker_stats 写成 `{姓名: {"segments": n}}` 字典 —— 与全库现役的
+        #    数组形状（前端 SpeakerStatsCard 消费）**不同** ⇒ 写进去就把这个字段毁掉；
+        #    现在走生产的 compute_speaker_stats（唯一实现）。
+        from app.services.meeting_analysis_service import MeetingAnalysisService
+        from app.services.meeting_transcript import (
+            entry_start,
+            normalize_polished_transcript,
+            normalize_raw_transcript,
+        )
+        for field in ("transcript", "transcript_polished"):
             r = await db.execute(text(
                 f"SELECT {field}, speaker_mapping FROM meetings WHERE id=:i"),
                 {"i": args.meeting})
             col, smap = r.one()
-            col = to_py(col) or []
+            raw_col = to_py(col) or []
+            col = (normalize_raw_transcript(raw_col) if field == "transcript"
+                   else normalize_polished_transcript(raw_col))
             smap = to_py(smap) or {}
             before = sum(1 for s in col if s.get("speaker") == args.from_speaker)
             labels = set()
             for s in col:
                 if s.get("speaker") != args.from_speaker:
                     continue
-                try:
-                    st = float(s.get(tkey))
-                except (TypeError, ValueError):
+                st = entry_start(s)
+                if st is None:
                     continue
                 if any(lo <= st <= hi for lo, hi in good_iv):
                     s["speaker"] = args.expect
@@ -235,18 +248,15 @@ async def run(args):
                 if smap.get(lb) == args.from_speaker:
                     smap[lb] = args.expect
 
-            sets = {"v": json.dumps(col, ensure_ascii=False)}
             if field == "transcript":
-                from collections import Counter
+                stats = MeetingAnalysisService().compute_speaker_stats(col)
                 await db.execute(text(
                     "UPDATE meetings SET transcript=CAST(:v AS json), "
                     "speaker_mapping=CAST(:m AS json), speaker_stats=CAST(:t AS json) "
                     "WHERE id=:i"),
                     {"v": json.dumps(col, ensure_ascii=False),
                      "m": json.dumps(smap, ensure_ascii=False),
-                     "t": json.dumps({k: {"segments": n} for k, n in
-                                     Counter(s.get("speaker") for s in col).items()},
-                                    ensure_ascii=False),
+                     "t": json.dumps(stats, ensure_ascii=False),
                      "i": args.meeting})
                 print(f"  {field}: {args.from_speaker} {before} -> {after} 段"
                       f"（改 {before-after}），speaker_mapping 改 {sm_n} 簇")
@@ -258,23 +268,19 @@ async def run(args):
                       f"（改 {before-after}）")
 
         # ---------- 6. 纪要人名替换 ----------
+        # 2026-12-04：走 meeting_minutes.rename_in_minutes（唯一改名入口，纯文本替换、
+        # 不调 LLM、不需要退化守卫）。原先这里用 CAST(:k AS text[]) 塞 Python list，
+        # 一旦失败会连带**回滚整个事务**（连上面已改好的转录一起丢）。
         if args.rename_in_text:
             old, new = args.rename_in_text.split("=", 1)
-            r = await db.execute(text(
-                "SELECT summary, key_points, decisions FROM meetings WHERE id=:i"),
-                {"i": args.meeting})
-            summary, kps, decs = r.one()
-            n_s = 1 if summary and old in summary else 0
-            summary = (summary or "").replace(old, new)
-            kps2 = [(k or "").replace(old, new) for k in (kps or [])]
-            decs2 = [(d or "").replace(old, new) for d in (decs or [])]
-            n_k = sum(1 for a, b in zip(kps or [], kps2) if a != b)
-            n_d = sum(1 for a, b in zip(decs or [], decs2) if a != b)
-            await db.execute(text(
-                "UPDATE meetings SET summary=:s, key_points=CAST(:k AS text[]), "
-                "decisions=CAST(:d AS text[]) WHERE id=:i"),
-                {"s": summary, "k": kps2, "d": decs2, "i": args.meeting})
-            print(f"  纪要「{old}」→「{new}」: summary={n_s} key_points={n_k} decisions={n_d}")
+            from app.models.meeting import Meeting
+            from app.services.meeting_minutes import rename_in_minutes
+            from sqlalchemy import select as sa_select
+            meeting_obj = (await db.execute(
+                sa_select(Meeting).where(Meeting.id == args.meeting))).scalar_one()
+            changed = rename_in_minutes(meeting_obj, old, new)
+            print(f"  纪要「{old}」→「{new}」: summary={changed['summary']} "
+                  f"key_points={changed['key_points']} decisions={changed['decisions']}")
 
         await db.execute(text("UPDATE meetings SET updated_at=NOW() WHERE id=:i"),
                          {"i": args.meeting})

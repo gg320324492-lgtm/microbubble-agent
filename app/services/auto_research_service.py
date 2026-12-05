@@ -382,7 +382,14 @@ class AutoResearchService:
         key_findings: List[str],
         knowledge_type: str,
     ) -> Knowledge:
-        """将提取的知识入库"""
+        """将提取的知识入库
+
+        2026-12-05: 只建 ``pending``，交给唯一管线（``rag_auto_ingest_service``）。
+        原先这里直接写 ``analysis_status="done"`` 然后自己建关系 —— 结果这 21 条
+        自动研究条目**既没有 chunk、也没有父向量、还没有 summary**（实测），
+        却对外显示「已完成」。关系构建也移进管线：它必须在 LLM 分析写出
+        key_concepts 之后才有意义。
+        """
         knowledge = Knowledge(
             title=title[:200],
             content=content,
@@ -392,7 +399,7 @@ class AutoResearchService:
             source_type=source_type,
             created_by=None,  # 系统自动创建
             auto_researched=True,
-            analysis_status="done",
+            analysis_status="pending",
             key_concepts=key_findings,
             knowledge_type=knowledge_type[:50] if knowledge_type else None,
         )
@@ -400,13 +407,16 @@ class AutoResearchService:
         await self.db.commit()
         await self.db.refresh(knowledge)
 
-        # 后台建立关联
+        # 立即处理（Celery 不可用时保持 pending，由 beat 认领 —— 不丢行）
         try:
-            from app.services.knowledge_graph_service import KnowledgeGraphService
-            graph_svc = KnowledgeGraphService(self.db)
-            await graph_svc.build_relations_for(knowledge.id)
+            from app.services.knowledge_service import analyze_knowledge_task
+
+            analyze_knowledge_task.delay(knowledge.id, knowledge.title, knowledge.content)
         except Exception as e:
-            logger.warning(f"自动研究条目关联失败(knowledge_id={knowledge.id}): {e}")
+            logger.warning(
+                f"自动研究条目入队失败, 保持 pending 等 beat 认领"
+                f"(knowledge_id={knowledge.id}): {e}"
+            )
 
         return knowledge
 

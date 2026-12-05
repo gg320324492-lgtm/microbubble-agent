@@ -65,7 +65,8 @@ class Meeting(Base, TimestampMixin):
 
     # 2026-08-04 Batch B-1 / D-4: 持久化阶段关联 + 阶段状态 + 真实媒体时长
     # nullable 新增, 不破坏老字段; alembic 097 已建对应列
-    processing_status = Column(String(16), nullable=True)
+    # 2026-12-04: processing_status 是**死列**（全库 44 场全 NULL、app/ 零读写、
+    # 进度走 Redis + meeting_processing_runs）⇒ alembic 159 已 DROP，模型同步删掉。
     quality_status = Column(String(16), nullable=True)
     media_duration_seconds = Column(Integer, nullable=True)
     # Phase 14 (2026-08-26 sandbox): use_alter=True 不生效, 改在 097 migration 用 op.create_foreign_key 显式加 FK

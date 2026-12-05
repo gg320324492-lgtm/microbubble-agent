@@ -88,13 +88,16 @@ async def resync_content_indexes(
 
 
 # ============================================================
-# 2026-06-29 修复 #257 教训：_analyze_and_embed 改 Celery
+# 上传/自动拓展后的立即处理（Celery）
 # ============================================================
-# 之前用 asyncio.create_task() 启动 _analyze_and_embed（fire-and-forget），
-# 4 个调用点 + Step 3 (写 final_status) 无 try/except 包裹，
-# 任何 DB 抖动会让 task 静默死亡，analysis_status 永远卡 'analyzing'。
-# 修复：提取为模块函数 + Celery 任务 + 顶层 try/except + Step 3 兜底。
-# 镜像 reminder_service.process_reminders_task (NullPool + asyncio.run)。
+# 2026-06-29 修复 #257：原用 asyncio.create_task() fire-and-forget，任何 DB 抖动
+# 会让 task 静默死亡、analysis_status 永远卡 'analyzing'。改为 Celery 任务 +
+# 顶层 try/except + 终态兜底。
+#
+# 2026-12-05：**入库步骤本身已移交给唯一管线**（``rag_auto_ingest_service.ingest_one``）。
+# 本函数现在只负责「上传后才需要的下游动作」：Neo4j 图谱、多模态提取与 inline、
+# inline 后重刷索引。原来自实现的 embedding/chunk/tsvector/BM25/LLM 五步已删除 ——
+# 它与 polling / rag_auto_ingest 抢同一批行，谁先标 done 另外两条就再也看不到它。
 # ============================================================
 
 
@@ -149,244 +152,56 @@ async def _run_analyze_and_embed(
         session_factory: async_sessionmaker 实例，Celery 任务用 NullPool 新 engine，
             API 路由复用全局 async_session（back-compat）
     """
-    # Step 0: 立即标记 analyzing
-    try:
-        async with session_factory() as db:
-            result = await db.execute(
-                select(Knowledge).where(Knowledge.id == knowledge_id)
+    # Step 1-3: 入库管线（embedding → chunks → search_text → BM25 → LLM 分析）
+    # 2026-12-05 重写：这里**不再自己实现**每一步，也不自己算 final_status ——
+    # 状态机与管线全部在 ``rag_auto_ingest_service``（唯一所有者）。原先本函数与
+    # polling / rag_auto_ingest 各自实现一遍，谁先跑谁把行标 done，另外两条就再也
+    # 看不到它（实测 25 条 kb 行永远没有 chunk/父向量、28 条永远没有摘要）。
+    #
+    # **必须先原子认领**（``claim_for_ingest``）：本路径与 300s 的 polling beat
+    # 会抢同一批 ``pending`` 行。若不认领，一条大文档的上传后处理（embedding +
+    # 分块 + LLM + 多模态，常超 5 分钟）会与下一轮 beat 的认领**并发跑同一条行** ——
+    # 两次 ``write_chunks_for_knowledge``（先 DELETE 后 INSERT）互相覆盖、
+    # LLM 被调两次、关系与实体各写两份。认领是单条 ``UPDATE ... WHERE pending``，
+    # 数据库保证只有一个赢家。
+    from app.services.rag_auto_ingest_service import claim_for_ingest, ingest_one
+
+    async with session_factory() as db:
+        knowledge = (
+            await db.execute(select(Knowledge).where(Knowledge.id == knowledge_id))
+        ).scalar_one_or_none()
+        if knowledge is None:
+            logger.warning(f"[_run_analyze_and_embed] knowledge_id={knowledge_id} 不存在, 跳过")
+            return
+        if not await claim_for_ingest(db, knowledge_id):
+            # rowcount=0 ⇒ 另一个入口（beat）已认领，或本行不在可认领集合里
+            # （done/failed、或烧满重试次数的 partial）。两种情况都不该再跑管线。
+            logger.info(
+                f"[_run_analyze_and_embed] knowledge_id={knowledge_id} 未认领到"
+                f"(status={knowledge.analysis_status}), 交给 beat, 跳过"
             )
-            knowledge = result.scalar_one_or_none()
-            if not knowledge:
-                return
-            knowledge.analysis_status = "analyzing"
-            await db.commit()
-    except Exception as e:
-        logger.error(f"分析状态更新失败(knowledge_id={knowledge_id}): {e}")
-        return
+            return
+        # 认领后必须重新加载：claim 语句在 SQL 里自增了 meta.ingest_attempts，
+        # 手里这个 ORM 对象还是自增前的旧 meta。
+        knowledge = (
+            await db.execute(select(Knowledge).where(Knowledge.id == knowledge_id))
+        ).scalar_one_or_none()
+        if knowledge is None:
+            logger.warning(f"[_run_analyze_and_embed] knowledge_id={knowledge_id} 认领后不存在, 跳过")
+            return
+        outcome = await ingest_one(db, knowledge, claimed=True)
+        await db.commit()
 
-    embedding_ok = False
-    analysis_ok = False
-
-    # Step 1: Embedding 生成（独立容错）
-    try:
-        from app.services.embedding_service import generate_embedding
-        embedding = await generate_embedding(content)
-        if embedding is not None:
-            async with session_factory() as db:
-                result = await db.execute(
-                    select(Knowledge).where(Knowledge.id == knowledge_id)
-                )
-                knowledge = result.scalar_one_or_none()
-                if knowledge:
-                    # 2026-11-17: 切 embedding_mm (1536d, MiniMax embo-01); 旧 halfvec 列冻结保留为回滚
-                    knowledge.embedding_mm = embedding
-                    await db.commit()
-                    embedding_ok = True
-
-                    # PR2 (W88 +13): chunk 写入 (parent-child retrieval)
-                    # 仅 embedding 成功后写 chunk, 失败兜底 (防 #257 静默死亡)
-                    try:
-                        from app.services.chunking_service import write_chunks_for_knowledge
-                        await write_chunks_for_knowledge(
-                            knowledge_id=knowledge_id,
-                            content=content,
-                            session_factory=session_factory,
-                        )
-                    except Exception as chunk_err:
-                        logger.warning(
-                            f"chunk 写入失败(knowledge_id={knowledge_id}): {chunk_err}"
-                        )
-
-                    # PR3 (W89 +6): tsvector search_text 写入 (PG 全文索引 GIN)
-                    # 仅 embedding 成功后写, 失败兜底 (与 PR2 chunk hook 同模式)
-                    try:
-                        from app.services.text_splitter import split_for_tsvector
-                        async with session_factory() as db:
-                            result = await db.execute(
-                                select(Knowledge).where(Knowledge.id == knowledge_id)
-                            )
-                            knowledge = result.scalar_one_or_none()
-                            if knowledge:
-                                knowledge.search_text = split_for_tsvector(content)
-                                await db.commit()
-                    except Exception as ts_err:
-                        logger.warning(
-                            f"tsvector search_text 写入失败(knowledge_id={knowledge_id}): {ts_err}"
-                        )
-
-                    # PR3 (W89 +6): BM25 增量索引 hook (O(M) 非 O(N))
-                    # 复用 BM25 service 既有 _tokenize 切词路径 (派工 v10 §13 铁律 6)
-                    # 仅 title + content 必填, 其他字段透传
-                    # 2026-09-01 可见性守卫: 仅 kb + team/public 入检索语料
-                    # (防 private/drive 文档泄入 BM25, 与检索侧冷启动过滤对齐)
-                    try:
-                        from app.services.bm25_service import _incremental_add_document
-                        async with session_factory() as db:
-                            result = await db.execute(
-                                select(Knowledge).where(Knowledge.id == knowledge_id)
-                            )
-                            knowledge = result.scalar_one_or_none()
-                            if knowledge and knowledge.storage_mode == "kb" and knowledge.visibility in ("team", "public"):
-                                _incremental_add_document({
-                                    "id": knowledge.id,
-                                    "title": knowledge.title or "",
-                                    "content": knowledge.content or "",
-                                    "category": knowledge.category,
-                                    "tags": knowledge.tags,
-                                    "source": knowledge.source,
-                                    "created_at": knowledge.created_at,
-                                })
-                    except Exception as bm25_err:
-                        logger.warning(
-                            f"BM25 增量 add 失败(knowledge_id={knowledge_id}): {bm25_err}"
-                        )
-    except Exception as e:
-        logger.warning(f"Embedding 生成失败(knowledge_id={knowledge_id}): {e}")
-
-    # Step 2: LLM 分析（独立容错）
-    try:
-        from app.services.llm_analysis_service import llm_analysis_service
-        analysis = await llm_analysis_service.analyze_content(title, content)
-        if analysis.get("summary") or analysis.get("category") or analysis.get("tags"):
-            async with session_factory() as db:
-                result = await db.execute(
-                    select(Knowledge).where(Knowledge.id == knowledge_id)
-                )
-                knowledge = result.scalar_one_or_none()
-                if knowledge:
-                    if analysis.get("summary"):
-                        knowledge.summary = analysis["summary"]
-                    if analysis.get("category"):
-                        knowledge.category = analysis["category"]
-                    if analysis.get("topic"):
-                        knowledge.topic = analysis["topic"]
-                    if analysis.get("tags"):
-                        knowledge.tags = analysis["tags"]
-                    if analysis.get("key_concepts"):
-                        knowledge.key_concepts = analysis["key_concepts"]
-                    if analysis.get("entities"):
-                        knowledge.entities = analysis["entities"]
-                    if analysis.get("related_topics"):
-                        knowledge.related_topics = analysis["related_topics"]
-                    if analysis.get("knowledge_type"):
-                        knowledge.knowledge_type = analysis["knowledge_type"]
-                    await db.commit()
-                    analysis_ok = True
-
-            # Step 2.6: 自动生成假设（独立容错，异步执行）
-            if analysis.get("entities") and len(analysis["entities"]) >= 2:
-                try:
-                    from app.services.hypothesis_service import HypothesisService
-                    async with session_factory() as db_h:
-                        hypothesis_svc = HypothesisService(db_h)
-                        topic = analysis.get("topic") or analysis.get("category")
-                        hypotheses = await hypothesis_svc.generate_hypotheses(topic=topic, count=2)
-                        if hypotheses:
-                            logger.info(f"自动生成 {len(hypotheses)} 条假设(knowledge_id={knowledge_id}, topic={topic})")
-                except Exception as e:
-                    logger.warning(f"假设自动生成失败(knowledge_id={knowledge_id}): {e}")
-
-    except Exception as e:
-        logger.warning(f"LLM 分析失败(knowledge_id={knowledge_id}): {e}")
-
-    # Step 2.6: AI 内容排版（独立容错，仅对 PDF 文件执行）
-    try:
-        from app.services.content_formatter_service import content_formatter_service
-        formatted = await content_formatter_service.format_content(title, content)
-        if formatted:
-            async with session_factory() as db:
-                result = await db.execute(
-                    select(Knowledge).where(Knowledge.id == knowledge_id)
-                )
-                knowledge = result.scalar_one_or_none()
-                if knowledge:
-                    formatted = await _resolve_figure_placeholders(knowledge_id, formatted)
-                    knowledge.formatted_content = formatted
-                    await db.commit()
-                    logger.info(f"内容排版已保存(knowledge_id={knowledge_id})")
-    except Exception as e:
-        logger.warning(f"内容排版失败(knowledge_id={knowledge_id}): {e}")
-
-    # Step 3: 确定最终状态（防御：任何异常都不能让 status 卡 'analyzing'）
-    # v28 step 32 修复: 之前 final_status = "done" if (embedding_ok or analysis_ok) else "failed"
-    #   后果: embedding 生成成功但 LLM 分析失败 → status='done' 但 summary/tags 全空
-    #   用户看到"已完成"标签，实际什么也没分析，体验差
-    # 2026-06-29 修复: 整个 Step 3 包裹 try/except + 兜底 status='failed'，
-    #   防止 #257 复发（之前 Step 3 抛未捕获异常 → task 静默死亡 → status 永卡）
-    if analysis_ok:
-        final_status = "done"
-    elif embedding_ok:
-        # LLM 失败但 embedding 成功 → 半完成状态，但不要"骗"用户是 done
-        final_status = "partial"
-    else:
-        final_status = "failed"
+    final_status = outcome.state
     logger.info(
         f"[_run_analyze_and_embed] knowledge_id={knowledge_id} final_status={final_status} "
-        f"embedding_ok={embedding_ok} analysis_ok={analysis_ok}"
+        f"stages={outcome.stages} errors={outcome.error_summary or '-'}"
     )
-    try:
-        async with session_factory() as db:
-            result = await db.execute(
-                select(Knowledge).where(Knowledge.id == knowledge_id)
-            )
-            knowledge = result.scalar_one_or_none()
-            if knowledge:
-                knowledge.analysis_status = final_status
-                await db.commit()
-    except Exception as e:
-        # 兜底：哪怕这段也炸了，也要把 status 置为 failed
-        logger.error(
-            f"[Step3] final_status 写入失败(knowledge_id={knowledge_id}): {e}",
-            exc_info=True,
-        )
-        try:
-            async with session_factory() as db:
-                result = await db.execute(
-                    select(Knowledge).where(Knowledge.id == knowledge_id)
-                )
-                knowledge = result.scalar_one_or_none()
-                if knowledge:
-                    knowledge.analysis_status = "failed"
-                    await db.commit()
-        except Exception as e2:
-            logger.error(
-                f"[Step3] 兜底 failed 写入也失败(knowledge_id={knowledge_id}): {e2}"
-            )
-        # 抛回让 Celery 顶层 try 处理 retry
-        raise
 
-    # Step 4: 知识关联（独立容错，不影响分析状态）
-    if final_status == "done":
-        try:
-            from app.services.knowledge_graph_service import KnowledgeGraphService
-            async with session_factory() as db:
-                graph_svc = KnowledgeGraphService(db)
-                await graph_svc.build_relations_for(knowledge_id)
-        except Exception as e:
-            logger.warning(f"知识关联建立失败(knowledge_id={knowledge_id}): {e}")
-
-    # Step 5: 实体融合（独立容错）
-    try:
-        from app.services.entity_service import EntityService
-        async with session_factory() as db:
-            entity_svc = EntityService(db)
-            await entity_svc.merge_entities_from_document(knowledge_id)
-    except Exception as e:
-        logger.warning(f"实体融合失败(knowledge_id={knowledge_id}): {e}")
-
-    # Step 5b (PR8 W94 +5): kg_entities 扁平实体抽取 (实体链召回数据源)
-    # 必排在 Step 5 之后 — 复用 Step 5 已写入的 knowledge_entities SPO 三元组派生,
-    # 0 新增 LLM 调用 (省 token + 省延迟). 独立容错, 与 PR2 chunk / PR3 tsvector 同模式.
-    try:
-        from app.services.knowledge_graph_service import _add_entity_links
-        async with session_factory() as db:
-            kg_stats = await _add_entity_links(db, knowledge_id)
-        if kg_stats.get("created") or kg_stats.get("updated"):
-            logger.info(
-                f"[PR8] kg_entities 实体链写入(knowledge_id={knowledge_id}): {kg_stats}"
-            )
-    except Exception as e:
-        logger.warning(f"kg_entities 实体链写入失败(knowledge_id={knowledge_id}): {e}")
+    # Step 4/5/5b（知识关联 / 实体融合 / kg_entities）已移入管线内部
+    # （``rag_auto_ingest_service._post_ingest``）：它们必须在「行推进到 done」之后
+    # 才发生，而 done 的判定现在只有管线一个来源。原先本函数自己再跑一遍会
+    # 重复调 LLM、重复写实体表（同一次入库两份派生产物）。
 
     # Step 6: Neo4j 知识图谱构建（独立容错）
     try:
@@ -450,11 +265,14 @@ async def _run_analyze_and_embed(
     except Exception as e:
         logger.warning(f"多模态 inline 失败(knowledge_id={knowledge_id}): {e}", exc_info=True)
 
-    # Step 8 (2026-06-30 修复): 最终终态写入防御
-    # 即使 Step 7 multimodal reset 覆盖了 status (虽然已加 reset_status=False 但仍
-    # 可能因 race condition / 旧版本 cache 覆盖), 这里再次写回 final_status.
-    # 保证: 不管 pipeline 中间状态如何翻转, 最终用户看到的就是 final_status (done/partial/failed).
+    # Step 8: 终态兜底
+    # Step 7/7b（多模态提取与 inline）理论上不碰 status（reset_status=False），但历史上
+    # 出现过被中途覆盖。这里**不再直接赋值** —— 状态只有一个写入者，必须走
+    # ``transition()``，否则单所有者守卫会把它当成越权写入（类 20.220：多个写入者
+    # 各写子集，字段必然漂移）。
     try:
+        from app.services.rag_auto_ingest_service import transition
+
         async with session_factory() as db:
             result = await db.execute(
                 select(Knowledge).where(Knowledge.id == knowledge_id)
@@ -465,7 +283,7 @@ async def _run_analyze_and_embed(
                     f"[_run_analyze_and_embed] Step 7/7b 覆盖了 status, "
                     f"恢复 final_status={final_status} (was={k.analysis_status})"
                 )
-                k.analysis_status = final_status
+                transition(k, final_status, strict=False)
                 await db.commit()
     except Exception as e:
         logger.error(
@@ -480,13 +298,14 @@ async def _run_analyze_and_embed(
     max_retries=2,
 )
 def analyze_knowledge_task(self, knowledge_id: int, title: str, content: str):
-    """Celery 任务：生成嵌入 + LLM 分析 + 知识关联。
+    """Celery 任务：对一行新知识跑入库管线 + 上传后才需要的下游动作。
 
     替代 asyncio.create_task 启动方式（2026-06-29 修复 #257）：
     - 独立 NullPool 引擎（不绑定 FastAPI app 的 event loop）
-    - 顶层 try/except 任何异常 → status='failed' + self.retry
-    - Step 3 final_status 写入独立 try/except 兜底（防 #257 复发）
+    - 顶层 try/except 任何异常 → 在飞状态落 'failed' + self.retry
     - 抗 FastAPI/celery-worker 进程重启
+    - 2026-12-05：入库五步（embedding/chunk/tsvector/BM25/LLM）统一由
+      ``rag_auto_ingest_service.ingest_one`` 负责，本任务不再自己实现
     """
     import asyncio
     from app.config import settings
@@ -507,14 +326,17 @@ def analyze_knowledge_task(self, knowledge_id: int, title: str, content: str):
                     exc_info=True,
                 )
                 # 防御性兜底：哪怕 _run_analyze_and_embed 抛了，status 也要落到 'failed'
+                # 2026-12-05: 状态只有一个写入者，这里也必须走 transition()。
                 try:
+                    from app.services.rag_auto_ingest_service import transition
+
                     async with session_factory() as db:
                         result = await db.execute(
                             select(Knowledge).where(Knowledge.id == knowledge_id)
                         )
                         k = result.scalar_one_or_none()
-                        if k and k.analysis_status == "analyzing":
-                            k.analysis_status = "failed"
+                        if k and k.analysis_status in ("analyzing", "ingesting"):
+                            transition(k, "failed", error=str(e), strict=False)
                             await db.commit()
                 except Exception as e2:
                     logger.error(
@@ -768,6 +590,9 @@ class KnowledgeService:
             "tool_calls": tool_calls or [],
             "rich_blocks": rich_blocks or [],
             "content_hash": content_hash,
+            # 2026-12-05: quality_score 来自 qa-bench 评分（score/5），语义与管线算的
+            # 「分析完整度」不同 ⇒ 标记来源，管线**不许**覆盖（见 _apply_analysis）。
+            "quality_score_source": "external",
         }
 
         # 4. 入库
@@ -787,7 +612,10 @@ class KnowledgeService:
             source_type="auto_expansion",
             created_by=None,  # 系统自动创建 (与 auto_research 一致)
             auto_researched=False,
-            analysis_status="done",  # qa-bench 已评估, 跳过 LLM 重分析
+            # 2026-12-05: 入口只建 pending，交给唯一管线（embedding → chunks →
+            # tsvector → BM25 → LLM 分析）。原先这里直接写 done + 只补父向量，
+            # 于是这些行永远没有 chunk、没有摘要（实测 25 条无 chunk、28 条无 summary）。
+            analysis_status="pending",
             quality_score=score / 5.0 if score else None,
             knowledge_type=scope,
             meta=meta,
@@ -796,28 +624,14 @@ class KnowledgeService:
         await self.db.commit()
         await self.db.refresh(knowledge)
 
-        # 5. 异步: 仅生成 embedding (跳过 LLM analyze + 关系构建)
-        import asyncio
+        # 5. 交给管线（Celery 不可用时保持 pending，由 beat 认领 —— 不丢行）
         try:
-            asyncio.create_task(self._embed_only(knowledge.id, title, full_content))
-        except RuntimeError:
-            # 无 event loop (sync 上下文) — 同步执行
-            await self._embed_only(knowledge.id, title, full_content)
-
-        # 6. BM25 索引增量更新
-        try:
-            from app.services.bm25_service import get_bm25_service
-            bm25 = get_bm25_service()
-            bm25.add_document({
-                "id": knowledge.id,
-                "title": knowledge.title,
-                "content": knowledge.content,
-                "category": knowledge.category,
-                "tags": knowledge.tags,
-                "source": knowledge.source,
-            })
+            analyze_knowledge_task.delay(knowledge.id, title, full_content)
         except Exception as e:
-            logger.debug(f"自动拓展 BM25 索引增量更新失败: {e}")
+            logger.warning(
+                f"[#043] 自动拓展入库任务入队失败, 保持 pending 等 beat 认领"
+                f"(knowledge_id={knowledge.id}): {e}"
+            )
 
         return knowledge
 
@@ -860,34 +674,9 @@ class KnowledgeService:
                 parts.append(f"- {btype} × {count}")
         return "\n".join(parts)
 
-    async def _embed_only(self, knowledge_id: int, title: str, content: str):
-        """#043: 仅生成 embedding (自动拓展跳过 LLM analyze + 关系构建)"""
-        try:
-            from app.services.embedding_service import generate_embedding
-            embedding = await generate_embedding(content)
-            if embedding is not None:
-                result = await self.db.execute(
-                    select(Knowledge).where(Knowledge.id == knowledge_id)
-                )
-                k = result.scalar_one_or_none()
-                if k:
-                    # 2026-11-17: 切 embedding_mm (1536d, MiniMax embo-01); 旧 halfvec 列冻结保留为回滚
-                    k.embedding_mm = embedding
-                    await self.db.commit()
-        except Exception as e:
-            logger.warning(
-                f"[#043] 自动拓展 embedding 失败 (knowledge_id={knowledge_id}): {e}"
-            )
-
-    async def _generate_embedding(self, knowledge: Knowledge, content: str):
-        """尝试生成向量嵌入，失败不阻塞"""
-        from app.services.embedding_service import generate_embedding
-        embedding = await generate_embedding(content)
-        if embedding is not None:
-            # 2026-11-17: 切 embedding_mm (1536d, MiniMax embo-01); 旧 halfvec 列冻结保留为回滚
-            knowledge.embedding_mm = embedding
-            await self.db.commit()
-            await self.db.refresh(knowledge)
+    # 2026-12-05: ``_embed_only`` / ``_generate_embedding`` 已删除 —— 它们只补父向量、
+    # 不产 chunk/摘要，正是「入口绕过管线」的那条旁路（类 20.223：删符号前已 grep 全仓，
+    # 唯一调用方是 auto_expansion 的 asyncio.create_task，已改走 analyze_knowledge_task）。
 
     async def update_knowledge(self, knowledge_id: int, **kwargs) -> Optional[Knowledge]:
         """更新知识条目
@@ -935,20 +724,56 @@ class KnowledgeService:
         return knowledge
 
     async def delete_knowledge(self, knowledge_id: int) -> bool:
-        """删除知识条目
+        """删除**知识条目**（`storage_mode='kb'`）—— 知识侧硬删的唯一入口。
 
         2026-09-01 索引一致性: 硬删除时同步清理各检索索引 (全部 best-effort):
         - BM25 增量索引 remove
         - kg_entities 行 (knowledge_id == id)
         - Neo4j 实体 knowledge_ids 数组清引用
         (knowledge_chunks 由 FK ON DELETE CASCADE 自动清理)
+
+        2026-12-05 修两处。此前 `DELETE /knowledge/{id}` 端点**绕过本方法**直接
+        `db.delete`，而本方法全仓零调用方 ⇒ 下面两件事一件都没发生：
+
+        ① **拒绝 drive 行**。网盘文件的删除必须走 `DriveService.permanent_delete`
+           那条链 —— 只有它会级联硬删 kb 孪生行（否则孪生行成 404 死链）并 purge
+           共享的 MinIO 对象。本方法既不级联也不 purge：删一条 drive 行 = 对象与孪生
+           全部泄漏。⇒ 遇到 drive 行 **raise**（fail-loud），不是静默返回 False。
+        ② **purge 缩略图对象**。`extract_to_kb` 把一条 drive 行**原地**翻成 kb 行时
+           会保留它已有的缩略图（`ready` + `thumbnails/{id}.jpg`）；缩略图自
+           2026-12-05 起第一次真的能生成 ⇒ 这类行被本方法删除后，MinIO 里会永久留下
+           一个再无任何行引用的对象（类 20.265 的同型：删除链路漏收 key）。
+           键按 `thumb_object_name(id)` 现算（不读 `thumbnail_path` —— failed/skipped
+           的行它是 NULL，而对象可能已上传成功过）；**只 purge 缩略图**，不碰
+           `file_path`：kb 孪生与网盘源共享同一个源对象，删它会打成 404。
         """
+        from app.core.exceptions import NotFoundException, ValidationException
+
         knowledge = await self.get_knowledge(knowledge_id)
         if not knowledge:
-            return False
+            raise NotFoundException("知识", knowledge_id)
+        if knowledge.storage_mode != "kb":
+            raise ValidationException(
+                f"知识条目 {knowledge_id} 是网盘文件（storage_mode={knowledge.storage_mode!r}），"
+                "不能走知识删除：网盘文件必须先软删进回收站，再由 DriveService.permanent_delete "
+                "硬删（它负责级联删除 kb 孪生并清理 MinIO 对象）"
+            )
 
+        from app.services.thumbnail_service import thumb_object_name
+
+        thumb_key = thumb_object_name(knowledge_id)
         await self.db.delete(knowledge)
         await self.db.commit()
+
+        # commit 之后 purge（MinIO 失败不回滚已成功的 DB 硬删）；逐 key 不抛
+        from app.services.drive_object_gc import purge_minio_keys
+
+        failures = purge_minio_keys([thumb_key])
+        if failures:
+            logger.warning(
+                f"缩略图对象清理失败(knowledge_id={knowledge_id}, key={thumb_key})："
+                "DB 行已删，对象留待孤儿巡检"
+            )
 
         # 知识库版本 INCR — RAG query cache 键拼版本, 旧缓存失配 (WP4.3, best-effort)
         try:
@@ -1201,9 +1026,38 @@ class KnowledgeService:
         return output
 
     async def reanalyze(self, knowledge_id: int):
-        """重新分析指定知识条目（嵌入 + LLM 分析 + 关联）"""
+        """重新分析指定知识条目（嵌入 + LLM 分析 + 关联）
+
+        2026-12-05：派发前必须**先把行重置回 pending**，否则 ``analyze_knowledge_task``
+        里的 ``claim_for_ingest`` 认领不到（认领谓词是 ``pending`` 或未超上限的
+        ``partial``）⇒ 对一条 ``done`` 行点「重新分析」会**静默什么都不做**。
+        重置走所有者的 ``reset_to_pending``：它同时把 ``meta.ingest_attempts`` 归零
+        （该计数只增不减，不归零则重置后立刻又撞上 ``MAX_INGEST_ATTEMPTS``）。
+
+        ``clear_analysis=True``：清掉旧摘要/分类/标签，让管线真的重跑 LLM。
+        旧值在清空**之前**被存进 ``meta.ingest_prior_analysis``；退化守卫在管线侧
+        （``_stage_analysis`` 的 ``prior_analysis``）优先读这份快照：本次 LLM
+        若没产出 summary，旧值**被写回**，行落 ``partial`` 而不是 ``done``。
+
+        ⚠️ 2026-12-05 修：原先守卫从**当前行**取快照，而当前行已被这里清空
+        ⇒ 守卫无值可恢复，与本 docstring 宣称的「旧值不会被清空覆盖」矛盾
+        （类 20.262「覆盖式重跑毁掉派生数据」的同型）。
+        """
         knowledge = await self.get_knowledge(knowledge_id)
         if not knowledge:
+            return None
+
+        from app.services.rag_auto_ingest_service import reset_to_pending
+
+        try:
+            reset_to_pending(knowledge, reason="reanalyze", clear_analysis=True)
+            await self.db.commit()
+        except Exception as e:
+            # 状态只有 transition() 能写；它抛了就不能继续派发（否则任务认领不到）。
+            logger.error(
+                f"[knowledge_service] reanalyze 重置失败(knowledge_id={knowledge_id}): {e}",
+                exc_info=True,
+            )
             return None
 
         # 重启后台分析（会覆盖现有状态和数据，Celery 任务，2026-06-29 修复 #257）

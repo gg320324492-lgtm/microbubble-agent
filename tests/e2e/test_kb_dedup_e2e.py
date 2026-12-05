@@ -89,12 +89,20 @@ async def e2e_client(e2e_db):
 async def test_auto_expansion_duplicate_is_idempotent(
     e2e_client, e2e_db, monkeypatch
 ):
-    """Same question/content with different QA ids creates one persisted row."""
+    """Same question/content with different QA ids creates one persisted row.
 
-    async def no_embedding(self, knowledge_id, title, content):
-        return None
+    2026-12-05: 入口改为「只建 pending、交给唯一管线」后，``_embed_only`` 已被删除
+    （它只补父向量、不产 chunk/摘要，正是要删的旁路）。这里改为屏蔽 Celery 派发：
+    e2e 只验证去重，不该真的跑 embedding / LLM。
+    """
 
-    monkeypatch.setattr(KnowledgeService, "_embed_only", no_embedding)
+    class _NoopTask:
+        def delay(self, *args, **kwargs):  # 同步 no-op，不碰 DB/网络
+            return None
+
+    monkeypatch.setattr(
+        "app.services.knowledge_service.analyze_knowledge_task", _NoopTask()
+    )
     content = "DLVO 理论用于解释胶体稳定性与颗粒间相互作用。" * 20
     payload = {
         "items": [

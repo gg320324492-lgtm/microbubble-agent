@@ -72,7 +72,13 @@ def _patch_upload_minio(monkeypatch, size: int):
     import app.services.thumbnail_tasks as thumb
     import app.services.storage_tasks as store
 
-    monkeypatch.setattr(thumb, "generate_thumbnail_task", _NoDelay())
+    # 2026-12-05: 缩略图派发收敛到 `dispatch_thumbnail`（带 Redis 去重）。
+    # 三个上传派发点都在函数体内 `from app.services.thumbnail_tasks import dispatch_thumbnail`,
+    # 所以 patch 模块属性即可同时覆盖三处；这里替换成 async no-op, 不连 Redis / broker。
+    async def _no_dispatch(file_id):
+        return True
+
+    monkeypatch.setattr(thumb, "dispatch_thumbnail", _no_dispatch)
     monkeypatch.setattr(store, "recalc_user_storage_task", _NoDelay())
 
 

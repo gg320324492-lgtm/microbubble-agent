@@ -6,6 +6,7 @@
 >
 > 本文件记录**已改造**与**尚未改造**的内容，防止遗忘。
 > 判据纪律：凡「改完一处」必须 `grep` 同判据的所有消费点（类 20.260）。
+> **本文件由主会话维护**；并行会话请新建自己的说明文件，不要改本文件（避免互相覆盖）。
 
 ---
 
@@ -386,6 +387,236 @@ Server Tests Baseline 出现 **5 个失败**，全部是 `tests/` 里的测试**
   （「无分片」已统一为 0）、`test_meeting_recording_user_agent.py` 写死
   `captured["upload_status"]`（初值已改由 `init_audio_state` 给出，不在构造参数里）。
 
+### 18. 删除 `meetings.processing_status` 死列（alembic 159，已应用）
+
+**三条独立证据**：① 全库 44 场该列**全部为 NULL**；② `app/` 里除模型列定义外零读写，
+`scripts/` 唯一的写点是 `recover_meeting_audio.py` 的 `= None`（写 NULL）；
+③ 语义上进度走 Redis（实时 UI）+ `meeting_processing_runs/stages`（永久审计），
+`meetings.status` 是生命周期、`quality_status` 是质量门 —— 四个状态字段里只有它从未被赋过值。
+
+迁移幂等、前置条件 fail-loud（有非 NULL 就 raise）。执行输出
+`[159] 已删 meetings.processing_status（0 行非 NULL，无数据损失）`；
+`alembic current` = `159_drop_meeting_proc_status (head)`，单 head。
+
+### 19. nginx 本地/云端配置物理分离（根因：一个目录同时承担两个角色）
+
+**根因**：`nginx/conf.d/` 既是本机容器的 bind mount，又是云端配置的**来源**
+（`scripts/deploy-auto.sh` 在云端 `cp` 它）。同一个目录里放两套互不相容的内容
+⇒ 迟早被混用：本地容器一旦加载到云端配置就崩。
+
+**改造**：
+
+| 目录 | 角色 | 内容 |
+|---|---|---|
+| `nginx/cloud/` | 云端配置源（只有部署脚本读） | `tunnel.conf` / `releases.conf` |
+| `nginx/conf.d/` | 仅本机容器挂载 | `default-http.conf` |
+
+删掉两个死文件：`http-only.conf`（无人 include，且定义了重复的 `server_name localhost`）
+与 `custom-mime.types`。`scripts/deploy-auto.sh` 改为从 `nginx/cloud/` 拷；
+`.github/workflows/cert-expiry-check.yml` 的 push paths 从永不命中的
+`scripts/ops/**` 改成 `nginx/cloud/**`。
+
+**顺带修掉一个假的 healthcheck**：`/health` 原来落到 SPA fallback（返回 200 text/html），
+而 compose 的 healthcheck 注释宣称它是「nginx→app 端到端探针」⇒ 探针在说谎。
+现在 `location = /health` 真代理到 `app:8000`。`/webhook` 从代理到 MinIO 改成 404。
+
+**验证**（本机 nginx）：`GET /` 200 text/html、`/health` 200 `{"status":"healthy"}`、
+`/api/v1/auth/me` 401、`/sw.js` `/registerSW.js` `/manifest.webmanifest` 410、
+`/webhook` 404、`/nope` 200 text/html（预期）。
+新增结构守卫 `tests/test_nginx_local_conf.py`（6 例）：本地目录不含云端内容、
+云端目录 == 部署脚本拷的内容、compose 只挂本地目录、workflow 的 paths 都对得上真文件。
+
+### 20. 自动恢复的「网络状态」判定改成三态（根因：查询失败 ≠ 未挂载）
+
+**根因**：`scripts/restart-recovery-after-gui-restart.sh` 用 `docker inspect` 判断
+app 容器是否在 `microbubble-agent_default` 网络上，而**查询失败**（容器正在启动、
+daemon 忙、输出被污染）与「确实没挂上」在旧判据下长得一样 ⇒ 误报「attach failed」。
+同类病：`grep -c ... 2>/dev/null || true` 会把「查询失败」塌成 0。
+
+**改造**：新建 `scripts/lib/app-network-state.sh`：`app_network_probe` 返回
+`attached / alias_missing / detached / stopped / absent / unknown` 六态；
+`reconcile_app_network` 对 `unknown` / `stopped` **重试到预算用尽，绝不当成 detached**；
+每次变更后**回读**；返回码区分 ok / unknown / stopped / absent / 动作失败 / 回读失败。
+`scripts/auto-recovery-eventlog.ps1` 顺带修了编码：PS 5.1 按 GBK 解码 Git Bash 的 UTF-8
+输出，日志里的中文全是乱码。
+
+**验证**：`bash scripts/restart-recovery-after-gui-restart.sh` exit 0、`PASS 7/7`；
+新增 `tests/test_app_network_state.py`（用 docker 桩驱动，断言「查询失败 ⇒ 零变更」）。
+
+### 21. Docker 守护不再误杀其它 WSL 发行版（用户拍板「其他发行版在跑时不升级」）
+
+**问题**：守护脚本的 L0/L3 会 `wsl --shutdown` / `--unregister`，而这两条命令
+**作用于全部发行版** —— `E:\dft-service` 的工作跑在 `Ubuntu-24.04` 里，会被一起打断。
+
+**改造**（`scripts/docker-guard.ps1` 保持纯 ASCII、无 BOM；中文告警文案放
+`scripts/docker-guard.messages.json`）：新增 `Get-RunningWslDistros`
+（读 `wsl --list --running --quiet` 的**原始 UTF-16LE 字节**；`--verbose` 组合形式实测报
+`Wsl/E_INVALIDARG` 并打印帮助）、`Select-BlockingDistros`（排除 `docker-desktop*`）、
+`Invoke-OtherDistroHold`（有外来发行版在跑、或**清单读不出来**时，本轮不升级；
+连续 N 轮被拦后播一次语音告警；放行时清零计数）。L0 之前与抢到 L3 闸门之后各判一次。
+
+**验证**：`scripts/ci/test-docker-guard.ps1` **77 项 0 失败**；用真实 `wsl.exe`
+只读验证 `listing=[docker-desktop, Ubuntu-24.04]`、`blocking=[Ubuntu-24.04]`、
+`would_hold=True`（即**现在就会拦**，符合预期）。
+
+### 22. 三个「门禁/计数」缺陷（都是同一类：条件嵌套或过滤漏了）
+
+| 文件 | 缺陷 | 修法 |
+|---|---|---|
+| `meeting_quality_service.py` | 「无时间戳」分支被嵌在 `if media_dur` 里 ⇒ 会议 12/137 这类没有媒体时长的会议**静默 pass**，质量门对它们形同不存在 | 条件去嵌套：没有时间戳一律记 `transcript_no_timestamps` warn + `ratio=None` |
+| `paper_layout_service.py` | 版面扫描顺手写 `analysis_status = 'completed'` —— 该值**不在词汇表里**，且版面扫描 ≠ 内容分析 | 删掉这次写入 |
+| `api/v1/ingest.py` | `_count()` 与近期失败查询不按 `storage_mode` 过滤 ⇒ drive 行被算进「待入库」 | 统一加 `INGESTABLE_STORAGE_MODE` 过滤 |
+
+回归（容器内）：94 passed。
+
+### 23. 音频状态：拒绝后清理孤儿、staging 合并补计数、**批量删除函数从未生效**
+
+| 缺陷 | 根因 | 修法 |
+|---|---|---|
+| `upload_audio` 判 400 后对象仍留在 MinIO | 拒绝发生在写对象之后，且没有回滚 | 400 分支删除刚写入的对象；删不掉时 warning 写明需人工清理（用户仍拿到 400） |
+| staging 整段重传合并后计数缺失 | staging 上传不碰 live 计数器，合并时也没补 ⇒ `completed` + `idx=-1/total=NULL`（会议 272/273） | 非保留分支里 `mark_oneshot_uploaded` + 显式 commit |
+| `file_service.delete_objects_async` **从来没有删掉过任何对象** | 把字符串直接传给 `remove_objects`（要 `DeleteObject` 对象）+ 传了不存在的 `b_prefix` 参数 ⇒ 每次抛 `AttributeError`，而异常被 `except Exception: return 0` 吞掉 ⇒ 返回 0 与「删了 0 个」看起来一样 | 用 `DeleteObject` 包装、逐个统计服务端报错、**异常不再吞**；想知道真删掉没有必须 `object_exists` 回读 |
+
+第三条是类 20.220「状态字段在说谎」的又一形态：返回 0 = 「删了 0 个」，而真相是「一个都没删」。
+实测（两个临时对象）：`exists before=[True, True] | returned=2 | exists after=[False, False]`。
+
+### 24. 存量音频状态回填 + 质量状态重算 + 孤儿音频清理（已写库并回读）
+
+- `scripts/backfill_meeting_audio_state.py`：按**不变量**选三类违反行
+  （A 无音频却有时长 / B 无音频但计数未清 / C 有音频但计数缺失），
+  改行只调用所有者的函数（`mark_*`），自己不写字段。**22 场已改**
+  （17 场无音频 + 229/242/243/272/273 的计数），备份表
+  `meetings_backup_pre_audio_state_20261204`（22 行，变更前快照）。
+  回读：A=0、B=0、C=0、词汇表外 `upload_status`=0。
+- `scripts/reeval_meeting_quality.py --write`：**4 场状态变化**
+  （12 `pass→warn`、85 `fail→pass`、137 `pass→warn`、151 `pass→warn`），
+  每场留带日期的备份表 `meeting_<id>_backup_pre_quality_reeval_20261204`。
+  ⚠️ 脚本原先会 `DROP TABLE IF EXISTS` 同名备份表 ⇒ 第二次重算会静默覆盖第一次的前态；
+  已改为带日期的表名且**绝不 DROP**（库里原有 22 张这种表，其中 3 张存着历史）。
+- `scripts/cleanup_unreferenced_meeting_audio.py`：删除必须 `--key` 显式点名 +
+  `--apply --confirm`，每个 key 都必须在孤儿集合里。已删
+  `recordings/90fd805a61da435e8be637115ac9e357.webm`（16 MB，属于已删除的会议 285），
+  存储 7380 → 7379 个对象、0 孤儿。
+  ⚠️ 第一次运行失败（就是上面那个从未生效的删除函数）时，脚本把「计划」写成了
+  「已删除清单」⇒ 那份说谎的记录已改名为
+  `logs/unreferenced-audio-attempt-20261204-154047-FAILED.json` 并写明真实原因。
+  现在记录先写 `outcome=pending`，删除并回读之后才更新为 `deleted`。
+
+回归（容器内）：96 / 125 / 124 passed（回填+音频+恢复态 / 录音+音频 / 删除修复后）。
+
+### 25. 全仓静态门（根因：项目此前**没有任何**静态分析）
+
+容器 / 宿主 / requirements / CI 都没有 pyflakes/ruff/flake8/pylint ⇒ NameError 类缺陷可以存活数月
+（缩略图链路自 2026-07-12 起就因 NameError 从未成功过，却没人发现）。
+
+| 文件 | 作用 |
+|---|---|
+| `requirements-dev.txt` | 只钉 `ruff==0.8.4`（不 `-r requirements.txt`） |
+| `ruff.toml` | `target-version=py311`；`select` 只含 11 条真会出事的规则（F821/W605/F632/F502/F901/F602/F621/F622/F631/E711/B006）；`exclude` 在**顶层** |
+| `.github/workflows/static-guard.yml` | `ubuntu-24.04`；跑 `ruff check --no-cache --statistics .`；**另起一步证明门禁真会红**（造一个未定义名断言非零退出）；无 `continue-on-error` |
+| `tests/test_static_guard.py` | 规则集 / workflow 的结构守卫 + `TestGateActuallyFails` |
+
+实测：全仓 F821 **49 → 0**、W605 **5 → 0**；用宿主 ruff 0.16.10 与 **CI 实际会装的 0.8.4** 各跑一遍
+全仓，均 exit 0。容器里没装 ruff ⇒ 4 个用例 skip（宿主已跑通）。
+
+⚠️ 残留一条**警告**（不影响门禁结论）：`tests/test_session_context.py:374` 的 `# noqa:` 后没跟规则码。
+⚠️ 本轮我自己也栽了一次：给 `meeting_processing_service.py` 的负值分支用了未定义的 `logger`，
+是静态门当场抓出来的（不是测试）。
+
+### 26. 缩略图链路重写（状态字段 + 单一所有者 + 真实生成）
+
+| 层 | 文件 | 关键点 |
+|---|---|---|
+| 状态所有者 | `app/services/thumbnail_state.py`（新） | 词汇表 `pending/ready/failed/skipped`（**没有** `processing`）；形状不变量 `ready ⇔ path ⇔ generated_at`；`mark_ready/failed/skipped/reset_to_pending` |
+| 服务 | `app/services/thumbnail_service.py` | 不吞异常；上传后**回读**；视频走内部 presigned URL + ffmpeg seek（不整文件入内存） |
+| 任务 | `app/services/thumbnail_tasks.py` | `dispatch_thumbnail` 唯一派发入口（Redis `SET NX` 去重，Redis 不可达照常派发）；失败显式 `self.retry()`；周期兜底 `thumbnail.sweep_pending`（beat 1800s） |
+| 回收 | `app/services/drive_object_gc.py` | 缩略图键进待删列表（第四类漏项） |
+| DB | alembic 161 | `ck_knowledge_thumbnail_status` + `ck_knowledge_thumbnail_artifact` |
+| 回填 | `scripts/backfill_thumbnail_state.py` | 只动 `pending` + 不支持扩展名（106 行 → `skipped`）；**275 行 `failed` 一律不动** |
+
+**实测副作用**（不是状态字段）：17 行 drive `pending` 全部生成成功 —— DB `ready`、
+MinIO `thumbnails/{id}.jpg` 真实存在、下载回来是有效 JPEG（200x113 等）。这是自 2026-07-12 以来第一次成功。
+
+### 27. 会议处理 run/stage 生命周期（归一 + 收割器 + 启用重试）
+
+| 缺陷 | 修法 |
+|---|---|
+| 瞬时错误判据是 5 个**内置**类型，与本栈真实异常（asyncpg / SQLAlchemy / httpx / redis / minio）**零交集** ⇒ 重试这条路从未跑过（worker 日志 `后处理瞬时错误` 0 次） | `_build_transient_errors()` + `is_transient_error()`：按**类型**判；`ValueError` 刻意移出（内容性失败）；minio 只 5xx 算瞬时 |
+| `Retry` 被任务级 `except Exception` 吞掉 ⇒ Celery 记 SUCCESS、run 永远 running | 任务级 `except Retry: raise` 先于 `except Exception`；不再 `return {"status":"error"}` |
+| `except self.MaxRetriesExceededError` 是死代码（celery 5.3.6 实测） | 删除 |
+| 重试期间那条 run 没人收尾 | `_retry_or_fail` 先把当前 run 收尾成 error 并标 `metrics.retry_scheduled` |
+| 自动恢复数 run 行数 ⇒ 一次派发内重试 3 次就把上限烧掉 | `count_real_runs()` 跳过 `retry_scheduled` 的行 |
+| 已完成的会议被翻成 error（提交后收尾步骤失败 / broker 重投递） | `_fail_run_and_meeting` 遇 `completed*` 不翻；`error_reason` 改为**追加**不覆盖 |
+| **提交点之后失败会触发整条流水线重试**（我自己修 #1 时引入的风险） | `committed` 标记：提交点之后只把仍开着的 run 收成与会议一致的终态，然后 raise，**绝不 retry** |
+| **broker 重投递会让已完成的会议整条重跑**（双倍 GPU + 覆盖已落库产物） | 开工时 `is_already_finished(status)` ⇒ 直接跳过，不建 run |
+| 收割器阈值写死 21600（与配置同一个数写两遍） | 从 `celery_app.conf.broker_transport_options` 派生 |
+| broker 消息解析失败仍 `ok=True` ⇒ 可能误判死 | 解析失败 ⇒ `ok=False`，整轮不收割 |
+| 结果后端 `STARTED` 键只在开工时写一次、永不更新 ⇒ 判 alive 会让超时 run 永不收割 | `STARTED` 且不在 broker ⇒ `unknown`（不收割） |
+| **会议级收割会把重试 countdown 期间的会议翻成 error ⇒ 自动恢复再派发一次（双流水线）** | 会议级判活与 run 级同源：读该会议最新 run 的 `task_id` 的结果后端 |
+| `finish_stage` 负 delta 用 `max(0,…)` 静默归零 | 算不出真实耗时就写 `NULL` + warning |
+| 回填脚本 `validate_after` 只校验等价关系，却打印「running 未收尾 0」 | 数量改由 `summarize_open()` 如实给；阶段行按**归一后**的父 run 状态收尾 |
+
+写库（`scripts/backfill_meeting_processing_runs.py --write`）：21 条 run 归一
+（15 `completed→success`、5 `running→error`、1 `cancelled→error`）、2 个卡住的阶段行、1 个会议指针；
+回读 `running` 0 / `started` 0 / 词汇表外 0。alembic 160 四个 CHECK 约束。
+测试：run-lifecycle 组 **123 passed**。
+
+### 28. 知识入库管线（原子认领 / 降级守卫 / 存量回填）
+
+- `knowledge_service._run_analyze_and_embed` 原子认领；`rag_auto_ingest_service.reset_to_pending(clear_analysis=)` 清空前把旧值存进
+  `meta["ingest_prior_analysis"]`（**降级守卫**：LLM 失败时旧摘要不丢）；`reanalyze` 先重置再派发；
+  `admin_kb_monitor` 失败列表含 `partial`；回填脚本补 `storage_mode='drive'` 过滤。
+- 回填（`scripts/backfill_knowledge_ingest.py --write`，30 行真调 LLM）：kb 30 行、drive 缺向量 chunk 70 个、
+  20 行 drive pending、278 行占位垃圾字段。**六个缺口从库中独立回读全部为 0**；
+  备份表 `knowledge_backfill_20261205_backup`(328) / `knowledge_chunks_backfill_20261205_backup`(70)。
+
+### 29. `pending` 只属于 drive 行（kb 行归一 —— 三层保证，不是只回填一次）
+
+kb 行永远不会有缩略图（生成任务与周期任务都硬校验 `storage_mode == 'drive'`），
+却靠列的 `server_default='pending'` 落成 `pending` ⇒ 状态字段在说谎（实测 564 行）。
+只回填挡不住新行继续长出来，所以分三层：
+
+| 层 | 位置 | 覆盖 |
+|---|---|---|
+| ORM | `Knowledge` 上的 `before_insert` / `before_update` 钩子（策略在 `thumbnail_state.enforce_pending_only_for_drive`） | 所有 ORM 写入，含 `extract_to_kb` 的 drive→kb 翻转 |
+| DB | alembic 162 `BEFORE INSERT OR UPDATE` 触发器 | 绕过 ORM 的写入：Core `update()`、psql、`pg_restore --data-only`、迁移 141 的 downgrade |
+| 存量 | `scripts/backfill_thumbnail_state.py --scope kb` | 564 行 → `skipped` |
+
+- **钩子必须挂在模型上**：实测「只导入模型时监听器 0 个，只有导入所有者才注册」，而 API / Celery /
+  测试库（`create_all`，无 DB 触发器）都不保证导入所有者。钩子内**延迟 import** 策略函数，
+  模型层反向依赖服务层保持 0 例（`alembic/env.py` 会 `import app.models`）。
+- **DB 层用触发器而不是 CHECK**：CHECK 会拒绝写入 ⇒ 旧 dump 的 data-only 恢复会整次失败；触发器是归一。
+- 语义：只在 `pending` 时收敛成 `skipped`；`ready`（翻行带过来的真缩略图）与 `failed`（如实留痕）不动。
+  UPDATE 路径只看**已加载**的值，字段未加载（defer / expire）时**不猜**。
+- 回读：非 drive 行 `pending` **0**、形状违规 0、词汇表外 0；drive 行不受影响。
+  生产触发器用「事务内置 pending 再 UPDATE，回滚」实证生效。
+
+### 30. 知识删除收拢到 service（拒绝 drive 行 + purge 缩略图对象）
+
+`DELETE /knowledge/{id}` 此前直接 `db.delete`，而 `KnowledgeService.delete_knowledge` **零调用方** ⇒
+既不校验 `storage_mode`（drive 行能被知识端点硬删 ⇒ kb 孪生成 404 死链 + 对象泄漏），
+也不做那套索引清理（BM25 / kg_entities / Neo4j 引用全部残留），更不碰 MinIO。
+缩略图真能生成之后，「drive 行带着 `ready` 翻成 kb 再被删」会永久留下 `thumbnails/{id}.jpg`。
+
+- 端点只做转发；service 里 **drive 行 raise `ValidationException`（422）**、不存在 raise 404；
+  kb 行在 **commit 之后** purge `thumb_object_name(id)`（只 purge 缩略图，**不碰** `file_path` ——
+  kb 孪生与网盘源共享同一对象）。
+- 前端影响面已核对：两个删除入口的数据都来自 KB 列表端点（硬过滤 `storage_mode='kb'`）。
+- 测试 `tests/test_knowledge_delete_thumbnail_purge.py`（11 例，含端到端 204/422）；
+  与对象回收 / 缩略图 / 知识约束等五组回归 **119 passed**。
+
+### 31. 前端 dist 重建（`DriveDetailRail` 缩略图提示 + `PaperHeader` ingesting 标签）
+
+`npm run build` 两次连续构建 **335 个文件逐字节一致**（W100 确定性）。
+字节级审计：306 个 assets 里 129 个同名文件逐字节相同、177 个换名（175 js + 2 css），
+其中 **172 个纯引用级联**、真正内容变化只有 **5 个**（两处源码改动所在的
+`DesktopDriveView` / `KnowledgeDetailView` 各一对 js+css，加入口 `index.js`）。
+本机 nginx 已在提供新入口 `assets/index-CkK7pOgh.js`。
+
+⚠️ 两个自检探针给过**假结论**，都已在源码注释/测试里订正：
+① 用文本模式读产物会把 `\r\n` 悄悄翻成 `\n` ⇒ 误报「行尾被改写」；
+② 按 8 位 hash 猜 chunk 基名，遇到哈希里带 `-` 的（`index-D-ly4NlY.js`）会拆错 ⇒ 误报「chunk 组成变了」。
+
 ---
 
 ## 二、尚未改造 / 待决
@@ -395,17 +626,34 @@ Server Tests Baseline 出现 **5 个失败**，全部是 `tests/` 里的测试**
 | 事项 | 现状 | 说明 |
 |---|---|---|
 | **前端失败卡片补救入口** | 刻意零按钮（终态设计） | 303/307 证明用户无法自救，只能找运维。若放开必须**直接消费后端 `recovery`**，不要在前端另写判据 |
-| **存量会议 `quality_status` 是否重算** | **dry-run 已出结论：44 场仅 1 场会变**（307 `pass → warn`） | 需 `scripts/reeval_meeting_quality.py --write` 才真写库；属数据操作，等用户决定 |
 
-### B. 已识别但未改
+### B. 已拍板、已完成（2026-12-05 写库并回读）
+
+| 维度 | 拍板方案 | 状态 |
+|---|---|---|
+| **会议处理运行生命周期** | 归一 + 收割器 + 启用重试 | ✅ 见 §27；写库 + alembic 160；测试 123 passed |
+| **知识入库管线** | 合并为一条管线并回填 | ✅ 见 §28；30 行真调 LLM，六个缺口从库中独立回读归零 |
+| **缩略图链路** | 单一所有者 + 真实生成 | ✅ 见 §26 / §29；17 行真生成，564 行 kb 归一 |
+| **知识删除** | 收拢到 service + purge 缩略图对象 | ✅ 见 §30；五组回归 119 passed |
+
+### C. 已识别但未改
 
 | 事项 | 位置 | 说明 |
 |---|---|---|
 | 会议通知能力不存在 | `notification_service.py` | 2026-10-13 主指挥裁定不做；`FileMention.file_id` FK 指向 `knowledge.id`，会议进不去。自动恢复因此用**定时扫描**替代「失败通知触发」 |
-| `upload_status` 仍有端点直写 | `meeting_recording.py` | `uploading` / `failed` / `never_uploaded` / `cancelled` 四种状态迁移未收敛进 `meeting_audio`（`apply_audio_ready` 只管 `completed`） |
 | 其它界面已系统扫过一轮 | `web/src/views/**` | 已做全量孤儿扫描（views + composables/api/components/utils/stores）。**路由健康度已验证**：16 组 `resolveMobileComponent` + 8 个动态 import 全部能解析到文件，无白屏路由 |
 | `ensure_faststart_async` 死函数 | `app/services/faststart.py` | 两条路径改用 `await run_faststart` 后已无生产调用方；定义保留（模块公开 API） |
-| 声纹 / RAG / 其它模块 | — | 本轮未审查 |
+| 会议 265 分片计数自相矛盾 | `meetings` | `last_chunk_index=5085` / `total_chunks=51`；回填脚本只报告不改（不能用「整段 1 块」去掩盖） |
+| 23 行 run 指向已不存在的会议 | `meeting_processing_runs` | 库里没有这个外键；只报告不删 |
+| 结果后端里滞留的 STARTED 键 | Redis `celery-task-meta-*` | 任务早已不在跑，`date_done=None` 的键会一直留着。收割器已把 `STARTED` 当 `unknown`（不收割），**滞留键本身没有清理** |
+| 会议 252 / 85 的录音不在存储里 | MinIO `recordings/` | 全库唯一的无主对象属于已删除的会议 285 ⇒ 这两场的录音是真的丢了 |
+| **65 行 drive `done` 却 0 chunk** | `knowledge`（`storage_mode='drive'`） | 按唯一判据 `finalize_drive_ingest_state`（0 chunk ⇒ `failed`）它们应是 `failed`。实测**改前就是这样**（本轮回填没动它们），其中 13 行有带 chunk 的 kb 孪生仍可检索、52 行两边都没有 ⇒ 状态字段在说谎，**未改**（要改得先决定这 52 行算什么） |
+| **275 行缩略图 `failed` 全是 pptx** | `knowledge` | 2026-10-10 10:02:02–07 这 5 秒内被一次性写入（不是任务写的）；回填刻意不动它们。现在生成链路已修好，它们**本该能生成** ⇒ 要重试需人工显式 `reset_to_pending`（走所有者），再由周期任务接手 |
+| **生产库已在 alembic 162，git 里最新只到 158** | `alembic/versions/159~162` | 四个迁移文件未入库 ⇒ 换机 / 重建环境会缺约束与触发器。**提交前不要删这四个文件** |
+| **本轮全部改动尚未提交** | 工作区 | 含 dist 重建（`index-CkK7pOgh.js`）。提交顺序按 W100：先源码 → `npm run build` → 再提 dist（否则那次提交上重建不恒等，`BUILD_TIMESTAMP` 会滞后一个源码提交） |
+| **一条无效 `# noqa` 指令** | `tests/test_session_context.py:374` | `# noqa:` 后没跟规则码 ⇒ ruff 0.16 报 warning（门禁仍 exit 0）。未改 |
+| 2026-12-05 之前几轮的纪律尚未写进 CLAUDE.md | `CLAUDE.md` | 音频单一所有者 AST 守卫、nginx 云/本地分离、其它发行版保护、删除函数从未生效 —— 仍待补写。**本轮（2026-12-05）的六条已补**：类 20.271 静态门缺失 / 20.272 提交点之后不得重试 / 20.273 只写一次的键不可当活 / 20.274 `server_default` 也是写入者 / 20.275 钩子挂在必加载层 / 20.276 判据探针必须圈界 |
+| 声纹 / 其它模块 | — | 本轮未审查 |
 
 ---
 
@@ -421,3 +669,36 @@ MSYS_NO_PATHCONV=1 docker exec -w /app microbubble-agent-app-1 \
 
 **改后端代码必须重启容器**（类 20.259）：`app/` 是 bind mount，磁盘文件立即更新
 但运行中的 Python 进程仍持有旧模块。
+
+**容器内跑测试的三个已知环境缺口**（不是代码缺陷，别当回归）：
+
+| 现象 | 原因 | 处置 |
+|---|---|---|
+| `tests/test_drive_to_kb_e2e.py` 全 file error | 它的 fixture 硬编码 `localhost:5433`（docstring 自述「本地测试栈」），容器里只有 `db:5432` | 用 `-e TEST_DATABASE_URL=<可达的测试库地址>` 且**不带** `SKIP_DB_SETUP`（让 conftest 建表）⇒ 实测 15 passed |
+| `test_static_guard.py` 4 例 skip | 容器里没装 ruff | 宿主 ruff 0.16.10 / CI 钉的 0.8.4 均已跑通全仓 |
+| 21 例 MinIO 集成用例 skip | 容器内无 `localhost:9000` | 需要时单独起环境 |
+
+**回归报告纪律**（本轮踩过）：`pytest … | tail -N` 会把 `SKIPPED` 行截掉，
+而退出码在管道截断时仍可能是 0 ⇒ 报告前必须落盘完整输出并读计数行 + `-rs` 的 skip 原因。
+
+**本轮可复跑的验证命令**：
+
+```bash
+# 静态门（CI 钉的版本）
+pip install --target /tmp/ruff084 ruff==0.8.4 && PYTHONPATH=/tmp/ruff084 python -m ruff check --no-cache --statistics .
+
+# 缩略图 / kb 归一状态（只读）
+MSYS_NO_PATHCONV=1 docker exec -w /app -e PYTHONPATH=/app microbubble-agent-app-1 \
+  python scripts/backfill_thumbnail_state.py --scope all
+
+# 收割器 dry-run（只读，不写库）
+MSYS_NO_PATHCONV=1 docker exec -w /app -e PYTHONPATH=/app microbubble-agent-app-1 \
+  python -c "from app.services.meeting_run_reaper import reap_stale_meeting_runs; print(reap_stale_meeting_runs(dry_run=True))"
+
+# run-lifecycle 测试组
+MSYS_NO_PATHCONV=1 docker exec -w /app -e PYTHONPATH=/app -e SKIP_DB_SETUP=1 microbubble-agent-app-1 \
+  python -m pytest tests/test_meeting_run_reaper.py tests/test_meeting_retry_passthrough.py \
+  tests/test_meeting_processing_backfill.py tests/test_meeting_processing_single_owner.py \
+  tests/test_meeting_processing_latency.py tests/test_meeting_pipeline_status_mapping.py \
+  tests/test_meeting_quality_gate_regressions.py -q -p no:cacheprovider
+```

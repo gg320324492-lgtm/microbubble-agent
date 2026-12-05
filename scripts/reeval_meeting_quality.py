@@ -31,6 +31,7 @@
 import argparse
 import asyncio
 import sys
+from datetime import datetime
 
 sys.path.insert(0, "/app")
 
@@ -113,16 +114,25 @@ async def main():
                     m.id, old, qa["issue_codes"]), flush=True)
 
             if args.write and old != qa["status"]:
-                bk = "meeting_%d_backup_pre_quality_reeval" % m.id
-                await db.execute(sqlt("DROP TABLE IF EXISTS %s" % bk))
+                # 2026-12-04: 备份表名带日期，且**绝不 DROP 已存在的表**。
+                # 旧实现先 `DROP TABLE IF EXISTS meeting_<id>_backup_pre_quality_reeval`
+                # 再建 ⇒ 第二次重算会静默覆盖第一次留下的前态，备份退化成「只有最后一次」。
+                # 实测本库已有 22 张这种表（含 12/85/137），覆盖即丢历史。
+                # 现在同名表存在时 CREATE 会直接报错 ⇒ 天然 fail-loud，由人决定怎么办。
+                bk = "meeting_%d_backup_pre_quality_reeval_%s" % (
+                    m.id, datetime.now().strftime("%Y%m%d"))
                 await db.execute(sqlt("CREATE TABLE %s AS SELECT * FROM meetings WITH NO DATA" % bk))
                 await db.execute(sqlt("INSERT INTO %s SELECT * FROM meetings WHERE id = :i" % bk),
                                  {"i": m.id})
                 m.quality_status = qa["status"]
                 if run is not None:
-                    run.metrics = {**(run.metrics or {}),
-                                   "quality": qa["metrics"],
-                                   "quality_issues": qa["issues"]}
+                    # 2026-12-05: run.metrics 只有 meeting_processing_service 能写
+                    # （本脚本此前是第三个裸写入方 ⇒ 同一个键三种形状，类 20.250 ⑤）
+                    from app.services.meeting_processing_service import MeetingProcessingService
+                    await MeetingProcessingService(db).update_run_metrics(
+                        run,
+                        {"quality": qa["metrics"], "quality_issues": qa["issues"]},
+                    )
                 await db.commit()
         print("[q] 共 %d 场, 状态会变 %d 场%s" % (
             len(meetings), changed, " (已写库)" if args.write else " (仅报告)"))

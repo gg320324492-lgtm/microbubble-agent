@@ -169,6 +169,25 @@ async def upload_audio(
         fallback_bytes=file_data, caller="upload-audio",
     )
     if media_dur is None or media_dur <= 0:
+        # 2026-12-04: 拒绝时必须把刚写进 MinIO 的对象删掉。
+        # 时长校验只能在对象上传之后做（探测顺序是 remux → 下载 → ffprobe，
+        # 见 meeting_audio.probe_duration_after_remux），所以 400 发生时对象已经落盘；
+        # 不删它就成了没人认领的孤儿。实测 `recordings/90fd805a…webm`（16MB / 998s）
+        # 就是 2026-11-29 会议 285 的一次 upload-audio 被 400 拒绝后留下的，
+        # 会议随后被删除，对象至今无人清理。
+        orphan = upload_result.get("object_name")
+        # 删除失败必须只影响「日志与告警」，不能把给用户的 400 变成 500：
+        # 用户该看到的仍是「这个文件无法解析时长」，清理是服务端自己的事。
+        try:
+            removed = await file_service.delete_objects_async([orphan])
+        except Exception as cleanup_err:  # noqa: BLE001 — 清理失败不改变对用户的答复
+            removed = 0
+            logger.warning(f"一次性上传被拒后清理对象异常 (会议 {meeting_id}): {cleanup_err}")
+        if removed != 1:
+            logger.warning(
+                f"一次性上传被拒但对象未能删除 (会议 {meeting_id}): object={orphan}, "
+                f"removed={removed} —— 需要人工清理"
+            )
         raise HTTPException(
             status_code=400,
             detail=f"录音文件无法解析有效时长 (duration={media_dur})，请换完整录音文件重试",
@@ -461,9 +480,14 @@ async def merge_chunks_endpoint(
     )
 
     if preserve_chunks:
+        # 2026-12-04: expected_sec 可能为 None（recording_started_at 缺失）。
+        # 今天 should_preserve_chunks 对空期望值恒返回 False，所以走不到这里；
+        # 但若哪天规则放宽，这行会在**合并已提交之后**抛 TypeError ⇒ 端点 500
+        # 而客户端看到的是"合并失败"，与事实相反。日志不许成为故障源。
         logger.warning(
             f"[merge] 会议 {meeting_id} 合并产物 {meeting.media_duration_seconds}s "
-            f"明显短于录音区间 {expected_sec:.0f}s ⇒ 保留分片不删（防 265 类事故）"
+            f"明显短于录音区间 {expected_sec if expected_sec is not None else '未知'}s "
+            f"⇒ 保留分片不删（防 265 类事故）"
         )
     else:
         # 顺手清掉 chunks
@@ -472,6 +496,21 @@ async def merge_chunks_endpoint(
             logger.info(f"会议 {meeting_id} 合并后清理 {deleted} 个 chunk")
         except Exception as e:
             logger.warning(f"清理 chunk 失败 (会议 {meeting_id}): {e}")
+
+        # 2026-12-04: staging（整段重传）合并成功后，分片计数必须落成「整段 1 块」。
+        # staging 上传按设计**不碰实时分片计数**（见 upload_audio_chunk 的 staging 分支），
+        # 而实时分片此时已被删除 ⇒ 若不补这一笔，会议就停在
+        # `completed + last_chunk_index=-1 / total_chunks=NULL` —— 正是 upload_audio
+        # 注释里称为「矛盾状态」的组合（实测会议 272/273 就是这样留下的）。
+        # 只在实时分片确实被删掉时改：preserve_chunks 分支里实时分片是保留下来的
+        # 最后证据，计数必须继续描述它们。
+        if source == "staging":
+            mark_oneshot_uploaded(meeting)
+            # 显式提交：计数描述的是「实时分片已删、库里只剩一个完整音频」这个
+            # **此刻**的状态。上一次提交发生在删分片之前，不能替它兜底；
+            # 也不能依赖请求结束时依赖注入的隐式提交 —— auto_stop 路径里
+            # stop_recording 抛异常会让整个请求回滚，计数就又丢了。
+            await db.commit()
 
         # staging 是这次整段重传的中间产物；只有合并成功且产物完整时才清理
         try:

@@ -56,6 +56,7 @@ async def main() -> int:
     from sqlalchemy import select
     from app.core.celery_db import create_celery_engine_and_session
     from app.models.meeting import Meeting
+    from app.services.meeting_transcript import display_entries
 
     if args.token_only:
         from app.core.security import create_access_token
@@ -120,11 +121,12 @@ async def main() -> int:
                     lines.append(f"{i}. {d}")
                 lines.append("")
 
-            segs = m.transcript_polished or m.transcript or []
-            if segs and args.max_segments:
-                segs = segs[: args.max_segments]
+            # 2026-12-04: 读转录走唯一形状权威（polished 优先、回退 raw，各自按自己语义取正文）
+            all_segs = display_entries(m)
+            segs = all_segs[: args.max_segments] if args.max_segments else all_segs
             if segs:
-                lines.append(f"## 转录正文（{'前 ' + str(len(segs)) + ' 段' if args.max_segments and len(m.transcript or []) > args.max_segments else '全部'}）")
+                truncated = bool(args.max_segments) and len(all_segs) > args.max_segments
+                lines.append(f"## 转录正文（{'前 ' + str(len(segs)) + ' 段' if truncated else '全部'}）")
                 lines.append("")
                 for s in segs:
                     ts = sec_to_hms(s.get("start"))

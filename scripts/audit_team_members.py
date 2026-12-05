@@ -35,9 +35,8 @@ async def main():
         print(f"Test accounts: {len(test)}")
         for e in test[:10]:
             print(f"  {e}")
-        print(f"\nNull backfill wechat (placeholder, still need fill): {len(null_backfill)}")
-        for e in null_backfill[:5]:
-            print(f"  {e}")
+        # 2026-12-05: 原先这里打印 null_backfill（从未定义的变量，wechat 列已随
+        # alembic 139 删除）⇒ 跑到这里必 NameError，整份审计打印不出来。
         print(f"\nReal members WITHOUT research_area: {len(real_no_ra)}")
         for e in real_no_ra[:15]:
             print(f"  {e}")

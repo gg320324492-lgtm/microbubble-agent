@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>任务 — MicroBubble Agent 设计稿</title>
+<link rel="stylesheet" href="assets/css/tokens.css">
+<link rel="stylesheet" href="assets/css/base.css">
+<link rel="stylesheet" href="assets/css/components.css">
+</head>
+<body>
+
+<div class="progress" id="progress" aria-hidden="true"></div>
+<div class="gridlines" id="gridlines" aria-hidden="true">
+  <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+</div>
+
+<div class="draftbar">
+  <span>设计稿 · Design draft v1</span>
+  <span class="right">未发布 · Not published</span>
+  <a class="right" href="index.html">← 设计系统总览</a>
+</div>
+
+<div class="app">
+
+  <!-- ================= RAIL ================= -->
+  <aside class="rail">
+    <div class="rail__brand">
+      <span class="rail__mark"></span>
+      <div>
+        <div class="rail__name">MicroBubble</div>
+        <div class="rail__sub">微纳米气泡课题组</div>
+      </div>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">工作台 Workspace</div>
+      <a class="rail__link" href="dashboard.html"><span class="n">01</span><span>仪表盘</span></a>
+      <a class="rail__link" href="chat.html"><span class="n">02</span><span>Agent 对话</span></a>
+      <a class="rail__link" href="workspace.html"><span class="n">03</span><span>研究项目</span></a>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">知识 Knowledge</div>
+      <a class="rail__link" href="knowledge.html"><span class="n">04</span><span>知识库</span><span class="count">128</span></a>
+      <a class="rail__link" href="meetings.html"><span class="n">05</span><span>会议</span><span class="count">2</span></a>
+      <a class="rail__link" href="drive.html"><span class="n">06</span><span>文件空间</span></a>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">任务 Tasks</div>
+      <a class="rail__link is-active" href="tasks.html"><span class="n">07</span><span>任务</span><span class="count">7</span></a>
+    </div>
+
+    <div class="rail__foot">
+      <div class="row gap-10">
+        <span class="avatar avatar--ink">GA</span>
+        <div class="grow">
+          <div style="font-size:.8125rem;font-weight:500">课题组 · 20 人</div>
+          <div class="xs ink-faint">管理员 Admin</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ================= MAIN ================= -->
+  <div class="main">
+    <div class="topbar">
+      <div class="topbar__crumb">
+        <strong>任务</strong>
+        <span class="sep">/</span>
+        <span class="ink-muted">课题组</span>
+      </div>
+      <div class="topbar__tools">
+        <span class="label hide-sm">2026-10-28 周三 19:20</span>
+        <button class="btn btn--ghost btn--sm btn--icon" aria-label="搜索">⌕</button>
+        <span class="avatar avatar--accent">GA</span>
+      </div>
+    </div>
+
+    <div class="page">
+
+      <div class="page__head">
+        <div>
+          <div class="page__eyebrow"><span class="label">TASKS · 课题组协作</span></div>
+          <h1 class="h1">任务<span class="accent">.</span></h1>
+          <p class="sm" style="margin-top:6px">全部成员可见全部任务；旧 todo 与 in_progress 已合并为「进行中」。</p>
+        </div>
+        <div class="page__actions">
+          <button class="btn btn--ghost btn--sm">回收站</button>
+          <button class="btn btn--sm">新建任务</button>
+        </div>
+      </div>
+
+      <!-- KPI -->
+      <section class="grid" style="row-gap:24px" data-rv>
+        <div class="stat" style="grid-column:span 3"><div class="stat__n num">7</div><div class="label stat__k">进行中</div></div>
+        <div class="stat stat--accent" style="grid-column:span 3"><div class="stat__n num">3</div><div class="label stat__k">今日到期</div></div>
+        <div class="stat" style="grid-column:span 3"><div class="stat__n num">12</div><div class="label stat__k">本周完成</div></div>
+        <div class="stat stat--muted" style="grid-column:span 3"><div class="stat__n num">4</div><div class="label stat__k">回收站 · 3 天后清除</div></div>
+      </section>
+
+      <!-- 工具条 -->
+      <div class="toolbar" style="margin-top:clamp(26px,3vw,46px)">
+        <div class="tabs">
+          <button class="is-active">全部</button>
+          <button>进行中</button>
+          <button>已完成</button>
+          <button>我负责的</button>
+        </div>
+        <select class="select" style="width:150px">
+          <option>按项目筛选</option>
+          <option>超声强化传质</option>
+          <option>微气泡稳定性</option>
+          <option>水处理中试</option>
+        </select>
+        <select class="select" style="width:132px">
+          <option>按优先级</option>
+          <option>紧急 → 最低</option>
+          <option>按截止时间</option>
+          <option>按创建时间</option>
+        </select>
+        <input class="input" type="text" placeholder="搜索任务、负责人…" style="width:210px">
+        <div class="row gap-6 right">
+          <button class="btn btn--sm">表格</button>
+          <button class="btn btn--ghost btn--sm">看板</button>
+        </div>
+      </div>
+
+      <div class="grid" style="row-gap:26px">
+
+        <!-- ================= LEFT ================= -->
+        <div style="grid-column:span 8">
+
+          <div class="panel" data-rv>
+            <div class="panel__head">
+              <div class="row gap-14">
+                <span class="panel__title">任务清单</span>
+                <span class="label num">9 条</span>
+              </div>
+              <a class="link label" href="#">批量编辑 →</a>
+            </div>
+            <div class="panel__body" style="padding:0 18px">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th>No.</th>
+                    <th>任务</th>
+                    <th>负责人</th>
+                    <th>优先级</th>
+                    <th>状态</th>
+                    <th class="col-r">截止倒计时</th>
+                    <th class="col-r">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="col-n">01</td>
+                    <td>
+                      <div class="tbl__name">补测 50 nm 气泡粒径分布重复性</div>
+                      <div class="tbl__sub">实验记录 · 关联项目「超声强化传质」</div>
+                    </td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">LY</span><span class="xs ink-muted">李昀</span></div></td>
+                    <td><span class="tag tag--warning">高</span></td>
+                    <td><span class="tag tag--info">进行中</span></td>
+                    <td class="col-r num">今日 18:00</td>
+                    <td class="col-r"><button class="btn btn--line btn--sm">编辑</button></td>
+                  </tr>
+
+                  <tr>
+                    <td class="col-n">02</td>
+                    <td>
+                      <div class="tbl__name">复核 10 月 ζ 电位与溶解氧相关性</div>
+                      <div class="tbl__sub">数据分析 · 关联项目「微气泡稳定性」</div>
+                    </td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">JL</span><span class="xs ink-muted">蒋芦笛</span></div></td>
+                    <td><span class="tag tag--danger">紧急</span></td>
+                    <td><span class="tag tag--info">进行中</span></td>
+                    <td class="col-r"><span class="tag tag--danger num">逾期 2d</span></td>
+                    <td class="col-r"><button class="btn btn--line btn--sm">编辑</button></td>
+                  </tr>
+
+                  <tr>
+                    <td class="col-n">03</td>
+                    <td>
+                      <div class="tbl__name">整理第 259 次组会待办事项</div>
+                      <div class="tbl__sub">会议纪要 · 已入库 12 条决议</div>
+                    </td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">ZW</span><span class="xs ink-muted">王天志</span></div></td>
+                    <td><span class="tag tag--accent">中</span></td>
+                    <td><span class="tag tag--info">进行中</span></td>
+                    <td class="col-r num">今日 18:00</td>
+                    <td class="col-r"><button class="btn btn--line btn--sm">编辑</button></td>
+                  </tr>
+
+                  <tr>
+                    <td class="col-n">04</td>
+                    <td>
+                      <div class="tbl__name">上传 10 月超声空化实验原始数据</div>
+                      <div class="tbl__sub">文件 · 附件缺失 · 待设备联机导出</div>
+                    </td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">CZ</span><span class="xs ink-muted">陈泽</span></div></td>
+                    <td><span class="tag tag--warning">高</span></td>
+                    <td><span class="tag tag--info">进行中</span></td>
+                    <td class="col-r num">10-29 10:00</td>
+                    <td class="col-r"><button class="btn btn--line btn--sm">编辑</button></td>
+                  </tr>
+
+                  <tr>
+                    <td class="col-n">05</td>
+                    <td>
+                      <div class="tbl__name">声纹库补录 6 名新成员样本</div>
+                      <div class="tbl__sub">系统 · ERes2Net 声纹注册</div>
+                    </td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">ZY</span><span class="xs ink-muted">张守一</span></div></td>
+                    <td><span class="tag tag--accent">中</span></td>
+                    <td><span class="tag tag--info">进行中</span></td>
+                    <td class="col-r num">10-30 15:00</td>
+                    <td class="col-r"><button class="btn btn--line btn--sm">编辑</button></td>
+                  </tr>
+
+                  <tr>
+                    <td class="col-n">06</td>
+                    <td>
+                      <div class="tbl__name">公式库「传质与溶解」分类校验</div>
+                      <div class="tbl__sub">系统 · 6 大类 24 子分类</div>
+                    </td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm avatar--accent">AG</span><span class="xs ink-muted">Agent</span></div></td>
+                    <td><span class="tag tag--mute">低</span></td>
+                    <td><span class="tag tag--info">进行中</span></td>
+                    <td class="col-r num">11-01</td>
+                    <td class="col-r"><button class="btn btn--line btn--sm">编辑</button></td>
+                  </tr>
+
+                  <tr>
+                    <td class="col-n">07</td>
+                    <td>
+                      <div class="tbl__name">知识库矛盾条目健康检查</div>
+                      <div class="tbl__sub">系统 · 每日 02:00 自动</div>
+                    </td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm avatar--accent">AG</span><span class="xs ink-muted">Agent</span></div></td>
+                    <td><span class="tag tag--mute">低</span></td>
+                    <td><span class="tag tag--info">进行中</span></td>
+                    <td class="col-r num">11-02</td>
+                    <td class="col-r"><button class="btn btn--line btn--sm">编辑</button></td>
+                  </tr>
+
+                  <tr>
+                    <td class="col-n">08</td>
+                    <td>
+                      <div class="tbl__name">撰写《微纳米气泡粒径表征方法》综述</div>
+                      <div class="tbl__sub">文献 · 待投稿 · 目标期刊《化工学报》</div>
+                    </td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">ZW</span><span class="xs ink-muted">王天志</span></div></td>
+                    <td><span class="tag tag--accent">中</span></td>
+                    <td><span class="tag tag--success">已完成</span></td>
+                    <td class="col-r num ink-faint">10-20</td>
+                    <td class="col-r"><button class="btn btn--line btn--sm">编辑</button></td>
+                  </tr>
+
+                  <tr>
+                    <td class="col-n">09</td>
+                    <td>
+                      <div class="tbl__name">采购 DLS 流通池更换件</div>
+                      <div class="tbl__sub">设备 · 待审批 · 卡在采购流程</div>
+                    </td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">SM</span><span class="xs ink-muted">孙铭</span></div></td>
+                    <td><span class="tag tag--warning">高</span></td>
+                    <td><span class="tag tag--danger">阻塞</span></td>
+                    <td class="col-r"><span class="tag tag--danger num">逾期 5d</span></td>
+                    <td class="col-r"><button class="btn btn--line btn--sm">编辑</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="panel__foot row-between gap-10">
+              <span class="sm">共 9 条 · 7 条进行中 · 状态已统一为「进行中」</span>
+              <span class="label num">第 1 / 1 页</span>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- ================= RIGHT ================= -->
+        <div style="grid-column:span 4">
+
+          <div class="panel" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">今日提醒</span>
+              <span class="tag tag--accent">3 项</span>
+            </div>
+            <div class="panel__body" style="padding:0 18px">
+              <div class="list">
+                <div class="list__row">
+                  <div class="num h3" style="width:74px;flex:0 0 auto">17:30:00</div>
+                  <div class="grow">
+                    <div class="list__title">提交 10 月超声功率标定表</div>
+                    <div class="list__meta">提前 30 分钟 · 企业微信 · 王天志</div>
+                  </div>
+                </div>
+                <div class="list__row">
+                  <div class="num h3" style="width:74px;flex:0 0 auto">19:00:00</div>
+                  <div class="grow">
+                    <div class="list__title">ζ 电位复测数据上传</div>
+                    <div class="list__meta">到期提醒 · 站内 · 李昀</div>
+                  </div>
+                </div>
+                <div class="list__row">
+                  <div class="num h3" style="width:74px;flex:0 0 auto">21:00:00</div>
+                  <div class="grow">
+                    <div class="list__title">第 260 次组会纪要确认</div>
+                    <div class="list__meta">到期提醒 · 邮件 · 蒋芦笛</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="panel__foot">
+              <span class="sm">Redis 精确调度 · 秒级精度 · 队列延迟 &lt; 50 ms</span>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">紧急度分布</span>
+              <span class="label num">5 级</span>
+            </div>
+            <div class="panel__body">
+              <div class="stack gap-14">
+                <div>
+                  <div class="row-between"><span class="sm">紧急</span><span class="label num">1</span></div>
+                  <div class="meter meter--danger" style="margin-top:6px"><span style="width:11%"></span></div>
+                </div>
+                <div>
+                  <div class="row-between"><span class="sm">高</span><span class="label num">3</span></div>
+                  <div class="meter meter--warning" style="margin-top:6px"><span style="width:33%"></span></div>
+                </div>
+                <div>
+                  <div class="row-between"><span class="sm">中</span><span class="label num">3</span></div>
+                  <div class="meter meter--accent" style="margin-top:6px"><span style="width:33%"></span></div>
+                </div>
+                <div>
+                  <div class="row-between"><span class="sm">低</span><span class="label num">2</span></div>
+                  <div class="meter meter--success" style="margin-top:6px"><span style="width:22%"></span></div>
+                </div>
+                <div>
+                  <div class="row-between"><span class="sm">最低</span><span class="label num">0</span></div>
+                  <div class="meter meter--success" style="margin-top:6px"><span style="width:0%"></span></div>
+                </div>
+              </div>
+              <div class="sm" style="margin-top:16px">全部成员共 9 条任务 · 最多并行 5 项</div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- ================= 回收站 ================= -->
+      <div class="panel" style="margin-top:clamp(26px,3vw,46px)" data-rv>
+        <div class="panel__head">
+          <div class="row gap-14">
+            <span class="panel__title">回收站 · 3 天后自动清除</span>
+            <span class="label num">4 项 · 软删除 · 显示最近 3 项</span>
+          </div>
+          <a class="link label" href="#">清除策略 →</a>
+        </div>
+        <div class="panel__body" style="padding:0 18px">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>已删除任务</th>
+                <th>删除时间</th>
+                <th>恢复倒计时</th>
+                <th class="col-r">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <div class="tbl__name">第 258 次组会待办事项整理</div>
+                  <div class="tbl__sub">会议纪要 · 已完成 · 创建人 王天志</div>
+                </td>
+                <td><span class="num ink-muted">10-26 14:02</span></td>
+                <td>
+                  <div class="row gap-14">
+                    <span class="num" style="width:104px;flex:0 0 auto">剩余 2d 06h</span>
+                    <div class="meter meter--danger" style="width:160px;flex:0 0 auto"><span style="width:75%"></span></div>
+                  </div>
+                </td>
+                <td class="col-r">
+                  <div class="row gap-6" style="justify-content:flex-end">
+                    <button class="btn btn--ghost btn--sm">恢复</button>
+                    <button class="btn btn--ghost btn--sm">永久删除</button>
+                  </div>
+                </td>
+              </tr>
+
+              <tr>
+                <td>
+                  <div class="tbl__name">旧版 zeta 电位计算脚本</div>
+                  <div class="tbl__sub">文件 · 已被新公式库取代 · 创建人 李昀</div>
+                </td>
+                <td><span class="num ink-muted">10-27 09:41</span></td>
+                <td>
+                  <div class="row gap-14">
+                    <span class="num" style="width:104px;flex:0 0 auto">剩余 1d 11h</span>
+                    <div class="meter meter--danger" style="width:160px;flex:0 0 auto"><span style="width:48%"></span></div>
+                  </div>
+                </td>
+                <td class="col-r">
+                  <div class="row gap-6" style="justify-content:flex-end">
+                    <button class="btn btn--ghost btn--sm">恢复</button>
+                    <button class="btn btn--ghost btn--sm">永久删除</button>
+                  </div>
+                </td>
+              </tr>
+
+              <tr>
+                <td>
+                  <div class="tbl__name">重复上传的粒径原始数据</div>
+                  <div class="tbl__sub">文件 · 与 10-27 版本重复 · 创建人 陈泽</div>
+                </td>
+                <td><span class="num ink-muted">10-28 08:15</span></td>
+                <td>
+                  <div class="row gap-14">
+                    <span class="num" style="width:104px;flex:0 0 auto">剩余 18h 22m</span>
+                    <div class="meter meter--danger" style="width:160px;flex:0 0 auto"><span style="width:25%"></span></div>
+                  </div>
+                </td>
+                <td class="col-r">
+                  <div class="row gap-6" style="justify-content:flex-end">
+                    <button class="btn btn--ghost btn--sm">恢复</button>
+                    <button class="btn btn--ghost btn--sm">永久删除</button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="panel__foot row-between gap-10">
+          <span class="sm">全部成员可见；仅创建人、负责人与管理员可编辑、删除与恢复。Celery 每 30 分钟扫描一次到期条目并自动清除。</span>
+          <span class="label num">下次扫描 20:00</span>
+        </div>
+      </div>
+
+    </div>
+
+    <footer class="foot">
+      <span>MicroBubble Agent · 设计稿 v1 · 任务</span>
+      <span class="right">© 2026 微纳米气泡课题组</span>
+      <button class="btn btn--ghost btn--sm" id="gridToggle">显示网格 Show grid</button>
+    </footer>
+  </div>
+</div>
+
+<script src="assets/js/showcase.js" defer></script>
+</body>
+</html>

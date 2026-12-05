@@ -1,4 +1,4 @@
-"""v28 step 2: 论文图片结构化字段（vision model 输出）
+r"""v28 step 2: 论文图片结构化字段（vision model 输出）
 
 为 knowledge_images 表加 10 个字段，让后端视觉模型输出能被持久化：
 

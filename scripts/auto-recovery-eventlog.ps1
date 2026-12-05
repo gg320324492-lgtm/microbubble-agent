@@ -183,8 +183,20 @@ try {
         exit 3
     }
 
-    $bashOutput = & $BASH_EXE $RECOVERY_SCRIPT 2>&1
-    $bashRC = $LASTEXITCODE
+    # 2026-12-04: Git Bash 以 UTF-8 输出中文, 而 PS 5.1 按控制台 OEM 代码页（本机 GBK）
+    # 解码原生命令输出 ⇒ 失败时唯一能定位问题的 bash_output_tail 整段乱码
+    # （实测 2026-12-04 18:22 那次: "Step 2: 琛?.env"）。只在这一处临时改解码口径, 结束即还原。
+    $prevConsoleOut = [Console]::OutputEncoding
+    $prevPipeOut = $OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.Encoding]::UTF8
+        $OutputEncoding = [Text.Encoding]::UTF8
+        $bashOutput = & $BASH_EXE $RECOVERY_SCRIPT 2>&1
+        $bashRC = $LASTEXITCODE
+    } finally {
+        [Console]::OutputEncoding = $prevConsoleOut
+        $OutputEncoding = $prevPipeOut
+    }
     Write-Log "INFO" "Recovery script finished" @{ rc = $bashRC; output_lines = ($bashOutput | Measure-Object).Count }
 
     if ($bashRC -eq 0) {

@@ -20,10 +20,15 @@
 import argparse
 import json
 import subprocess
+import sys
 import wave
 from pathlib import Path
 
 import numpy as np
+
+# 2026-12-04: 转录形状的唯一权威（纯模块，无重依赖）
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from app.services.meeting_transcript import normalize_polished_transcript  # noqa: E402
 
 BASE = Path(r"E:\microbubble-agent")
 AUDIO_DIR = BASE / "data" / "meeting-audio-2026-06-27"
@@ -96,9 +101,11 @@ def process_meeting(meeting_id: int, audio_path: Path, out_dir: Path,
     entries = fetch_polished(meeting_id)
     if not entries:
         return {"meeting": meeting_id, "error": "no polished transcript"}
-    entries = [e for e in entries if isinstance(e, dict) and e.get("ts") is not None
-               and e.get("text")]
-    entries.sort(key=lambda e: e["ts"])
+    # 2026-12-04: 读转录走唯一形状权威。原先写死 e["ts"] —— 存量数据归一后
+    # 起点只在 `start` 键下 ⇒ 这里会**静默拿到 0 条**（不报错，只是没产出）。
+    entries = normalize_polished_transcript(entries)
+    entries = [e for e in entries if e["start"] is not None and e["text"]]
+    entries.sort(key=lambda e: e["start"])
     print(f"[{meeting_id}] polished 条目: {len(entries)}")
 
     y = decode_16k(audio_path)
@@ -114,12 +121,12 @@ def process_meeting(meeting_id: int, audio_path: Path, out_dir: Path,
         if is_junk(text):
             skipped += 1
             continue
-        t0 = max(0.0, float(e["ts"]) - PAD)
-        # 段末: 下一相邻条目 ts; 若间隔过大 (>6s) 按语速估算
+        t0 = max(0.0, float(e["start"]) - PAD)
+        # 段末: 下一相邻条目起点; 若间隔过大 (>6s) 按语速估算
         if i + 1 < len(entries):
-            t_next = float(entries[i + 1]["ts"])
+            t_next = float(entries[i + 1]["start"])
             est = len(re.sub(r"[，。！？、；：\s,]", "", text)) / CPS
-            t1 = t0 + PAD * 2 + (min(t_next - float(e["ts"]), max(est, 1.0)))
+            t1 = t0 + PAD * 2 + (min(t_next - float(e["start"]), max(est, 1.0)))
         else:
             t1 = t0 + PAD * 2 + len(re.sub(r"[，。！？、；：\s,]", "", text)) / CPS
         dur = t1 - t0
@@ -142,7 +149,7 @@ def process_meeting(meeting_id: int, audio_path: Path, out_dir: Path,
                             "content": text}],
         }, ensure_ascii=False, indent=1), encoding="utf-8")
         manifest.append({"file": f"{n}.wav", "sec": round(dur, 1),
-                         "speaker": e.get("speaker"), "ts": e["ts"]})
+                         "speaker": e.get("speaker"), "ts": e["start"]})
         n += 1
         kept += 1
 

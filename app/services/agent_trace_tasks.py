@@ -15,9 +15,9 @@ import json
 import logging
 from typing import Any
 
-from app.config import settings
+from celery.exceptions import Retry
+
 from app.core.celery import celery_app
-from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger("microbubble.agent_trace")
 
@@ -88,11 +88,20 @@ def persist_trace_task(self, trace_dict: dict):
             return trace_id
         finally:
             loop.close()
+    except Retry:
+        # 2026-12-05 修复: Retry 是 Exception 的子类, 旧实现把它交给内层
+        # `except Exception` ⇒ 重试**从未发生过**(Celery 记 SUCCESS)。
+        # 必须先接住并原样抛出, 让 tracer 看到 RETRY。
+        raise
     except Exception as e:
         logger.warning(f"AgentTrace 写入失败: {e}")
         try:
             raise self.retry(exc=e, countdown=10)
-        except Exception:
-            # 重试仍失败，降级到 log
-            logger.error(f"AgentTrace 最终写入失败（已降级 log）: {e}")
+        except Retry:
+            raise
+        except Exception as final:
+            # 次数用尽: celery 5.3.6 的 Task.retry(exc=e) 用 raise_with_context
+            # 重抛**原始异常**(不是 MaxRetriesExceededError) ⇒ 这里接到的就是原始异常。
+            # trace 是旁路可观测数据, 不阻塞 chat ⇒ 降级到 log, 但**不再伪装成成功**。
+            logger.error(f"AgentTrace 最终写入失败（已降级 log）: {final}")
             return None

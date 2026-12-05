@@ -977,15 +977,17 @@ async def delete_knowledge(
     current_user: Member = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """删除知识"""
-    result = await db.execute(select(Knowledge).where(Knowledge.id == knowledge_id))
-    knowledge = result.scalar_one_or_none()
+    """删除知识条目（**只接受 `storage_mode='kb'` 的行**）
 
-    if not knowledge:
-        raise NotFoundException("知识")
-
-    await db.delete(knowledge)
-    await db.commit()
+    2026-12-05：此前这里直接 `db.delete(knowledge)` —— 既不校验 `storage_mode`
+    （一条网盘文件行能被这个端点硬删：kb 孪生行变成 404 死链、MinIO 对象永久泄漏），
+    也不做 `KnowledgeService.delete_knowledge` 里那套索引清理（BM25 / kg_entities /
+    Neo4j 引用全部残留）。该 service 方法此前**零调用方**，等于死代码。
+    ⇒ 现在端点只做转发，守卫与清理全部收拢在 service 里（单点）。
+    网盘文件请走 `DELETE /drive/files/{id}`（软删）+ `permanent-delete`（硬删）。
+    """
+    service = KnowledgeService(db)
+    await service.delete_knowledge(knowledge_id)
 
 
 @router.get("/knowledge/{knowledge_id}/download")

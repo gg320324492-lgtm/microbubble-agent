@@ -69,11 +69,25 @@ def test_finish_stage_latency_is_real_stage_duration():
     assert row.latency_ms > 1_000  # 不再是"落库耗时"那个量级
 
 
-def test_finish_stage_never_negative():
-    """started_at 晚于 finished_at (时钟回拨/上游传错) 时钳到 0, 不写负数。"""
+def test_finish_stage_negative_delta_writes_null_not_zero():
+    """finished_at 早于 started_at（回填时父 run 先收尾、阶段行后开）⇒ 写 **NULL**，不是 0。
+
+    2026-12-05 修：旧实现 `max(0, ...)` 把 latency **静默归零** —— 一个真实跑了几分钟的
+    阶段被记成 0ms，而 0ms 正是「毫秒级 = 落库耗时」那个已经被修掉的假象。
+    算不出真实耗时就写 NULL（列 nullable）并留 warning。
+    """
     svc, _db = _svc()
     row = _run(svc.start_stage(MagicMock(id=1), "x", started_at=_now() + timedelta(hours=1)))
     _run(svc.finish_stage(row, status="success"))
+    assert row.latency_ms is None
+
+
+def test_finish_stage_zero_delta_stays_zero():
+    """真正的 0 毫秒（起点=终点）仍写 0 —— NULL 只留给「算不出来」。"""
+    svc, _db = _svc()
+    t0 = _now()
+    row = _run(svc.start_stage(MagicMock(id=1), "x", started_at=t0))
+    _run(svc.finish_stage(row, status="success", finished_at=t0))
     assert row.latency_ms == 0
 
 

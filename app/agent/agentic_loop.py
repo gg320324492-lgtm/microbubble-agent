@@ -1463,6 +1463,7 @@ class AgenticLoop:
                 messages=messages,
                 system=system,
                 llm=llm,
+                ctx=ctx,
                 thinking_config=ctx.thinking_config,  # 2026-07-13 #P1: 透传
             ):
                 if evt.type == "text_delta":
@@ -1520,6 +1521,7 @@ class AgenticLoop:
                     messages=messages,
                     system=new_system,
                     llm=llm,
+                    ctx=ctx,
                     thinking_config=ctx.thinking_config,  # 2026-07-13 #P1: 透传
                 ):
                     if evt.type == "text_delta":
@@ -1581,6 +1583,7 @@ class AgenticLoop:
                     messages=retry_messages,
                     system=_empty_retry_system,
                     llm=llm,
+                    ctx=ctx,
                     thinking_config=ctx.thinking_config,
                 ):
                     if evt.type == "text_delta":
@@ -1684,17 +1687,23 @@ class AgenticLoop:
                 if fallback:
                     logger.info(f"异常兜底：{len(rich_blocks)} 个 rich block，自动生成 {len(fallback)} 字摘要")
                     yield StreamEvent(type="text_delta", delta=fallback)
+                    # 2026-12-05 修复: 旧实现引用 thinking_config / chosen_model ——
+                    # 两者都是 _synthesize_stream 的**局部名字**, 在 _run_legacy 里根本不存在
+                    # ⇒ 兜底分支自己 NameError, 把原始异常盖掉并变成 HTTP 500
+                    # (上方 2026-11-04 那条注释记的正是这个掩盖层, 当时只防了 final_text)。
+                    # _run_legacy 有 ctx 形参 ⇒ 与正常路径(Phase 5)用同一套推导。
+                    _tc = ctx.thinking_config if _has_thinking_config(ctx) else None
+                    _model = (
+                        _tc.model if _tc and _tc.model
+                        else (settings.AGENT_SYNTHESIS_MODEL or settings.CLAUDE_MODEL or "unknown")
+                    )
                     yield StreamEvent(
                         type="done",
                         duration_ms=int((time.monotonic() - t0) * 1000),
-                        # 2026-07-13 #P1 修复: 异常兜底原本引用 ctx.trace, 但 _synthesize_stream 没 ctx 参数
-                        # 改用 thinking_config 形参 (None 时回退 balanced)
-                        session_id=None,
+                        session_id=ctx.trace.session_id if ctx.trace else None,
                         text_without_json=fallback,
-                        mode=("deep" if thinking_config and thinking_config.mode == "deep" else (
-                            "fast" if thinking_config and thinking_config.mode == "fast" else "balanced"
-                        )),
-                        model=(chosen_model or "unknown"),
+                        mode=(_tc.mode if _tc else "balanced"),
+                        model=_model,
                     )
                     return  # 兜底成功，不 raise
             yield StreamEvent(type="error", code="AGENTIC_LOOP_ERROR", message=str(e))
@@ -1705,6 +1714,11 @@ class AgenticLoop:
         messages: list[dict],
         system: str,
         llm: LLMClient,
+        # 2026-12-05 修复: 本函数**需要 ctx** —— 下方 grounding 守卫
+        # `_is_rich_block_grounded(rb_data, ctx)` 一直引用它, 而 2026-07-13 那次
+        # "把 ctx 换成 thinking_config 形参"的修改漏了这一处 ⇒ ctx 成了未定义名字
+        # ⇒ 只要模型在综合阶段吐出 rich_block, 这里就 NameError ⇒ 整次对话 500。
+        ctx: ToolContext,
         # 2026-07-13 #P1: 三档 mode 反馈字段 (传 None 时 fallback balanced, 保持向后兼容)
         thinking_config=None,  # ThinkingConfig | None
     ) -> AsyncIterator[StreamEvent]:
@@ -1845,7 +1859,10 @@ class AgenticLoop:
                 tools=None,  # Phase 2 没有 tools
                 model=chosen_model or "unknown",
                 phase_label="phase2-synth",
-                extra={"round_idx": round_idx if "round_idx" in dir() else -1},
+                # 2026-12-05: 综合阶段没有"第几轮"的概念 —— round_idx 是 _run_legacy 的
+                # 循环变量, 在本函数里**从未定义**。旧写法 `"round_idx" in dir()` 恒为 False
+                # ⇒ 永远写 -1, 却看起来像"有值时用真值"。直接写死, 别用 dir() 探测。
+                extra={"round_idx": -1},
             )
             # llm.stream() 是 AsyncIterator（不是 async context manager），
             # 正确用法：async for 拿 stream 后再 async with
@@ -1879,7 +1896,7 @@ class AgenticLoop:
             async for stream in llm.stream(
                 **kwargs,
                 model=chosen_model,
-                # 2026-07-13 #P1 修复: _synthesize_stream 没 ctx, 改读 thinking_config 形参
+                # thinking_config 形参决定是否开思考; ctx 只用于 grounding 守卫
                 thinking=(thinking_config.thinking if thinking_config is not None else {"type": "disabled"}),
             ):
                 async with stream as s:

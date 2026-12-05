@@ -2756,9 +2756,9 @@ class DriveService:
         # Fire-and-forget: 重算配额 + 生成缩略图
         try:
             from app.services.storage_tasks import recalc_user_storage_task
-            from app.services.thumbnail_tasks import generate_thumbnail_task
+            from app.services.thumbnail_tasks import dispatch_thumbnail
             recalc_user_storage_task.delay(user_id)
-            generate_thumbnail_task.delay(new_file.id)
+            await dispatch_thumbnail(new_file.id)
         except Exception as e:
             logger.warning(f"[DriveService.complete_chunked_upload] fire Celery 失败: {e}")
 

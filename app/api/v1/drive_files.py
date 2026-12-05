@@ -110,7 +110,7 @@ class DriveFileItem(BaseModel):
     version_number: int = 1
     # v2 PR5: 缩略图字段
     thumbnail_path: Optional[str] = None
-    thumbnail_status: str = "pending"  # pending | ready | failed
+    thumbnail_status: str = "pending"  # pending | ready | failed | skipped（见 thumbnail_state.py）
     # v2 PR6-P19: 团队共享盘隔离 (uploaded from specialView='team' = True)
     # 决定 list_drive_files view=personal|team 过滤
     is_team_shared: bool = False
@@ -203,7 +203,7 @@ class ThumbnailResponse(BaseModel):
     """GET /api/v1/drive/files/{id}/thumbnail 响应 (返 URL)"""
     file_id: int
     thumbnail_path: Optional[str] = None
-    thumbnail_status: str  # pending | ready | failed
+    thumbnail_status: str  # pending | ready | failed | skipped（见 thumbnail_state.py）
     thumbnail_url: Optional[str] = None  # MinIO 公开读 URL 或 None
 
 
@@ -447,11 +447,11 @@ async def upload_drive_file(
     # PR5: Fire-and-forget 缩略图生成 + 配额重算
     # 2026-09-05: + 网盘文件默认入库 RAG (上传即自动 drive → kb)
     try:
-        from app.services.thumbnail_tasks import generate_thumbnail_task
+        from app.services.thumbnail_tasks import dispatch_thumbnail
         from app.services.storage_tasks import recalc_user_storage_task
         from app.config import settings as _settings
 
-        generate_thumbnail_task.delay(knowledge.id)
+        await dispatch_thumbnail(knowledge.id)
         recalc_user_storage_task.delay(current_user.id)
         if _settings.DRIVE_AUTO_INGEST_KB:
             from app.services.drive_ingest_tasks import auto_ingest_drive_file_task

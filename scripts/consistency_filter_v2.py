@@ -11,11 +11,16 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import wave
 from collections import Counter
 from pathlib import Path
 
 import numpy as np
+
+# 2026-12-04: 转录形状的唯一权威（纯模块，无重依赖）
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from app.services.meeting_transcript import normalize_polished_transcript  # noqa: E402
 
 BASE = Path(r"E:\microbubble-agent")
 VVT = BASE / "data" / "vibevoice-test"
@@ -100,10 +105,13 @@ def process(meeting_id: int, out_dir: Path) -> dict:
     entries = fetch_polished(meeting_id)
     if not entries:
         return {"meeting": meeting_id, "error": "no polished"}
-    entries = sorted([e for e in entries if e.get("ts") is not None
-                      and e.get("text")], key=lambda e: e["ts"])
+    # 2026-12-04: 读转录走唯一形状权威。原先写死 e["ts"] —— 存量数据归一后
+    # 起点只在 `start` 键下 ⇒ 这里会**静默拿到 0 条**（不报错，只是没产出）。
+    entries = normalize_polished_transcript(entries)
+    entries = sorted([e for e in entries if e["start"] is not None
+                      and e["text"]], key=lambda e: e["start"])
     if MAX_TS is not None:
-        entries = [e for e in entries if float(e["ts"]) < MAX_TS]
+        entries = [e for e in entries if float(e["start"]) < MAX_TS]
 
     audio = find_audio(meeting_id)
     if not audio:
@@ -120,11 +128,11 @@ def process(meeting_id: int, out_dir: Path) -> dict:
         if is_junk(text):
             junk += 1
             continue
-        t0 = float(e["ts"]) - PAD
+        t0 = float(e["start"]) - PAD
         if i + 1 < len(entries):
-            t_next = float(entries[i + 1]["ts"])
+            t_next = float(entries[i + 1]["start"])
             est = len(norm(text)) / 4.5
-            t1 = t0 + PAD * 2 + min(max(t_next - float(e["ts"]), est, 1.0), 20.0)
+            t1 = t0 + PAD * 2 + min(max(t_next - float(e["start"]), est, 1.0), 20.0)
         else:
             t1 = t0 + PAD * 2 + len(norm(text)) / 4.5
         dur = t1 - t0

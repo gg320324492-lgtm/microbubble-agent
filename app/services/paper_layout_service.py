@@ -466,8 +466,12 @@ def scan_paper_layout_task(self, knowledge_id: int):
                             vision_model_used=settings.VISION_MODEL,
                         )
                         db.add(layout_row)
-                    if knowledge.analysis_status == 'analyzing':
-                        knowledge.analysis_status = 'completed'
+                    # 2026-12-04: 这里**不再写** knowledge.analysis_status。
+                    # 原先写的是 `analysis_status = 'completed'` —— 这个值不在词汇表里
+                    # （pending/analyzing/done/partial/failed），写进去之后该行在
+                    # admin 监控、入库队列、失败列表里全部隐身（实测 0 行命中，纯属侥幸）。
+                    # 更根本的是：版面扫描与 LLM 分析是**两件事**，版面扫完不代表分析完成；
+                    # 状态归分析管线（app/services/knowledge_service.py）独家写。
                     await db.commit()
                     return {
                         "status": "ok",

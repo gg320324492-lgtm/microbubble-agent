@@ -95,6 +95,8 @@ async def main() -> int:
     from app.services.file_service import file_service
     from app.services.chunked_upload_service import chunked_upload_service
     from app.services.audio_metadata import ffprobe_duration_async
+    from app.services.meeting_audio import apply_audio_ready, mark_oneshot_uploaded
+    from app.services.meeting_minutes import clear_minutes
     from app.services.recording_heartbeat import clear_recording_heartbeat
 
     audio_bytes = audio_path.read_bytes()
@@ -103,15 +105,18 @@ async def main() -> int:
     if not probe:
         probe = ext
 
-    media_seconds = None
+    # 2026-12-04：这里只做**日志用**的本地探测；真正写库的时长由
+    # apply_audio_ready 统一产出（先 faststart remux 再探测，顺序不可颠倒）。
+    local_probe_seconds = None
     try:
-        media_seconds = await ffprobe_duration_async(audio_bytes)
+        local_probe_seconds = await ffprobe_duration_async(audio_bytes)
     except Exception as e:  # noqa: BLE001 — best-effort
-        logger.warning(f"ffprobe 探测时长失败: {e}")
+        logger.warning(f"本地 ffprobe 探测时长失败: {e}")
 
     logger.info(
         f"音频就绪: {audio_path.name} | {len(audio_bytes)} bytes | "
-        f"容器={content_type} | ffprobe 时长={media_seconds}s | 墙钟={wall_seconds}s"
+        f"容器={content_type} | 本地 ffprobe 时长={local_probe_seconds}s | "
+        f"墙钟(仅用于 start/end 时间戳)={wall_seconds}s"
     )
 
     engine, session_factory = create_celery_engine_and_session()
@@ -178,29 +183,41 @@ async def main() -> int:
                 logger.warning(f"清理录音心跳失败(忽略): {e}")
 
             # ---- 3) 重置会议到"待后处理"状态 ----
-            meeting.audio_url = audio_url
-            meeting.upload_status = "completed"
             meeting.status = "processing"
             meeting.error_reason = None
-            meeting.last_chunk_index = 0
-            meeting.total_chunks = 1
             meeting.start_time = start_utc
             meeting.end_time = end_utc
             meeting.recording_started_at = start_utc
             meeting.recording_ended_at = end_utc
-            meeting.audio_duration = wall_seconds
-            meeting.media_duration_seconds = int(media_seconds) if media_seconds else wall_seconds
+            # 2026-12-04 收拢：音频状态六字段（audio_url / upload_status /
+            # media_duration_seconds / audio_duration / last_chunk_index / total_chunks）
+            # 只能由 meeting_audio 写。本脚本原先自己写其中五个，还拿**墙钟差**
+            # 冒充媒体时长（探测失败时 `media_seconds or wall_seconds`）——
+            # 正是类 20.257/20.260 说的"时长字段说谎"。
+            # 现在：一次性上传语义 + 唯一的 apply_audio_ready（remux → 下载 → ffprobe）。
+            # 探测失败 ⇒ 两个时长字段同为 NULL，**不再**用墙钟兜底。
+            mark_oneshot_uploaded(meeting)
+            duration = await apply_audio_ready(
+                db, meeting, audio_url,
+                fallback_bytes=audio_bytes, caller="recover_meeting_audio",
+            )
+            if duration is None:
+                logger.warning(
+                    "媒体时长探测失败 ⇒ media_duration_seconds / audio_duration 留 NULL"
+                    "（不再用墙钟差冒充）；流水线仍会继续。"
+                )
             if args.title:
                 meeting.title = args.title
             # 派生字段清空，避免旧数据混进新一次流水线的结果
             meeting.transcript = None
             meeting.transcript_polished = None
-            meeting.summary = None
-            meeting.key_points = None
-            meeting.decisions = None
+            clear_minutes(meeting)
             meeting.speaker_mapping = None
             meeting.speaker_stats = None
-            meeting.processing_status = None
+            # 2026-12-04：重跑流水线前把上一轮的质量门结论清掉 ——
+            # 否则新音频还没评估，列表里却挂着旧结论（状态字段在说谎）。
+            # `processing_status` 死列已由 alembic 159 删除，这里不再碰它。
+            meeting.quality_status = None
 
             await db.commit()
             await db.refresh(meeting)

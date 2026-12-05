@@ -66,7 +66,15 @@ $wanted = @(
     'Resolve-DockerDataRoot',
     'Get-DockerPathVariants',
     'Get-DockerRuntimeDirs',
-    'Get-DockerPathReport'
+    'Get-DockerPathReport',
+    'ConvertFrom-WslListingBytes',
+    'Select-BlockingDistros',
+    'Test-ShouldHoldEscalation',
+    'New-HoldState',
+    'Get-HoldState',
+    'Get-RunningWslDistros',
+    'Send-GuardVoiceAlert',
+    'Invoke-OtherDistroHold'
 )
 
 Write-Host '=== 0. extract the helpers from the guard script ==='
@@ -324,6 +332,83 @@ try {
     Assert-True ([bool]$report.agree) `
                 'live: every %LOCALAPPDATA%\Docker variant points at the same data root (AF_UNIX premise)'
     }
+
+    # ------------------------------------------------- other-distro hold
+    # Regression for 2026-12-04: L0 and L3 run "wsl --shutdown", which stops
+    # EVERY distro, and a 6 h compute job in Ubuntu-24.04 died at 14:05:11.
+    # These assertions use the test hooks only (no wsl.exe call, no voice, a
+    # temp state file): the guard script itself is never executed here.
+    Write-Host '=== 10. other-distro hold (never stop WSL while somebody else uses it) ==='
+    function New-Utf16Le { param([string]$Text) return [System.Text.Encoding]::Unicode.GetBytes($Text) }
+
+    $listing = ConvertFrom-WslListingBytes -Bytes (New-Utf16Le "docker-desktop`r`nUbuntu-24.04`r`n") -ExitCode 0
+    Assert-True $listing.ok 'listing: a well formed UTF-16LE listing is understood'
+    Assert-Equal ($listing.names -join ',') 'docker-desktop,Ubuntu-24.04' 'listing: both names come back, header free'
+    Assert-True ((ConvertFrom-WslListingBytes -Bytes (New-Utf16Le '') -ExitCode 0).ok) 'listing: an empty stream means nothing is running'
+    Assert-True ((ConvertFrom-WslListingBytes -Bytes $null -ExitCode 0).ok) 'listing: null means nothing is running'
+    Assert-False ((ConvertFrom-WslListingBytes -Bytes ([byte[]](1, 2, 3)) -ExitCode 0).ok) 'listing: an odd byte count is refused'
+    Assert-False ((ConvertFrom-WslListingBytes -Bytes (New-Utf16Le 'docker-desktop') -ExitCode 1).ok) 'listing: a non zero exit code is refused'
+    $header = ConvertFrom-WslListingBytes -Bytes (New-Utf16Le "NAME STATE VERSION`r`n  docker-desktop Running 2`r`n") -ExitCode 0
+    Assert-False $header.ok 'listing: a header shaped output is refused, never guessed'
+
+    Assert-Equal ((Select-BlockingDistros -Names @('docker-desktop')) -join ',') '' 'blocking: only Docker running blocks nobody'
+    Assert-Equal ((Select-BlockingDistros -Names @('docker-desktop', 'Ubuntu-24.04')) -join ',') 'Ubuntu-24.04' 'blocking: a foreign distro is reported'
+    Assert-Equal ((Select-BlockingDistros -Names @('docker-desktop', 'docker-desktop-data')) -join ',') '' 'blocking: Docker sibling distros are not foreign'
+    Assert-Equal ((Select-BlockingDistros -Names @()) -join ',') '' 'blocking: an empty list blocks nobody'
+
+    Assert-True (Test-ShouldHoldEscalation -BlockingDistros $null) 'hold: an unreadable listing holds'
+    Assert-False (Test-ShouldHoldEscalation -BlockingDistros @()) 'hold: no foreign distro does not hold'
+    Assert-True (Test-ShouldHoldEscalation -BlockingDistros @('Ubuntu-24.04')) 'hold: a foreign distro holds'
+
+    Assert-Equal (New-HoldState -Rounds -5 -Distros @('X') -Now '2026-12-04T20:00:00+08:00').rounds 0 'hold state: a negative round count is clamped to 0'
+
+    $holdPath = Join-Path $tmpDir 'held-state.json'
+    Assert-True ($null -eq (Get-HoldState -Path $holdPath)) 'hold state: a missing file is no information'
+    [System.IO.File]::WriteAllText($holdPath, '{"rounds":7}')
+    Assert-Equal ([int](Get-HoldState -Path $holdPath).rounds) 7 'hold state: a valid file is read'
+    [System.IO.File]::WriteAllText($holdPath, 'not json')
+    Assert-True ($null -eq (Get-HoldState -Path $holdPath)) 'hold state: a corrupt file is no information, never an exception'
+
+    # ---- the state machine, driven through the test hooks
+    $script:WslNamesOverride = "docker-desktop`r`nUbuntu-24.04"
+    $script:AlertDryRun = $true
+    $ProtectOtherDistros = $true
+    $HeldAlertAfterRounds = 2
+    $ProjectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $script:LogFile = Join-Path $tmpDir 'guard-hold.log'
+    $Quiet = $true
+    $script:Spoken = 0
+    function Send-GuardVoiceAlert { param([string]$Key, [string[]]$Distros) $script:Spoken++; return $true }
+
+    Assert-True (Invoke-OtherDistroHold -Path $holdPath) 'hold: a foreign distro holds escalation'
+    $s1 = Get-HoldState -Path $holdPath
+    Assert-Equal ([int]$s1.rounds) 1 'hold: the first held round counts 1'
+    Assert-False ([bool]$s1.alerted) 'hold: no alert before the threshold'
+    Assert-Equal $script:Spoken 0 'hold: nothing is spoken before the threshold'
+
+    Assert-True (Invoke-OtherDistroHold -Path $holdPath) 'hold: the second round still holds'
+    $s2 = Get-HoldState -Path $holdPath
+    Assert-Equal ([int]$s2.rounds) 2 'hold: consecutive rounds accumulate'
+    Assert-True ([bool]$s2.alerted) 'hold: the alert fires at the threshold'
+    Assert-Equal $script:Spoken 1 'hold: the alert is spoken once'
+
+    $null = Invoke-OtherDistroHold -Path $holdPath
+    Assert-Equal ([int](Get-HoldState -Path $holdPath).rounds) 3 'hold: the third round counts 3'
+    Assert-Equal $script:Spoken 1 'hold: the same incident never speaks twice'
+
+    $script:WslNamesOverride = 'docker-desktop'
+    Assert-False (Invoke-OtherDistroHold -Path $holdPath) 'hold: only Docker running does not hold'
+    Assert-False (Test-Path -LiteralPath $holdPath) 'hold: a round that proceeds clears the counter'
+
+    $script:WslNamesOverride = "Windows Subsystem for Linux:`r`ndocker-desktop"
+    Assert-True (Invoke-OtherDistroHold -Path $holdPath) 'hold: an unreadable listing holds'
+    Assert-Equal ((Get-HoldState -Path $holdPath).distros -join ',') '(listing unreadable)' 'hold: the unreadable case is recorded as such'
+
+    $script:WslNamesOverride = "docker-desktop`r`nUbuntu-24.04"
+    $ProtectOtherDistros = $false
+    Assert-False (Invoke-OtherDistroHold -Path $holdPath) 'hold: the switch off restores the old behaviour'
+    $ProtectOtherDistros = $true
+    $script:WslNamesOverride = $null
 }
 finally {
     try {

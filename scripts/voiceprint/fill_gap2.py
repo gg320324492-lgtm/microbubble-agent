@@ -31,12 +31,21 @@ async def main():
     from app.core.celery_db import create_celery_engine_and_session
     from app.models.meeting import Meeting
     from app.services.meeting_quality_service import sanitize_text
+    # 2026-12-04: 转录形状的唯一权威 —— 读走 entry_start，写走 build_polished_entries。
+    # 原先这里自造 {"speaker","text","ts"} 写进 transcript_polished，又写死 p.get("ts") 读回，
+    # 是形状漂移的来源之一（会议 85 那种"只有 text_polished"的条目在这里会被整段丢掉）。
+    from app.services.meeting_transcript import (
+        build_polished_entries,
+        entry_start,
+        normalize_polished_transcript,
+        normalize_raw_transcript,
+    )
 
     engine, Session = create_celery_engine_and_session()
     async with Session() as db:
         m = (await db.execute(select(Meeting).where(Meeting.id == MID))).scalar_one()
-        raw = list(m.transcript or [])
-        pol = list(m.transcript_polished or [])
+        raw = normalize_raw_transcript(m.transcript)
+        pol = normalize_polished_transcript(m.transcript_polished)
         mapping = dict(m.speaker_mapping or {})
 
         def txt_of(a, b, own=None):
@@ -74,21 +83,20 @@ async def main():
             print("[vp] ✗ 单调性失败, 放弃写入", flush=True)
             return
 
-        pol_final = []
-        for s in merged:
-            lbl = str(s.get("speaker_label") or "")
-            if lbl.startswith("gap"):
-                pol_final.append({"speaker": s.get("speaker"), "text": s.get("text", ""),
-                                  "ts": s.get("start")})
-            else:
-                old = next((p for p in pol if abs(float(p.get("ts") or -1) - float(s["start"])) < 0.01), None)
-                if old is None:
-                    pol_final.append({"speaker": s.get("speaker"), "text": s.get("text", ""),
-                                      "ts": s.get("start")})
-                else:
-                    o = dict(old)
-                    o["speaker"] = s.get("speaker")
-                    pol_final.append(o)
+        # polished：规范形状由 build_polished_entries 产出（唯一合法写入形状），
+        # 已有段的**润色正文**按起点从旧 polished 取回（没有就沿用 raw 正文）。
+        pol_text_by_start = {}
+        for p in pol:
+            st = entry_start(p)
+            if st is not None and p.get("text"):
+                pol_text_by_start[round(st, 2)] = p["text"]
+        pol_final = build_polished_entries(merged)
+        for e in pol_final:
+            st = e.get("start")
+            if st is not None:
+                old_text = pol_text_by_start.get(round(float(st), 2))
+                if old_text:
+                    e["text"] = old_text
 
         bk = "meeting_%d_backup_pre_gapfill_%s" % (MID, TAG)
         await db.execute(sqlt("DROP TABLE IF EXISTS %s" % bk))

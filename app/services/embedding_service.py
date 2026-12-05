@@ -21,7 +21,10 @@ import time
 from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor
 from sentence_transformers import SentenceTransformer
-from typing import Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
+
+if TYPE_CHECKING:  # 2026-12-05: 注解里写的 "np.ndarray" 是字符串, 但名字必须存在
+    import numpy as np
 
 from app.services.embedding_prompts import build_embedding_prompt
 from app.services.embedding_query_policy import should_use_query_prefix

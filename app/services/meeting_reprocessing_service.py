@@ -16,12 +16,22 @@ from sqlalchemy import select, and_, desc
 from app.config import settings
 from app.models.meeting import Meeting
 from app.models.meeting_processing import MeetingProcessingRun, MeetingProcessingStage
+# 2026-12-05 底层重写：run/stage 的状态字段只有 meeting_processing_service 能写。
+# 本模块此前自己造 MeetingProcessingStage、自己写 status/finished_at/latency_ms、
+# 自己写 run.overall_status/finished_at、自己写 meeting.last_processing_run_id ——
+# 四个写入方各写子集 ⇒ 字段漂移（类 20.220）。现在全部改走 owner。
+from app.services.meeting_processing_service import (
+    RUN_STATUS_ERROR,
+    RUN_STATUS_SUCCESS,
+    RUN_STATUS_WARNING,
+    MeetingProcessingService,
+)
 # 2026-12-04: 墙钟从时间戳算（audio_duration 已镜像媒体时长，不能再当墙钟）
 from app.services.meeting_audio import recording_session_seconds
 # 2026-12-04: 转录条目形状的唯一权威 + 纪要覆盖守卫
 # （会议 85 的 polished 只有 text_polished 键 ⇒ 写死 seg.get("text") 的读方读到 111 段空串，
 #   重跑 analysis 把完好的纪要覆盖成「转录里没有可识别的发言正文」）
-from app.services.meeting_minutes import degraded_reason
+from app.services.meeting_minutes import MinutesRefused, apply_minutes
 from app.services.meeting_transcript import (
     build_polished_entries,
     content_chars,
@@ -82,6 +92,9 @@ class ReprocessRequest:
     # 2026-12-04: analysis 阶段默认**拒绝**用实质性退化的新纪要覆盖旧纪要。
     # 确需接受更短的纪要时显式传 True（每一次接受都应是有意为之）。
     allow_degraded: bool = False
+    # 2026-12-05: 重跑由 Celery 任务驱动时带上 task_id，收割器据此判断"这个 run 的任务
+    # 是否还活着"（没有 task_id 的 run 由收割器按"无活任务"处理）。
+    task_id: Optional[str] = None
 
     def __post_init__(self):
         unknown = [s for s in self.requested_stages if s not in SUPPORTED_STAGES]
@@ -104,6 +117,8 @@ class ReprocessResult:
 class MeetingReprocessingService:
     def __init__(self, db: AsyncSession):
         self.db = db
+        # run/stage 状态字段的唯一写入者（本模块只负责"跑阶段"）
+        self.proc = MeetingProcessingService(db)
 
     async def get_meeting(self, meeting_id: int) -> Optional[Meeting]:
         result = await self.db.execute(select(Meeting).where(Meeting.id == meeting_id))
@@ -157,17 +172,19 @@ class MeetingReprocessingService:
         existing = await self.find_recent_successful_run(req.meeting_id, req.requested_stages)
         if existing and not req.force:
             return existing, True
-        run = MeetingProcessingRun(
-            meeting_id=req.meeting_id,
+        # 2026-12-05: 不再自己造 run 行 —— 走 owner（它会校验词汇表并写 running/started_at）
+        run = await self.proc.start_run(
+            req.meeting_id,
+            task_id=req.task_id,
             trigger=req.trigger,
-            overall_status="running",
-            started_at=datetime.now(timezone.utc).replace(tzinfo=None),
             requested_stages=req.requested_stages,
             pipeline_version=self._pipeline_version(),
-            metrics={"idempotency_key": self.idempotency_key(req.meeting_id, req.requested_stages)},
+            metrics={
+                "idempotency_key": self.idempotency_key(
+                    req.meeting_id, req.requested_stages
+                )
+            },
         )
-        self.db.add(run)
-        await self.db.flush()
         return run, False
 
     async def execute(self, req: ReprocessRequest) -> ReprocessResult:
@@ -193,7 +210,7 @@ class MeetingReprocessingService:
                 warnings=[f"reused run {run.id} from {run.started_at.isoformat()}"],
             )
         snapshot = await self.snapshot_derived_fields(meeting)
-        run.metrics = {**(run.metrics or {}), "snapshot": snapshot}
+        await self.proc.update_run_metrics(run, {"snapshot": snapshot})
         await self.db.commit()
 
         result = ReprocessResult(
@@ -201,15 +218,15 @@ class MeetingReprocessingService:
             snapshot_path=f"meeting_processing_runs.metrics[{run.id}].snapshot",
         )
         order = ["polish", "title", "speaker_assignment", "analysis", "transcription", "quality"]
+        quality_stage_row = None
         for stage in order:
             if stage not in req.requested_stages:
                 continue
-            stage_row = MeetingProcessingStage(
-                run_id=run.id, stage=stage, attempt=1, status="started",
-                started_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            # 阶段开工前掐表（类 20.220：latency_ms 必须是阶段真实耗时）
+            stage_started_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            stage_row = await self.proc.start_stage(
+                run, stage, attempt=1, started_at=stage_started_at
             )
-            self.db.add(stage_row)
-            await self.db.flush()
             try:
                 await self._run_stage(
                     stage, meeting, run, stage_row,
@@ -217,12 +234,17 @@ class MeetingReprocessingService:
                 )
                 result.completed_stages.append(stage)
             except Exception as e:
-                stage_row.status = "error"
-                stage_row.error_class = type(e).__name__
-                stage_row.error_message = str(e)[:2000]
-                stage_row.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                await self.proc.finish_stage(stage_row, status="error", error=e)
                 result.errors.append(f"{stage}: {e}")
                 break
+            else:
+                # `quality` 是占位阶段：真正的评估在循环之后统一跑（要读前面阶段刚写出的
+                # 字段）⇒ 这里不能收尾，否则 latency_ms 只记了占位的 0ms，而评估失败也
+                # 记不到这个阶段行上。留到评估之后再收尾。
+                if stage == "quality":
+                    quality_stage_row = stage_row
+                else:
+                    await self.proc.finish_stage(stage_row, status="success")
             finally:
                 await self.db.commit()
         try:
@@ -255,22 +277,34 @@ class MeetingReprocessingService:
             # `quality` = 指标字典, `quality_issues` = 问题列表。
             # 此前这里把整个 qa 字典塞进 `quality` ⇒ 同一个键在两个写入方下形状不同
             # (类 20.220: 状态字段在说谎 / 同名不同义)。
-            run.metrics = {
-                **(run.metrics or {}),
+            await self.proc.update_run_metrics(run, {
                 "quality": qa["metrics"],
                 "quality_issues": qa["issues"],
                 "quality_status": qa["status"],
-            }
+            })
         except Exception as e:
             result.warnings.append(f"quality_evaluate_failed: {e}")
+        if quality_stage_row is not None:
+            if "quality_evaluate_failed" in " ".join(result.warnings):
+                await self.proc.finish_stage(
+                    quality_stage_row, status="error",
+                    error=RuntimeError("quality_evaluate_failed"),
+                )
+            else:
+                await self.proc.finish_stage(quality_stage_row, status="success")
         if result.errors:
-            run.overall_status = "error"
+            overall = RUN_STATUS_ERROR
         elif result.warnings:
-            run.overall_status = "warning"
+            overall = RUN_STATUS_WARNING
         else:
-            run.overall_status = "success"
-        run.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
-        meeting.last_processing_run_id = run.id
+            overall = RUN_STATUS_SUCCESS
+        await self.proc.finish_run(
+            run,
+            overall_status=overall,
+            warning_count=len(result.warnings),
+            error_summary=("; ".join(result.errors)[:2000] or None),
+        )
+        await self.proc.attach_to_meeting(req.meeting_id, run.id)
         await self.db.commit()
         return result
 
@@ -278,10 +312,14 @@ class MeetingReprocessingService:
         return await recover_audio_gap_evidence(self.db, meeting_id)
 
     async def _run_stage(
-        self, stage: str, meeting: Meeting, run: MeetingProcessingRun, stage_row: MeetingProcessingStage,
+        self, stage: str, meeting: Meeting, run: MeetingProcessingRun, stage_row,
         *, allow_degraded: bool = False,
     ) -> None:
-        started = datetime.now(timezone.utc).replace(tzinfo=None)
+        """跑一个阶段；**不写任何状态字段**（由 `execute()` 调 owner 收尾）。
+
+        阶段体抛错就让它冒上去，由调用方的 `finish_stage(status="error")` 落库 ——
+        这正是 owner 收拢后 `latency_ms`/error_* 只有一个写入方的意义。
+        """
         if stage == "title":
             await self._stage_title(meeting)
         elif stage == "polish":
@@ -296,12 +334,14 @@ class MeetingReprocessingService:
                 "请直接调用 scripts/reprocess_meeting.py --stage transcribe"
             )
         elif stage == "quality":
+            # 2026-12-04: 质量评估在 execute() 的阶段循环**之后**统一跑（它要读
+            # 前面阶段刚写出的字段），本分支只是占位。原先这里裸 `return`，
+            # 阶段行永远停在 status='started'（实测 2 行自 2026-10-30 起卡住）——
+            # 状态字段在说谎（类 20.220）。2026-12-05 起占位的收尾也由 owner 做
+            # （execute() 的循环结束后统一 finish_stage），本分支只 `return`。
             return
         else:
             raise ValueError(f"unknown stage {stage}")
-        stage_row.status = "success"
-        stage_row.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
-        stage_row.latency_ms = int((stage_row.finished_at - started).total_seconds() * 1000)
 
     async def _stage_title(self, meeting: Meeting) -> None:
         from app.services.meeting_analysis_service import MeetingAnalysisService
@@ -346,7 +386,9 @@ class MeetingReprocessingService:
         ② LLM 失败时把 summary/key_points/decisions 写成空再把会议标 error ⇒ 旧纪要没了；
         ③ 新纪要实质性退化（决议 5→0）也照写不误 ⇒ 旧纪要没了。
         现在：正文为空 ⇒ 直接失败；LLM 失败 ⇒ 直接失败；退化 ⇒ 直接失败。
-        三种情况都**不动**已有纪要，失败原因落进 stage_row.error_message。
+        三种情况都**不动**已有纪要；异常冒到 `execute()`，由 owner 的
+        `finish_stage(status="error", error=e)` 落进 stage_row.error_message
+        （2026-12-05 起阶段行只由 owner 写）。
         """
         from app.services.meeting_analysis_service import MeetingAnalysisService
         entries = display_entries(meeting)
@@ -359,29 +401,15 @@ class MeetingReprocessingService:
             )
         svc = MeetingAnalysisService()
         result = await svc.analyze_transcript(format_for_prompt(entries))
-        if result.get("failure"):
-            first = (result.get("errors") or [{}])[0]
+        # 2026-12-04 收拢：纪要三字段只有 meeting_minutes.apply_minutes 一个写入者
+        # （LLM 失败 / 退化都抛 MinutesRefused ⇒ 一个字段都不改）。
+        try:
+            apply_minutes(meeting, result, allow_degraded=allow_degraded)
+        except MinutesRefused as e:
             raise RuntimeError(
-                f"reprocess analysis failure: {str(first.get('message', ''))[:300]}"
-            )
-
-        new_summary = result.get("summary") or ""
-        new_key_points = list(result.get("key_points") or [])
-        new_decisions = list(result.get("decisions") or [])
-        if not allow_degraded:
-            reason = degraded_reason(
-                meeting.summary, meeting.key_points, meeting.decisions,
-                new_summary, new_key_points, new_decisions,
-            )
-            if reason:
-                raise RuntimeError(
-                    f"analysis_degraded: {reason}；旧纪要保持不变"
-                    "（确需接受请传 allow_degraded=True）"
-                )
-
-        meeting.summary = new_summary
-        meeting.key_points = new_key_points
-        meeting.decisions = new_decisions
+                f"{e.reason}；旧纪要保持不变"
+                + ("" if allow_degraded else "（确需接受请传 allow_degraded=True）")
+            ) from e
         if result.get("warning"):
             meeting.status = "completed_with_warnings"
             first_err = (result.get("errors") or [{}])[0]

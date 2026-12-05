@@ -39,13 +39,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.drive_file_version import DriveFileVersion
 from app.models.knowledge_multimodal import KnowledgeImage
+from app.services.thumbnail_service import thumb_object_name
 
 logger = logging.getLogger("microbubble.drive_object_gc")
 
 
 async def collect_object_keys(db: AsyncSession, files: Sequence) -> List[str]:
     """收集一批 Knowledge 行关联的全部 MinIO object key
-    (当前对象 + 全部历史版本 + 全部多模态图片对象).
+    (当前对象 + 全部历史版本 + 全部多模态图片对象 + 缩略图).
 
     Args:
         db: AsyncSession (只读查询)
@@ -71,6 +72,18 @@ async def collect_object_keys(db: AsyncSession, files: Sequence) -> List[str]:
         if f.file_path and f.file_path not in seen:
             seen.add(f.file_path)
             keys.append(f.file_path)
+        # 2026-12-05 第四类漏项: 缩略图 (thumbnails/{id}.jpg)。
+        # 此前缩略图从未生成成功过 ⇒ MinIO 里 0 个对象 ⇒ 泄漏不可见；
+        # 生成链路修好之后每删一个带缩略图的文件就永久留一个孤儿。
+        # 只对 drive 行收 —— kb 行从不生成缩略图 (生成任务硬校验 storage_mode='drive'),
+        # 收 kb 行的键只是白白多一次 remove_object 调用。
+        # 键按 f.id 现算 (不读 f.thumbnail_path —— failed/skipped 的行它是 NULL,
+        # 而对象可能已上传成功过)。
+        if getattr(f, "storage_mode", None) == "drive":
+            thumb_key = thumb_object_name(f.id)
+            if thumb_key not in seen:
+                seen.add(thumb_key)
+                keys.append(thumb_key)
 
     if not file_ids:
         return keys

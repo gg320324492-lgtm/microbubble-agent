@@ -287,20 +287,26 @@ if git rev-parse --git-dir >/dev/null 2>&1; then
     log "PWA staged diff 检查通过 (git diff --cached 不含 unhashed manifest 引用)"
 fi
 
-# 同步 Nginx 配置（tunnel.conf → /etc/nginx/conf.d/default.conf）
+# 同步 Nginx 配置（nginx/cloud/tunnel.conf → /etc/nginx/conf.d/default.conf）
+# 2026-12-04: 云端配置从 nginx/conf.d/ 移到 nginx/cloud/。原来它们与**本机 nginx 容器
+#   整体挂载**的 nginx/conf.d/ 混在一起，本机容器一重启就因缺 releases 证书崩溃循环
+#   （实测 RestartCount 44）。仓库侧唯一允许放云端配置的地方是 nginx/cloud/
+#   （守卫 tests/test_nginx_local_conf.py）。
 # 注意：此步骤在 git pull 之后执行，配置变更下次部署生效
-if [ -f "$PROJECT_DIR/nginx/conf.d/tunnel.conf" ]; then
-    cp "$PROJECT_DIR/nginx/conf.d/tunnel.conf" /etc/nginx/conf.d/default.conf
+if [ -f "$PROJECT_DIR/nginx/cloud/tunnel.conf" ]; then
+    cp "$PROJECT_DIR/nginx/cloud/tunnel.conf" /etc/nginx/conf.d/default.conf
     log "nginx config synced"
+else
+    log "ERROR: $PROJECT_DIR/nginx/cloud/tunnel.conf 不存在 — 云端 nginx 配置未同步（现役配置保持不变）"
 fi
 
 # 同步 releases 反代配置（2026-12-02 releases.mnb-lab.cn 从 OSS 直挂证书托管迁到本机 nginx）
 # releases.conf 独立于 default.conf（不同 server_name），证书由 ECS 上 acme.sh --install-cert 维护。
 # 幂等：文件不存在或与云端一致则跳过；nginx -t 失败则还原云端现役配置（保持服务不中断）。
-if [ -f "$PROJECT_DIR/nginx/conf.d/releases.conf" ]; then
-    if ! cmp -s "$PROJECT_DIR/nginx/conf.d/releases.conf" /etc/nginx/conf.d/releases.conf; then
+if [ -f "$PROJECT_DIR/nginx/cloud/releases.conf" ]; then
+    if ! cmp -s "$PROJECT_DIR/nginx/cloud/releases.conf" /etc/nginx/conf.d/releases.conf; then
         cp /etc/nginx/conf.d/releases.conf /etc/nginx/conf.d/releases.conf.bak.predeloy 2>/dev/null || true
-        cp "$PROJECT_DIR/nginx/conf.d/releases.conf" /etc/nginx/conf.d/releases.conf
+        cp "$PROJECT_DIR/nginx/cloud/releases.conf" /etc/nginx/conf.d/releases.conf
         if nginx -t 2>>"$LOG_FILE"; then
             systemctl reload nginx
             log "releases.conf synced + reloaded"

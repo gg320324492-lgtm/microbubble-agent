@@ -172,7 +172,8 @@ async def test_overview_queue_depth_filters_drive_rows():
 
     sql, _ = render_all(db)[1]
     assert "storage_mode = 'kb'" in sql
-    assert "analysis_status IN ('pending', 'analyzing')" in sql
+    # 2026-12-05: 入库管线新增 ingesting（认领后在飞），未收尾的三个状态都算队列
+    assert "analysis_status IN ('pending', 'analyzing', 'ingesting')" in sql
     assert len(predicates_of(sql)) == 2, f"期望 2 个谓词, 实得 {predicates_of(sql)}"
 
 
@@ -247,7 +248,7 @@ async def test_queue_depth_endpoint_filters_drive_rows():
     sql, params = render_all(db)[0]
     assert "storage_mode = :ingestable_storage_mode" in sql
     assert params["ingestable_storage_mode"] == "kb"
-    assert "analysis_status IN ('pending', 'analyzing')" in sql
+    assert "analysis_status IN ('pending', 'analyzing', 'ingesting')" in sql
 
 
 @pytest.mark.asyncio
@@ -276,7 +277,9 @@ async def test_failures_include_stuck_filters_drive_rows():
 
     sql, _ = render_all(db)[0]
     assert "storage_mode = 'kb'" in sql, "失败列表含 drive 行 = 假告警, admin 会反复重提死行"
-    assert "analysis_status = 'failed'" in sql
+    # 2026-12-05: failed 与 partial 一起进 IN 列表（partial 烧满重试上限后
+    # beat 不再认领、attempts 只增不减 ⇒ 不列出来就永久不可见）
+    assert "analysis_status IN ('failed', 'partial')" in sql
     assert "analysis_status = 'pending'" in sql
 
 
@@ -290,7 +293,18 @@ async def test_failures_failed_only_branch_also_filters_drive_rows():
 
     sql, _ = render_all(db)[0]
     assert "storage_mode = 'kb'" in sql
-    assert "analysis_status IN ('failed')" in sql
+    assert "analysis_status IN ('failed', 'partial')" in sql
+
+
+@pytest.mark.asyncio
+async def test_failures_stuck_branch_still_selects_partial():
+    """partial 必须**同时**出现在 include_stuck=True 的分支里（不只是 else）。"""
+    db = failures_db()
+    await monitor.kb_monitor_failures(
+        limit=50, include_stuck=True, current_user=None, db=db
+    )
+    sql, _ = render_all(db)[0]
+    assert "'partial'" in sql, "include_stuck=True 分支漏了 partial"
 
 
 @pytest.mark.asyncio

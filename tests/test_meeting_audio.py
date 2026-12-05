@@ -163,3 +163,97 @@ class TestClearAudioState:
         ma.clear_audio_state(m)
         assert m.audio_url is None
         assert m.media_duration_seconds is None
+
+
+class TestOrphanCleaned:
+    def test_clears_every_audio_field_and_marks_status(self):
+        """孤儿清理必须把六个字段一起清 —— 只清 audio_url 会留下「没有音频却有时长」。"""
+        m = _meeting(audio_url="recordings/64/x.webm", upload_status="completed",
+                     media_duration_seconds=120, audio_duration=120,
+                     last_chunk_index=5, total_chunks=6)
+        ma.mark_orphan_cleaned(m)
+
+        assert m.audio_url is None
+        assert m.upload_status == "orphan_cleaned"
+        assert m.media_duration_seconds is None
+        assert m.audio_duration is None
+        assert m.last_chunk_index == -1
+        assert m.total_chunks == 0
+
+
+# ============================================================================
+# 结构守卫：音频状态六字段只允许 meeting_audio 写
+# ============================================================================
+import ast  # noqa: E402
+
+_AUDIO_FIELDS = {
+    "audio_url", "upload_status", "last_chunk_index", "total_chunks",
+    "audio_duration", "media_duration_seconds",
+}
+_OWNER = "app/services/meeting_audio.py"
+
+
+def _repo_root() -> Path:
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / "app" / "services" / "meeting_audio.py").exists():
+            return parent
+    container = Path("/app")
+    if (container / "app" / "services" / "meeting_audio.py").exists():
+        return container
+    return here.parent.parent
+
+
+def _py_files(root: Path):
+    for base in ("app", "scripts"):
+        for path in sorted((root / base).rglob("*.py")):
+            if "__pycache__" in path.parts:
+                continue
+            yield path
+
+
+class TestSingleOwnerAst:
+    def test_only_owner_module_writes_audio_state_fields(self):
+        """`app/` + `scripts/` 里除 meeting_audio 外，**任何**模块都不得给六个字段赋值。
+
+        2026-12-04 实测的越权写入方：`cleanup_orphan_meeting_audio.py`（裸 UPDATE 留时长）、
+        `recover_meeting_audio.py`（自己写五个字段 + 墙钟兜底）、
+        `verify_heartbeat_guard.py`（构造函数里散写初值）。
+        只要"多个写入者各自写子集"这个结构还在，字段就必然漂移。
+        """
+        root = _repo_root()
+        offenders = []
+        for path in _py_files(root):
+            rel = path.relative_to(root).as_posix()
+            if rel == _OWNER:
+                continue
+            try:
+                tree = ast.parse(path.read_text(encoding="utf-8-sig"))
+            except SyntaxError as e:
+                offenders.append(f"{rel}: 解析失败 {e}")
+                continue
+            for node in ast.walk(tree):
+                targets = []
+                if isinstance(node, ast.Assign):
+                    targets = node.targets
+                elif isinstance(node, ast.AnnAssign):
+                    targets = [node.target]
+                for t in targets:
+                    if isinstance(t, ast.Attribute) and t.attr in _AUDIO_FIELDS:
+                        offenders.append(f"{rel}:{node.lineno} .{t.attr} = ...")
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "values"):
+                    for kw in node.keywords:
+                        if kw.arg in _AUDIO_FIELDS:
+                            offenders.append(f"{rel}:{node.lineno} .values({kw.arg}=...)")
+        assert not offenders, "音频状态字段被非所有者写入:\n" + "\n".join(offenders)
+
+    def test_owner_module_still_owns_all_six_fields(self):
+        """守卫的反面：所有者必须真的写全六个字段（否则守卫是空的）。"""
+        tree = ast.parse((_repo_root() / _OWNER).read_text(encoding="utf-8-sig"))
+        written = {
+            t.attr
+            for node in ast.walk(tree) if isinstance(node, ast.Assign)
+            for t in node.targets if isinstance(t, ast.Attribute)
+        }
+        assert _AUDIO_FIELDS <= written, f"所有者缺写: {_AUDIO_FIELDS - written}"

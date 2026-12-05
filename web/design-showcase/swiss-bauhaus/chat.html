@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent 对话 — MicroBubble Agent 设计稿</title>
+<link rel="stylesheet" href="assets/css/tokens.css">
+<link rel="stylesheet" href="assets/css/base.css">
+<link rel="stylesheet" href="assets/css/components.css">
+</head>
+<body>
+
+<div class="progress" id="progress" aria-hidden="true"></div>
+<div class="gridlines" id="gridlines" aria-hidden="true">
+  <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+</div>
+
+<div class="draftbar">
+  <span>设计稿 · Design draft v1</span>
+  <span class="right">未发布 · Not published</span>
+  <a class="right" href="index.html">← 设计系统总览</a>
+</div>
+
+<div class="app">
+
+  <!-- ================= RAIL ================= -->
+  <aside class="rail">
+    <div class="rail__brand">
+      <span class="rail__mark"></span>
+      <div>
+        <div class="rail__name">MicroBubble</div>
+        <div class="rail__sub">微纳米气泡课题组</div>
+      </div>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">工作台 Workspace</div>
+      <a class="rail__link" href="dashboard.html"><span class="n">01</span><span>仪表盘</span></a>
+      <a class="rail__link is-active" href="chat.html"><span class="n">02</span><span>Agent 对话</span></a>
+      <a class="rail__link" href="workspace.html"><span class="n">03</span><span>研究项目</span></a>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">知识 Knowledge</div>
+      <a class="rail__link" href="knowledge.html"><span class="n">04</span><span>知识库</span><span class="count">128</span></a>
+      <a class="rail__link" href="meetings.html"><span class="n">05</span><span>会议</span><span class="count">2</span></a>
+      <a class="rail__link" href="drive.html"><span class="n">06</span><span>文件空间</span></a>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">任务 Tasks</div>
+      <a class="rail__link" href="tasks.html"><span class="n">07</span><span>任务</span><span class="count">7</span></a>
+    </div>
+
+    <div class="rail__foot">
+      <div class="row gap-10">
+        <span class="avatar avatar--ink">GA</span>
+        <div class="grow">
+          <div style="font-size:.8125rem;font-weight:500">课题组 · 20 人</div>
+          <div class="xs ink-faint">管理员 Admin</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ================= MAIN ================= -->
+  <div class="main">
+    <div class="topbar">
+      <div class="topbar__crumb">
+        <strong>Agent 对话</strong>
+        <span class="sep">/</span>
+        <span class="ink-muted">知识大脑</span>
+      </div>
+      <div class="topbar__tools">
+        <span class="label hide-sm">2026-10-28 周三 19:20</span>
+        <button class="btn btn--ghost btn--sm btn--icon" aria-label="搜索">⌕</button>
+        <span class="avatar avatar--accent">GA</span>
+      </div>
+    </div>
+
+    <div class="page">
+
+      <div class="page__head">
+        <div>
+          <div class="page__eyebrow"><span class="label">2026-10-28 · 19:20 · 会话 #A-2471</span></div>
+          <h1 class="h1">Agent 对话<span class="accent">.</span></h1>
+          <p class="sm" style="margin-top:6px">17 个工具已接入 · RAG 语义问答 + 联网检索 · 回答分「简要 / 详细」两层并附引用来源。</p>
+        </div>
+        <div class="page__actions">
+          <button class="btn btn--ghost btn--sm">导出对话</button>
+          <button class="btn btn--sm">新建会话</button>
+        </div>
+      </div>
+
+      <div class="grid" style="row-gap:24px">
+
+        <!-- ================= LEFT · MESSAGE STREAM ================= -->
+        <div style="grid-column:span 8">
+
+          <div class="panel" data-rv>
+            <div class="panel__head">
+              <div class="row gap-14">
+                <span class="panel__title">超声空化粒径差异排查</span>
+                <span class="tag tag--accent">RAG 语义问答</span>
+              </div>
+              <span class="label">Claude Sonnet · 上下文 32k / 100k</span>
+            </div>
+            <div class="panel__body">
+              <div class="chat">
+
+                <!-- 1 · USER -->
+                <div class="msg msg--user">
+                  <span class="avatar avatar--ink">ZW</span>
+                  <div class="msg__body">
+                    <div class="msg__head">
+                      <span class="msg__who">王天志</span>
+                      <span class="msg__time">19:12</span>
+                      <span class="tag tag--mute right">提问</span>
+                    </div>
+                    <div class="msg__text">
+                      <p>我们在 20 kHz、3% 浓度下复测的气泡粒径分布，D<sub>90</sub> = 12.4 μm，比第 259 次组会汇报的 10.8 μm 高了约 15%。超声功率还是用探头出厂标定曲线算的，没有做本组的衰减补偿。是不是标定口径不一致导致的？另外当天溶解氧读数只有 7.2 mg/L，比上个月低不少。</p>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 2 · AGENT · 简要层 + 详细层 -->
+                <div class="msg">
+                  <span class="avatar avatar--accent">AG</span>
+                  <div class="msg__body">
+                    <div class="msg__head">
+                      <span class="msg__who">Agent</span>
+                      <span class="msg__time">19:12</span>
+                      <span class="tag tag--mute right">Claude Sonnet</span>
+                    </div>
+
+                    <!-- 简要层 -->
+                    <div class="label">简要结论</div>
+                    <div class="msg__text" style="margin-top:6px">
+                      <p>主因是<b>超声功率标定口径不一致</b>，次因是<b>取样位置与静置时间</b>；溶解氧偏低会小幅抬升 D<sub>90</sub>，但量级不足以解释 15% 的差值。</p>
+                    </div>
+                    <div class="row gap-20" style="margin-top:14px">
+                      <div><div class="num h3 accent">+15.2%</div><div class="label">D90 偏差</div></div>
+                      <div><div class="num h3">-18.6%</div><div class="label">有效声功率</div></div>
+                      <div><div class="num h3">2.5%</div><div class="label">溶解氧贡献</div></div>
+                    </div>
+
+                    <hr class="rule" style="margin:16px 0">
+
+                    <!-- 详细层 -->
+                    <div class="label">详细过程</div>
+                    <div class="toolstrip" style="margin-top:10px">
+                      <span class="mono">knowledge.search</span>
+                      <span>语义召回 3 条</span>
+                      <span class="mono">experiment.query</span>
+                      <span>实验记录 R-2419</span>
+                      <span class="toolstrip__state">2 次调用 · 0.9 秒</span>
+                    </div>
+                    <div class="toolstrip">
+                      <span class="mono">calc.formula</span>
+                      <span>衰减补偿计算</span>
+                      <span class="mono">stats.compare</span>
+                      <span>两批次数据对比</span>
+                      <span class="toolstrip__state">完成 · 4 次调用 · 1.8 秒</span>
+                    </div>
+
+                    <div class="msg__text">
+                      <p>1) 标定口径：10-19 那次按出厂曲线取 P<sub>0</sub> = 3.20 W/cm²；本次按本组衰减补偿重算得 2.55 W/cm²，实际输入功率低 18.6%，与 D<sub>90</sub> 上移 15.2% 方向一致。</p>
+                    </div>
+                    <div class="formula" style="margin-top:12px">
+                      P<sub>eff</sub> = P<sub>0</sub> · e<sup>-a·z</sup> = 3.20 × e<sup>-0.052×6.0</sup> = 2.55 W·cm<sup>-2</sup><br>
+                      <span class="cm">// a = 0.052 cm^-1 衰减系数 · z = 60 mm 换能器浸没深度</span>
+                    </div>
+                    <div class="msg__text" style="margin-top:12px">
+                      <p>2) 取样条件：两次都在出釜口取样，但本次取样前静置 90 s，气泡聚并使 D<sub>90</sub> 上移，建议固定为出釜口 + 静置 30 s。</p>
+                      <p>3) 溶解氧：7.2 mg/L 偏低会略降表面张力，按文献取值对 D<sub>90</sub> 的影响约 2.5%，不能解释本次偏差。</p>
+                    </div>
+
+                    <div class="cites">
+                      <span class="cite"><span class="n">[1]</span>《超声功率标定规范 v2.1》· 3.2 节</span>
+                      <span class="cite"><span class="n">[2]</span>10-19 超声空化实验记录 · R-2419</span>
+                      <span class="cite"><span class="n">[3]</span>第 259 次组会纪要 · 决议 04</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 3 · USER -->
+                <div class="msg msg--user">
+                  <span class="avatar avatar--ink">ZW</span>
+                  <div class="msg__body">
+                    <div class="msg__head">
+                      <span class="msg__who">王天志</span>
+                      <span class="msg__time">19:14</span>
+                      <span class="tag tag--mute right">提问</span>
+                    </div>
+                    <div class="msg__text">
+                      <p>那把本次的有效功率补算进去，重新估一下 D<sub>90</sub>，再单独做一次溶解氧因素的敏感性分析，看看两者各占多少。</p>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 4 · AGENT · 失败态 -->
+                <div class="msg">
+                  <span class="avatar avatar--accent">AG</span>
+                  <div class="msg__body">
+                    <div class="msg__head">
+                      <span class="msg__who">Agent</span>
+                      <span class="msg__time">19:15</span>
+                      <span class="tag tag--danger right">未完成</span>
+                    </div>
+                    <div class="notice notice--danger">
+                      <span class="dot dot--live" style="margin-top:7px"></span>
+                      <div class="grow">
+                        <strong>知识库检索超时，这轮没算出敏感性分析。</strong>
+                        检索《气泡粒径分布测试规程 v3.2》连续 3 次都超过 20 秒还没返回，缺少溶解氧与粒径的拟合系数，所以我不先给你一个凑出来的数字。
+                        <div class="row gap-10 wrap" style="margin-top:10px">
+                          <button class="btn btn--sm">重试检索</button>
+                          <button class="btn btn--ghost btn--sm">换个问法</button>
+                          <a class="link label" href="#">改用实验记录推算 →</a>
+                        </div>
+                        <div class="xs ink-faint" style="margin-top:8px">失败原因自动翻译 + 补救建议 · 2026-10-26 上线</div>
+                      </div>
+                    </div>
+                    <div class="toolstrip" style="margin-top:12px;margin-bottom:0">
+                      <span class="mono">knowledge.search</span>
+                      <span>知识库语义检索 · 超时 20.0 s</span>
+                      <span class="mono">calc.sensitivity</span>
+                      <span>未执行</span>
+                      <span class="tag tag--danger right">失败 · 3 次重试</span>
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+          </div>
+
+          <!-- ================= COMPOSER ================= -->
+          <div class="composer" style="margin-top:18px" data-rv>
+            <textarea placeholder="向 Agent 提问，例如「补算有效功率后重新估计 D90，并做溶解氧敏感性分析」"></textarea>
+            <div class="composer__foot">
+              <button class="btn btn--accent btn--sm">深度思考 · 开</button>
+              <button class="btn btn--ghost btn--sm">联网搜索 · 关</button>
+              <button class="btn btn--ghost btn--sm">工具 17</button>
+              <span class="label right">Enter 发送 / Shift 换行</span>
+              <button class="btn btn--sm">发送</button>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- ================= RIGHT ================= -->
+        <div style="grid-column:span 4">
+
+          <div class="panel" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">本轮概览</span>
+              <span class="tag tag--success">已完成</span>
+            </div>
+            <div class="panel__body">
+              <dl class="kv">
+                <div><dt>工具调用</dt><dd>4 次 · 1.8 秒</dd></div>
+                <div><dt>知识库召回</dt><dd>3 条</dd></div>
+                <div><dt>联网检索</dt><dd>未启用</dd></div>
+                <div><dt>引用来源</dt><dd>3 条</dd></div>
+              </dl>
+              <div class="xs ink-faint" style="margin-top:12px">本轮仅从课题组知识库取数，未调用外部检索；所有结论均可回溯到下方 3 条来源。</div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">会话列表</span>
+              <span class="label">近 7 天 · 12 个</span>
+            </div>
+            <div class="panel__body" style="padding:0 18px">
+              <div class="list">
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="list__title accent">超声空化粒径差异排查</div>
+                    <div class="list__meta">8 条消息 · 3 条引用</div>
+                  </div>
+                  <span class="label num">19:12</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="list__title">ζ 电位与溶解氧相关性复核</div>
+                    <div class="list__meta">14 条消息 · 6 条引用</div>
+                  </div>
+                  <span class="label num">18:40</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="list__title">第 260 次组会纪要预生成</div>
+                    <div class="list__meta">6 条消息 · 2 条引用</div>
+                  </div>
+                  <span class="label num">18:05</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="list__title">表面活性剂复配方案筛选</div>
+                    <div class="list__meta">21 条消息 · 9 条引用</div>
+                  </div>
+                  <span class="label num">昨天</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="list__title">超声功率标定记录归档</div>
+                    <div class="list__meta">5 条消息 · 1 条引用</div>
+                  </div>
+                  <span class="label num">10-26</span>
+                </div>
+              </div>
+              <div class="row gap-10" style="margin-top:14px">
+                <span class="tag tag--accent">当前会话</span>
+                <span class="xs ink-faint">会话按最近活跃排序 · 保留 30 天</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">本轮引用来源</span>
+              <span class="label">3 条</span>
+            </div>
+            <div class="panel__body" style="padding:0 18px">
+              <div class="list">
+                <div class="list__row" style="align-items:flex-start">
+                  <div class="grow">
+                    <div class="list__title">《超声功率标定规范 v2.1》</div>
+                    <div class="list__meta">规范 · 3.2 节 衰减补偿</div>
+                    <div class="meter meter--accent" style="margin-top:8px"><span style="width:91%"></span></div>
+                  </div>
+                  <span class="label num">91%</span>
+                </div>
+                <div class="list__row" style="align-items:flex-start">
+                  <div class="grow">
+                    <div class="list__title">10-19 超声空化实验记录</div>
+                    <div class="list__meta">实验记录 · R-2419</div>
+                    <div class="meter" style="margin-top:8px"><span style="width:87%"></span></div>
+                  </div>
+                  <span class="label num">87%</span>
+                </div>
+                <div class="list__row" style="align-items:flex-start">
+                  <div class="grow">
+                    <div class="list__title">第 259 次组会纪要</div>
+                    <div class="list__meta">会议纪要 · 决议 04</div>
+                    <div class="meter" style="margin-top:8px"><span style="width:82%"></span></div>
+                  </div>
+                  <span class="label num">82%</span>
+                </div>
+              </div>
+            </div>
+            <div class="panel__foot">
+              <div class="row-between">
+                <span class="xs ink-faint">相似度由向量检索给出</span>
+                <a class="link label" href="knowledge.html">打开来源 →</a>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head"><span class="panel__title">可调参数</span></div>
+            <div class="panel__body">
+              <div class="stack gap-10">
+                <div class="row-between">
+                  <span class="sm">深度思考</span>
+                  <span class="tag tag--accent">开 · 2 轮</span>
+                </div>
+                <div class="row-between">
+                  <span class="sm">联网搜索</span>
+                  <span class="tag tag--mute">关</span>
+                </div>
+                <div class="row-between">
+                  <span class="sm">引用条数上限</span>
+                  <span class="tag tag--mute">5</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+
+    <footer class="foot">
+      <span>MicroBubble Agent · 设计稿 v1 · Agent 对话</span>
+      <span class="right">© 2026 微纳米气泡课题组</span>
+      <button class="btn btn--ghost btn--sm" id="gridToggle">显示网格 Show grid</button>
+    </footer>
+  </div>
+</div>
+
+<script src="assets/js/showcase.js" defer></script>
+</body>
+</html>

@@ -97,6 +97,20 @@
 #       still there, make sure the run dir exists and is empty, start Docker.
 #       Gated to one run per 30 minutes by an independent, atomic gate.
 #
+# OTHER-DISTRO HOLD (2026-12-04, operator decision)
+#   "wsl --shutdown" stops EVERY distro on the machine, not only docker-desktop.
+#   On 2026-12-04 a compute job in Ubuntu-24.04 died at 14:05:11, and this
+#   guard ran its L0 (wsl --shutdown) at 18:16:06.
+#   So before L0 and again before L3 the guard asks "wsl.exe --list --running
+#   --quiet" (a listing never stops anything) and HOLDS when any non-Docker
+#   distro is running, or when the listing cannot be read.  A held round
+#   touches nothing, is retried by the next 5 minute run, and speaks once
+#   after $HeldAlertAfterRounds consecutive held rounds.
+#   The recovered recipes themselves are unchanged: only a maintainer with a
+#   maintenance window should swap --shutdown for "wsl --terminate
+#   docker-desktop", because that is a different recipe that has not been
+#   measured.  -ProtectOtherDistros:$false restores the old behaviour.
+#
 # PATHS ARE RESOLVED, NEVER HARD CODED
 #   The Docker data root moves (2026-10-22: E:\DockerData\appdata ->
 #   E:\microbubble-agent\data\docker\appdata, the old root was deleted).  The
@@ -131,7 +145,15 @@ param(
     [int]$L2WaitSeconds = 90,
     [int]$L3WaitSeconds = 60,
     [int]$ProcessExitWaitSeconds = 20,
-    [int]$L3GateMinutes = 30
+    [int]$L3GateMinutes = 30,
+    # 2026-12-04 (operator decision): L0 and L3 run "wsl --shutdown", which stops
+    # EVERY WSL distro on the machine, not just docker-desktop.  Other distros
+    # carry unrelated work (a 6 h compute job died at 14:05:11 on 2026-12-04).
+    # So the destructive levels are refused while a non-Docker distro runs.
+    # Set to $false to restore the old behaviour.
+    [bool]$ProtectOtherDistros = $true,
+    # Consecutive guarded rounds before the voice alert speaks once.
+    [int]$HeldAlertAfterRounds = 2
 )
 
 $ErrorActionPreference = "Continue"
@@ -144,6 +166,15 @@ $LogFile = Join-Path $LogDir ("docker-guard-{0}.log" -f (Get-Date -Format 'yyyyM
 $StateFile = Join-Path $LogDir "state.json"
 $L3GateFile = Join-Path $LogDir "l3-gate.json"
 $L3GateLockFile = Join-Path $LogDir "l3-gate.lock"
+$HoldStateFile = Join-Path $LogDir "held-state.json"
+$VoiceAlertScript = Join-Path $ProjectRoot "scripts\voice-alert.ps1"
+# Test hooks (never set in production).  They exist so the hold decision and
+# the alert state machine can be exercised without touching Docker, WSL or
+# the real log / state files:
+#   MNB_GUARD_WSL_NAMES_OVERRIDE  use this instead of asking wsl.exe
+#   MNB_GUARD_ALERT_DRYRUN=1      log the alert, do not call voice-alert.ps1
+$script:WslNamesOverride = $env:MNB_GUARD_WSL_NAMES_OVERRIDE
+$script:AlertDryRun = ($env:MNB_GUARD_ALERT_DRYRUN -eq '1')
 
 $DOCKER_EXE = "C:\Program Files\Docker\Docker\Docker Desktop.exe"
 $DOCKER_PROC_NAMES = @("Docker Desktop", "com.docker.backend", "com.docker.build", "vpnkit")
@@ -562,6 +593,256 @@ function Start-DockerDesktop {
     } catch {
         return $false
     }
+}
+
+# ==========================================================================
+# OTHER-DISTRO PROTECTION (2026-12-04)
+# "wsl --shutdown" stops EVERY distro, so before any level that calls it we
+# have to know whether somebody else is using WSL.  "Asking wsl.exe" is a
+# side effect free probe (a listing never stops anything), but its answer is
+# only usable if we can prove the listing is well formed.
+# ==========================================================================
+
+function ConvertFrom-WslListingBytes {
+    # Pure.  Turns the raw stdout of "wsl.exe --list --running --quiet" into
+    # the distro names it contains.
+    #
+    # WHY BYTES: that command writes UTF-16LE with CRLF.  Read as text (the
+    # way Invoke-Wsl does) every name comes back as mojibake and a localized
+    # header line is indistinguishable from a distro name.  --quiet prints NO
+    # header, so every non-empty line IS a name.  (Measured 2026-12-04: the
+    # --verbose form is rejected with Wsl/E_INVALIDARG and prints the help
+    # text instead, so it must never be used for a decision.)
+    #
+    # Returns a hashtable:
+    #   ok     the listing is well formed and was understood
+    #   names  the names (only meaningful when ok)
+    #   reason why not, when ok is false
+    param([byte[]]$Bytes, [int]$ExitCode = 0, [string]$Stderr = '')
+    $res = @{ ok = $false; names = @(); reason = '' }
+    if ($ExitCode -ne 0) {
+        $res.reason = ("wsl exit code {0}" -f $ExitCode)
+        return $res
+    }
+    if ($null -eq $Bytes -or $Bytes.Length -eq 0) {
+        # Nothing running.  --quiet prints an empty stream in that case.
+        $res.ok = $true
+        return $res
+    }
+    if (($Bytes.Length % 2) -ne 0) {
+        $res.reason = 'odd byte count, not UTF-16LE'
+        return $res
+    }
+    $text = [System.Text.Encoding]::Unicode.GetString($Bytes)
+    $names = @()
+    foreach ($line in ($text -split "`r?`n")) {
+        $name = $line.Trim()
+        if ($name.Length -eq 0) { continue }
+        # A distro name cannot contain whitespace; a localized header or an
+        # error page can.  Refuse to guess rather than mis-name a distro.
+        if ($name -match '\s') {
+            $res.reason = ("unexpected line in listing: [{0}]" -f $name)
+            return $res
+        }
+        $names += $name
+    }
+    $res.ok = $true
+    $res.names = $names
+    return $res
+}
+
+function Select-BlockingDistros {
+    # Pure.  Which of the running distros are NOT Docker's own?
+    # "docker-desktop" (and its "-data" sibling, which some builds register)
+    # belong to Docker Desktop; everything else is somebody's work.
+    param([string[]]$Names, [string]$DockerDistro = 'docker-desktop')
+    $out = @()
+    foreach ($n in @($Names)) {
+        if ([string]::IsNullOrWhiteSpace($n)) { continue }
+        if ($n -eq $DockerDistro) { continue }
+        if ($n -like ($DockerDistro + '-*')) { continue }
+        $out += $n
+    }
+    return @($out)
+}
+
+function Test-ShouldHoldEscalation {
+    # Pure.  The single decision: may we run a level that stops all of WSL?
+    #   $null  listing unreadable  -> hold (we cannot prove it is safe)
+    #   empty  only Docker running -> proceed
+    #   other  somebody is working -> hold
+    param($BlockingDistros)
+    if ($null -eq $BlockingDistros) { return $true }
+    return (@($BlockingDistros).Count -gt 0)
+}
+
+function New-HoldState {
+    # Pure.  The state file content for the hold counter.  Rounds is clamped
+    # to >= 0 so a corrupted file can never make the alert fire early or
+    # never.
+    param([int]$Rounds, [string[]]$Distros, [string]$Now)
+    return [ordered]@{
+        rounds    = [Math]::Max(0, $Rounds)
+        distros   = @($Distros)
+        first_at  = $Now
+        updated_at = $Now
+        alerted   = $false
+        alerted_at = ''
+    }
+}
+
+function Get-HoldState {
+    param([string]$Path = $HoldStateFile)
+    if (-not $Path) { return $null }
+    try {
+        if (-not (Test-Path -LiteralPath $Path)) { return $null }
+        $raw = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
+        if (-not $raw) { return $null }
+        return (ConvertFrom-Json -InputObject $raw -ErrorAction Stop)
+    } catch {
+        # An unreadable file is "no information", which the caller treats as
+        # a fresh hold: the alert may fire one round later, never earlier.
+        return $null
+    }
+}
+
+function Get-RunningWslDistros {
+    # Side effect free listing of the RUNNING distros, read as raw bytes.
+    # Never stops anything, and never uses --verbose (see
+    # ConvertFrom-WslListingBytes).
+    param([int]$TimeoutSeconds = 15)
+    if ($script:WslNamesOverride) {
+        $raw = [System.Text.Encoding]::Unicode.GetBytes(($script:WslNamesOverride -replace "`r?`n", "`r`n"))
+        return (ConvertFrom-WslListingBytes -Bytes $raw -ExitCode 0)
+    }
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = 'wsl.exe'
+        $psi.Arguments = '--list --running --quiet'
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $ms = New-Object System.IO.MemoryStream
+        $p.StandardOutput.BaseStream.CopyTo($ms)
+        $err = $p.StandardError.ReadToEnd()
+        if (-not $p.WaitForExit($TimeoutSeconds * 1000)) {
+            try { $p.Kill() } catch { }
+            return @{ ok = $false; names = @(); reason = 'wsl listing timed out' }
+        }
+        return (ConvertFrom-WslListingBytes -Bytes $ms.ToArray() -ExitCode $p.ExitCode -Stderr $err)
+    } catch {
+        return @{ ok = $false; names = @(); reason = $_.Exception.Message }
+    }
+}
+
+function Send-GuardVoiceAlert {
+    # One spoken alert per incident.  The message lives in a separate JSON
+    # file because this script must stay ASCII (a BOM-less .ps1 is decoded as
+    # GBK by PowerShell 5.1, which mangles non-ASCII literals).
+    param([string]$Key, [string[]]$Distros)
+    $msgFile = Join-Path $ProjectRoot "scripts\docker-guard.messages.json"
+    $msg = $null
+    try {
+        if (Test-Path -LiteralPath $msgFile) {
+            $raw = Get-Content -LiteralPath $msgFile -Raw -Encoding UTF8
+            $msg = (ConvertFrom-Json -InputObject $raw).$Key
+        }
+    } catch { $msg = $null }
+    if (-not $msg) { $msg = "Docker guard held, check the docker-guard log" }
+    $detail = ("{0} (distros: {1})" -f $msg, (@($Distros) -join ', '))
+    if ($script:AlertDryRun) {
+        Write-Log "WARN" "voice alert (dry run, not spoken)" @{ key = $Key; text = $detail }
+        return $false
+    }
+    if (-not (Test-Path -LiteralPath $VoiceAlertScript)) {
+        Write-Log "WARN" "voice alert script not found" @{ path = $VoiceAlertScript }
+        return $false
+    }
+    try {
+        # voice-alert.ps1 tries edge-tts (needs Docker) and falls back to
+        # offline SAPI, which is the path that works while Docker is down.
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $VoiceAlertScript -OnError $detail -ShowToast 2>&1 | Out-Null
+        Write-Log "WARN" "voice alert spoken" @{ key = $Key; text = $detail }
+        return $true
+    } catch {
+        Write-Log "WARN" "voice alert failed" @{ key = $Key; error = $_.Exception.Message }
+        return $false
+    }
+}
+
+function Invoke-OtherDistroHold {
+    # The gate.  Called BEFORE L0 and BEFORE L3, i.e. before anything that
+    # runs "wsl --shutdown".
+    #
+    # Returns $true when escalation must be HELD (nothing was touched).
+    # Returns $false when it is safe to proceed (only Docker's own distro runs).
+    #
+    # The counter lives in its own file and is written atomically.  It counts
+    # CONSECUTIVE held rounds: a round that proceeds resets it, so one
+    # incident speaks once and a later incident can speak again.
+    param([string]$Path = $HoldStateFile)
+    if (-not $ProtectOtherDistros) { return $false }
+
+    $listing = Get-RunningWslDistros
+    if (-not $listing.ok) {
+        $blocking = $null
+        $reason = $listing.reason
+    } else {
+        $blocking = @(Select-BlockingDistros -Names $listing.names)
+        $reason = ''
+    }
+    if (-not (Test-ShouldHoldEscalation -BlockingDistros $blocking)) {
+        # Safe to proceed.  Clear any previous hold so the next incident
+        # starts from zero and can alert again.
+        $prev = Get-HoldState -Path $Path
+        if ($prev) {
+            try { [System.IO.File]::Delete($Path) } catch { }
+            Write-Log "INFO" "other-distro hold cleared, only Docker's distro is running" @{}
+        }
+        return $false
+    }
+
+    $prev = Get-HoldState -Path $Path
+    $rounds = 1
+    $firstAt = Get-Date -Format "o"
+    if ($prev) {
+        try { $rounds = [int]$prev.rounds + 1 } catch { $rounds = 1 }
+        if ($prev.first_at) { $firstAt = [string]$prev.first_at }
+    }
+    $names = if ($null -eq $blocking) { @('(listing unreadable)') } else { @($blocking) }
+    $alreadyAlerted = $false
+    if ($prev) { try { $alreadyAlerted = [bool]$prev.alerted } catch { $alreadyAlerted = $false } }
+    $now = Get-Date -Format "o"
+    $payload = New-HoldState -Rounds $rounds -Distros $names -Now $now
+    $payload.first_at = $firstAt
+    $payload.alerted = $alreadyAlerted
+    if ($alreadyAlerted -and $prev) { $payload.alerted_at = [string]$prev.alerted_at }
+    [void](Write-AtomicFile -Path $Path -Content ($payload | ConvertTo-Json -Compress))
+
+    $extra = @{
+        rounds    = $rounds
+        distros   = $names
+        first_at  = $firstAt
+        state     = $Path
+    }
+    if ($reason) { $extra.reason = $reason }
+    if ($null -eq $blocking) {
+        Write-Log "WARN" "escalation HELD: cannot list the running WSL distros, refusing to stop all of WSL" $extra
+    } else {
+        Write-Log "WARN" "escalation HELD: other WSL distros are running, refusing to stop all of WSL" $extra
+    }
+
+    if ((-not $alreadyAlerted) -and ($rounds -ge $HeldAlertAfterRounds)) {
+        $spoke = Send-GuardVoiceAlert -Key 'other_distro_hold' -Distros $names
+        if ($spoke) {
+            $payload.alerted = $true
+            $payload.alerted_at = $now
+            [void](Write-AtomicFile -Path $Path -Content ($payload | ConvertTo-Json -Compress))
+        }
+    }
+    return $true
 }
 
 function Invoke-Wsl {
@@ -1096,6 +1377,21 @@ try {
 
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
 
+    # ------------------------------------------------- other-distro hold
+    # L0 runs "wsl --shutdown".  While another distro is running we must not
+    # touch Docker at all: a held round leaves the daemon exactly as it is and
+    # is retried by the next 5 minute run, so a held incident only delays the
+    # repair until the other work is finished (operator decision 2026-12-04).
+    if (Invoke-OtherDistroHold) {
+        # "HELD", not the previous level: reusing "OK" would make Set-State
+        # stamp last_ok_at = now, and last_ok_at is the baseline of the
+        # just-failed grace window ("Docker was healthy this recently"), which
+        # would be a lie while the daemon is down.
+        Set-State @{ level = "HELD"; checked_at = (Get-Date -Format "o"); uptime_s = 0
+                    held_for_other_distros = $true }
+        Exit-Guard 0
+    }
+
     # ---------------------------------------------------------------- L0
     # Non destructive: repair the vhdx ACL and clear the stale sockets, then
     # simply start Docker.  Most incidents stop here.
@@ -1191,6 +1487,18 @@ try {
     if (-not $gateLock) {
         Write-Log "INFO" "L3 skipped, another instance holds the gate" @{}
         Exit-Guard 1
+    }
+    # L3 also runs "wsl --shutdown" (and unregisters the docker-desktop
+    # distro).  Re-check here: another distro may have started during the
+    # L0 -> L3 ladder, and the first check above is minutes old.
+    # Release the gate lock so a later round can claim it once the other
+    # distro is gone; leaving it claimed would block that round for nothing.
+    if (Invoke-OtherDistroHold) {
+        Release-L3Gate -Lock $gateLock
+        Set-State @{ level = "L3"; checked_at = (Get-Date -Format "o"); uptime_s = 0
+                    held_for_other_distros = $true }
+        Write-Log "WARN" "L3 held, another WSL distro is running" @{ held = $true }
+        Exit-Guard 0
     }
     $l3Exit = 1
     try {

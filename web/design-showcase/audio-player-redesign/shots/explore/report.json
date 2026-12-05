@@ -1,0 +1,197 @@
+[
+  {
+    "file": "0-baseline.png",
+    "target": "E:\\microbubble-agent\\web\\design-showcase\\audio-player-redesign\\0-baseline.html",
+    "name": "00 现状基线 · 墨绿胶囊",
+    "state": null,
+    "size": "1440x900",
+    "zoom": 1,
+    "thumb": true,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": []
+  },
+  {
+    "file": "a-quiet.png",
+    "target": "E:\\microbubble-agent\\web\\design-showcase\\audio-player-redesign\\a-quiet.html",
+    "name": "01 纸面融入",
+    "state": null,
+    "size": "1440x900",
+    "zoom": 1,
+    "thumb": true,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": []
+  },
+  {
+    "file": "b-ink.png",
+    "target": "E:\\microbubble-agent\\web\\design-showcase\\audio-player-redesign\\b-ink.html",
+    "name": "02 墨色钢笔",
+    "state": null,
+    "size": "1440x900",
+    "zoom": 1,
+    "thumb": true,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": []
+  },
+  {
+    "file": "c-waveform.png",
+    "target": "E:\\microbubble-agent\\web\\design-showcase\\audio-player-redesign\\c-waveform.html",
+    "name": "03 纸带波形",
+    "state": null,
+    "size": "1440x900",
+    "zoom": 1,
+    "thumb": true,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": []
+  },
+  {
+    "file": "d-float.png",
+    "target": "E:\\microbubble-agent\\web\\design-showcase\\audio-player-redesign\\d-float.html",
+    "name": "04 浮动胶囊",
+    "state": null,
+    "size": "1440x900",
+    "zoom": 1,
+    "thumb": true,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": []
+  },
+  {
+    "file": "e-integrated.png",
+    "target": "E:\\microbubble-agent\\web\\design-showcase\\audio-player-redesign\\e-integrated.html",
+    "name": "05 融于卡片",
+    "state": null,
+    "size": "1440x900",
+    "zoom": 1,
+    "thumb": true,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": []
+  },
+  {
+    "file": "sheet.png",
+    "width": 3968,
+    "height": 480,
+    "columns": 6,
+    "items": [
+      {
+        "naturalWidth": 720,
+        "naturalHeight": 450,
+        "scale": 1,
+        "renderScale": 0.8888888888888888,
+        "sourceCrop": {
+          "x": 0,
+          "y": 0,
+          "width": 720,
+          "height": 450
+        },
+        "width": 640,
+        "height": 400,
+        "labelHeight": 32,
+        "x": 24,
+        "y": 24,
+        "label": "00 现状基线 · 墨绿胶囊",
+        "labelY": 432
+      },
+      {
+        "naturalWidth": 720,
+        "naturalHeight": 450,
+        "scale": 1,
+        "renderScale": 0.8888888888888888,
+        "sourceCrop": {
+          "x": 0,
+          "y": 0,
+          "width": 720,
+          "height": 450
+        },
+        "width": 640,
+        "height": 400,
+        "labelHeight": 32,
+        "x": 680,
+        "y": 24,
+        "label": "01 纸面融入",
+        "labelY": 432
+      },
+      {
+        "naturalWidth": 720,
+        "naturalHeight": 450,
+        "scale": 1,
+        "renderScale": 0.8888888888888888,
+        "sourceCrop": {
+          "x": 0,
+          "y": 0,
+          "width": 720,
+          "height": 450
+        },
+        "width": 640,
+        "height": 400,
+        "labelHeight": 32,
+        "x": 1336,
+        "y": 24,
+        "label": "02 墨色钢笔",
+        "labelY": 432
+      },
+      {
+        "naturalWidth": 720,
+        "naturalHeight": 450,
+        "scale": 1,
+        "renderScale": 0.8888888888888888,
+        "sourceCrop": {
+          "x": 0,
+          "y": 0,
+          "width": 720,
+          "height": 450
+        },
+        "width": 640,
+        "height": 400,
+        "labelHeight": 32,
+        "x": 1992,
+        "y": 24,
+        "label": "03 纸带波形",
+        "labelY": 432
+      },
+      {
+        "naturalWidth": 720,
+        "naturalHeight": 450,
+        "scale": 1,
+        "renderScale": 0.8888888888888888,
+        "sourceCrop": {
+          "x": 0,
+          "y": 0,
+          "width": 720,
+          "height": 450
+        },
+        "width": 640,
+        "height": 400,
+        "labelHeight": 32,
+        "x": 2648,
+        "y": 24,
+        "label": "04 浮动胶囊",
+        "labelY": 432
+      },
+      {
+        "naturalWidth": 720,
+        "naturalHeight": 450,
+        "scale": 1,
+        "renderScale": 0.8888888888888888,
+        "sourceCrop": {
+          "x": 0,
+          "y": 0,
+          "width": 720,
+          "height": 450
+        },
+        "width": 640,
+        "height": 400,
+        "labelHeight": 32,
+        "x": 3304,
+        "y": 24,
+        "label": "05 融于卡片",
+        "labelY": 432
+      }
+    ],
+    "issues": []
+  }
+]

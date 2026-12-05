@@ -24,9 +24,11 @@ from app.models.knowledge import Knowledge
 from app.models.member import Member
 from app.services.rag_auto_ingest_service import (
     DEFAULT_LIMIT,
+    INGESTABLE_STORAGE_MODE,
     STATE_DONE,
     STATE_FAILED,
     STATE_INGESTING,
+    STATE_PARTIAL,
     STATE_PENDING,
 )
 
@@ -76,6 +78,8 @@ class IngestStatusResponse(BaseModel):
     ingesting: int
     done: int
     failed: int
+    #: 2026-12-05: 管线新增 partial（embedding 成功但后续阶段失败，会在上限内自动重试）
+    partial: int = 0
     recent_failures: List[FailureEntry] = []
 
 
@@ -106,24 +110,49 @@ async def run_ingest(payload: IngestRunRequest) -> IngestRunResponse:
     dependencies=[Depends(get_current_admin)],
 )
 async def get_ingest_status(db: AsyncSession = Depends(get_db)) -> IngestStatusResponse:
-    """Return ingest queue depth and up to 10 most-recent failed rows."""
+    """Return ingest queue depth and up to 10 most-recent failed/partial rows.
 
+    ``recent_failures`` 同时含 ``failed`` 与 ``partial`` —— ``partial`` 行烧满
+    ``MAX_INGEST_ATTEMPTS`` 后 beat 不再认领、且 ``meta.ingest_attempts`` 只增不减，
+    若这里不列出来就没有任何面板能看到它们（2026-12-05）。
+    """
+
+    # 2026-12-04: 计数必须与入库循环**同判据**（rag_auto_ingest_service._ingestable_rows_clause）。
+    # 原先只按 analysis_status 计数、不看 storage_mode ⇒ 把 drive 行也算进来：
+    # drive 行永远不会被这条管线消化（实测 378 done + 20 pending），队列深度与
+    # 「已完成」数都是虚的（类 20.219 补纪律 ⑥）。
     async def _count(state: str) -> int:
         res = await db.execute(
             select(func.count(Knowledge.id)).where(
-                Knowledge.analysis_status == state
+                Knowledge.analysis_status == state,
+                Knowledge.storage_mode == INGESTABLE_STORAGE_MODE,
+            )
+        )
+        return int(res.scalar_one() or 0)
+
+    # ``analyzing`` 是上传后立即处理路径的在飞状态（同一条管线），必须一并计入 ——
+    # 否则处理期间面板显示「队列 0」，那正是类 20.220 说的状态字段在说谎。
+    async def _count_any(*states: str) -> int:
+        res = await db.execute(
+            select(func.count(Knowledge.id)).where(
+                Knowledge.analysis_status.in_(list(states)),
+                Knowledge.storage_mode == INGESTABLE_STORAGE_MODE,
             )
         )
         return int(res.scalar_one() or 0)
 
     pending = await _count(STATE_PENDING)
-    ingesting = await _count(STATE_INGESTING)
+    ingesting = await _count_any(STATE_INGESTING, "analyzing")
     done = await _count(STATE_DONE)
     failed = await _count(STATE_FAILED)
+    partial = await _count(STATE_PARTIAL)
 
     recent_res = await db.execute(
         select(Knowledge)
-        .where(Knowledge.analysis_status == STATE_FAILED)
+        .where(
+            Knowledge.analysis_status.in_([STATE_FAILED, STATE_PARTIAL]),
+            Knowledge.storage_mode == INGESTABLE_STORAGE_MODE,
+        )
         .order_by(Knowledge.id.desc())
         .limit(10)
     )
@@ -132,7 +161,14 @@ async def get_ingest_status(db: AsyncSession = Depends(get_db)) -> IngestStatusR
         FailureEntry(
             id=row.id,
             title=row.title or "",
-            error=(row.meta or {}).get("ingest_last_error", "") if row.meta else "",
+            # 2026-12-05: 管线的失败原因键是 ``ingest_error``（旧键 ingest_last_error
+            # 由已删除的 _set_ingest_state 写，保留回退只为读历史行）
+            error=(
+                (row.meta or {}).get("ingest_error")
+                or (row.meta or {}).get("ingest_last_error", "")
+            )
+            if row.meta
+            else "",
         )
         for row in recent_rows
     ]
@@ -142,5 +178,6 @@ async def get_ingest_status(db: AsyncSession = Depends(get_db)) -> IngestStatusR
         ingesting=ingesting,
         done=done,
         failed=failed,
+        partial=partial,
         recent_failures=recent_failures,
     )

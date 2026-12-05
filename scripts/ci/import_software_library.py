@@ -36,6 +36,7 @@ from sqlalchemy import select
 
 from app.core.database import async_session
 from app.models.knowledge import Knowledge
+from app.models.member import Member  # 2026-12-05: main() 里按 username 查团队共享账号
 from app.services.file_service import file_service
 
 ROOT = Path('/software')
@@ -178,7 +179,9 @@ async def main() -> int:
                 is_team_shared=True,
                 thumbnail_status='pending',
                 embedding_model_version='qwen3-0.6b',
-                analysis_status='done',   # 不被 rag_auto_ingest 当待分析正文
+                # 2026-12-05: 入口只建 pending —— 索引由 drive_index_service 负责，
+                # 原先写 done 会让「没解析、没 chunk、没向量」的行对外显示已完成。
+                analysis_status='pending',
             )
             db.add(k)
             await db.commit()

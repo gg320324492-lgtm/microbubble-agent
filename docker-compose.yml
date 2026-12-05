@@ -7,6 +7,9 @@ services:
       - "80:80"
       - "443:443"
     volumes:
+      # 2026-12-04: 只挂 conf.d（**本机**配置）。云端配置在 nginx/cloud/，不进容器 ——
+      # 它们引用的证书与 127.0.0.1 上游只在云端存在，混进来会让容器一重启就崩溃循环
+      # （实测 RestartCount 44）。守卫见 tests/test_nginx_local_conf.py。
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
       - ./nginx/ssl:/etc/nginx/ssl:ro

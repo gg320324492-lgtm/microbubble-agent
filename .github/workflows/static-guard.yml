@@ -1,0 +1,93 @@
+name: Static Guard (ruff)
+
+# 2026-12-05 新增。守「引用了未定义的名字」与「无效转义」两类缺陷。
+#
+# ## 为什么需要
+#
+# 2026-12-05 之前全仓没有任何静态检查 ⇒ `thumbnail_tasks` 的 NameError 自 2026-07-12
+# 起存活了 5 个月（实测全库缩略图 ready **0 行**）；`agentic_loop` 综合阶段的
+# `ctx` 未定义自 2026-07-13 起存活（只要模型吐 rich_block 就整次对话 500）。
+# 同一次扫描实测 49 处 F821、23 处真会运行时炸。
+#
+# ## 为什么独立成一个 workflow，而不是塞进 server-tests-baseline
+#
+# * **只装一个包**（ruff 0.8.4，~10MB、几秒）—— `server-tests-baseline` 要装全量
+#   requirements（带 torch ~2GB），把 lint 塞进去等于每次改动都付这个代价；
+# * **不需要 DB / Redis / MinIO**；
+# * **判据在仓库里**（`ruff.toml`），本地与 CI 跑同一套规则，开发者 `pip install -r
+#   requirements-dev.txt && ruff check .` 就能复现。
+#
+# ## 触发
+#
+# `pull_request` 全量触发；`push` 到 main 只在改了 Python 代码 / 规则 / 本文件时触发。
+# ⚠️ **不加 required check**：本仓 main 的 required checks 是 9 个
+# `Server Tests Baseline` context（类 20.222 ③：matrix 下必须逐个 job 列）。
+# 加 required 前必须先解决「paths 过滤导致改文档时 check 永不出现 ⇒ 推送被永久卡在
+# Expected」的问题（类 20.222 里记的那个坑）。现在它是**可见红叉**，不挡合并。
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "scripts/**"
+      - "tests/**"
+      - "alembic/**"
+      - "ruff.toml"
+      - "requirements-dev.txt"
+      - ".github/workflows/static-guard.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ruff:
+    name: ruff (undefined names / invalid escapes)
+    runs-on: ubuntu-24.04   # 钉死: latest 标签将于 2026-10-19 迁 Ubuntu 26, 勿改回
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ruff
+        run: |
+          python -m pip install --upgrade pip
+          pip install --disable-pip-version-check -r requirements-dev.txt
+
+      - name: Show ruff version + rule set
+        run: |
+          python -m ruff --version
+          echo "--- 规则集（ruff.toml）---"
+          sed -n '/^select = \[/,/^\]/p' ruff.toml
+
+      # 判据 = ruff.toml。不带 --isolated ⇒ 一定读得到配置；
+      # 不传路径 ⇒ 扫全仓（含 app / scripts / tests / alembic）。
+      - name: Run ruff
+        run: python -m ruff check --no-cache --statistics .
+
+      # 门禁必须证明自己真会红（类 20.220 / 20.222）：在临时目录里造一个
+      # 引用未定义名字的文件，确认 ruff 报 F821 且退出码非 0。
+      # 这条**不能删** —— 它是「门禁真的挡得住」的唯一证据。
+      - name: Prove the gate actually fails on an undefined name
+        run: |
+          mkdir -p /tmp/guard-proof
+          printf 'def f():\n    return undefined_name_xyz\n' > /tmp/guard-proof/bad.py
+          cp ruff.toml /tmp/guard-proof/ruff.toml
+          cd /tmp/guard-proof
+          set +e
+          python -m ruff check --no-cache bad.py
+          rc=$?
+          set -e
+          echo "ruff exit code on undefined name: $rc"
+          if [ "$rc" -eq 0 ]; then
+            echo "::error::门禁失效：引用未定义名字的文件没有让 ruff 报错"
+            exit 1
+          fi
+          echo "门禁有效：未定义名字被拦下"

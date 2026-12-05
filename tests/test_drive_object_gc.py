@@ -32,6 +32,13 @@ def _naive_now():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def _thumb(file_id: int) -> str:
+    """缩略图对象键（与 app/services/thumbnail_service.thumb_object_name 同源）。"""
+    from app.services.thumbnail_service import thumb_object_name
+
+    return thumb_object_name(file_id)
+
+
 @pytest_asyncio.fixture
 async def gc_env(db):
     u = _uuid.uuid4().hex[:8]
@@ -77,9 +84,40 @@ async def test_collect_keys_union_dedup(gc_env):
     )
     result = await collect_object_keys(db, [k])
     assert k.file_path in result
-    assert set(result) == {k.file_path} | set(keys)
+    # 2026-12-05: drive 行额外带缩略图对象 (第四类漏项, 见 test_collect_keys_includes_thumbnail)
+    assert set(result) == {k.file_path, _thumb(k.id)} | set(keys)
     assert len(result) == len(set(result)), "去重"
     assert await collect_object_keys(db, []) == []
+
+
+@pytest.mark.asyncio
+async def test_collect_keys_includes_thumbnail(gc_env):
+    """缩略图对象必须进待删列表（2026-12-05 第四类漏项）。
+
+    此前缩略图从未生成成功过 ⇒ MinIO 里 0 个对象 ⇒ 泄漏不可见；生成链路修好之后
+    每删一个带缩略图的文件就永久留一个 `thumbnails/{id}.jpg` 孤儿。
+    键按 id 现算（不读 thumbnail_path —— failed/skipped 的行它是 NULL，而对象可能
+    已上传成功过）。
+    """
+    db, m = gc_env["db"], gc_env["m"]
+    k, _ = await _mk_trashed_drive_file(db, m, "thumbed.pdf", deleted_at=_naive_now())
+    result = await collect_object_keys(db, [k])
+    assert _thumb(k.id) in result, f"缩略图对象漏收 → 删后永久孤儿: {result}"
+
+
+@pytest.mark.asyncio
+async def test_collect_keys_skips_thumbnail_for_kb_rows(gc_env):
+    """kb 行从不生成缩略图（生成任务硬校验 storage_mode='drive'）⇒ 不收它的键。"""
+    db, m = gc_env["db"], gc_env["m"]
+    twin = Knowledge(
+        content="", title="kb_only", storage_mode="kb", file_name="kb_only.pdf",
+        file_path="drive-test/kb_only.pdf", created_by=m.id, visibility="team",
+    )
+    db.add(twin)
+    await db.commit()
+    await db.refresh(twin)
+    result = await collect_object_keys(db, [twin])
+    assert _thumb(twin.id) not in result, f"kb 行不该收缩略图键: {result}"
 
 
 # ---------------------------------------------------------------------------
@@ -93,7 +131,7 @@ async def test_permanent_delete_purges_current_and_versions(gc_env):
     k, vkeys = await _mk_trashed_drive_file(
         db, m, "three_objects.pdf", deleted_at=_naive_now(), versions=2,
     )
-    expected = {k.file_path} | set(vkeys)
+    expected = {k.file_path, _thumb(k.id)} | set(vkeys)
 
     mock_fs = MagicMock()
     with patch("app.services.file_service.file_service", mock_fs):
@@ -126,7 +164,7 @@ async def test_cleanup_purges_all_keys_n1_regression_lock(gc_env):
     k3, _ = await _mk_trashed_drive_file(
         db, m, "fresh.doc", deleted_at=_naive_now() - timedelta(days=1), versions=0,
     )
-    expected = {k1.file_path, k2.file_path} | set(v1)
+    expected = {k1.file_path, k2.file_path, _thumb(k1.id), _thumb(k2.id)} | set(v1)
 
     mock_fs = MagicMock()
     with patch("app.services.file_service.file_service", mock_fs), \
@@ -173,7 +211,7 @@ async def test_collect_keys_includes_image_objects(gc_env):
 
     result = await collect_object_keys(db, [k])
     assert o1 in result and o2 in result, f"图片对象漏收 → 删后永久孤儿: {result}"
-    assert set(result) == {k.file_path, vkeys[0], o1, o2}
+    assert set(result) == {k.file_path, vkeys[0], o1, o2, _thumb(k.id)}
     assert len(result) == len(set(result)), "去重"
 
 
@@ -282,7 +320,7 @@ async def test_batch_delete_skipped_private_object_not_purged(gc_env):
 
     called = {c.args[0] for c in mock_fs.delete_file.call_args_list}
     # 可见的那个: 当前 + 版本 + 图片 全清
-    assert called == {vis.file_path, *vis_vkeys, vis_img}, f"可见文件应全清, 实收 {called}"
+    assert called == {vis.file_path, *vis_vkeys, vis_img, _thumb(vis.id)}, f"可见文件应全清, 实收 {called}"
     # 不可见的那个: 当前 + 版本 + 图片 一个都不能碰 (404 死链回归锁)
     for leaked in (priv.file_path, priv_vkey, priv_img):
         assert leaked not in called, f"被 skip 的行对象被 purge → 404 死链: {leaked}"

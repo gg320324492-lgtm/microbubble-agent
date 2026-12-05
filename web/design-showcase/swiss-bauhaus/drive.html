@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>文件空间 — MicroBubble Agent 设计稿</title>
+<link rel="stylesheet" href="assets/css/tokens.css">
+<link rel="stylesheet" href="assets/css/base.css">
+<link rel="stylesheet" href="assets/css/components.css">
+</head>
+<body>
+
+<div class="progress" id="progress" aria-hidden="true"></div>
+<div class="gridlines" id="gridlines" aria-hidden="true">
+  <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+</div>
+
+<div class="draftbar">
+  <span>设计稿 · Design draft v1</span>
+  <span class="right">未发布 · Not published</span>
+  <a class="right" href="index.html">← 设计系统总览</a>
+</div>
+
+<div class="app">
+
+  <!-- ================= RAIL ================= -->
+  <aside class="rail">
+    <div class="rail__brand">
+      <span class="rail__mark"></span>
+      <div>
+        <div class="rail__name">MicroBubble</div>
+        <div class="rail__sub">微纳米气泡课题组</div>
+      </div>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">工作台 Workspace</div>
+      <a class="rail__link" href="dashboard.html"><span class="n">01</span><span>仪表盘</span></a>
+      <a class="rail__link" href="chat.html"><span class="n">02</span><span>Agent 对话</span></a>
+      <a class="rail__link" href="workspace.html"><span class="n">03</span><span>研究项目</span></a>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">知识 Knowledge</div>
+      <a class="rail__link" href="knowledge.html"><span class="n">04</span><span>知识库</span><span class="count">128</span></a>
+      <a class="rail__link" href="meetings.html"><span class="n">05</span><span>会议</span><span class="count">2</span></a>
+      <a class="rail__link is-active" href="drive.html"><span class="n">06</span><span>文件空间</span></a>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">任务 Tasks</div>
+      <a class="rail__link" href="tasks.html"><span class="n">07</span><span>任务</span><span class="count">7</span></a>
+    </div>
+
+    <div class="rail__foot">
+      <div class="row gap-10">
+        <span class="avatar avatar--ink">GA</span>
+        <div class="grow">
+          <div style="font-size:.8125rem;font-weight:500">课题组 · 20 人</div>
+          <div class="xs ink-faint">管理员 Admin</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ================= MAIN ================= -->
+  <div class="main">
+    <div class="topbar">
+      <div class="topbar__crumb">
+        <strong>文件空间</strong>
+        <span class="sep">/</span>
+        <span class="ink-muted">协作</span>
+      </div>
+      <div class="topbar__tools">
+        <span class="label hide-sm">2026-10-28 周三 19:20</span>
+        <button class="btn btn--ghost btn--sm btn--icon" aria-label="搜索">⌕</button>
+        <span class="avatar avatar--accent">GA</span>
+      </div>
+    </div>
+
+    <div class="page">
+
+      <div class="page__head">
+        <div>
+          <div class="page__eyebrow"><span class="label">2026-10-28 · 第 43 周 · 存储用量 46.2 GB</span></div>
+          <h1 class="h1">文件空间<span class="accent">.</span></h1>
+          <p class="sm" style="margin-top:6px">实验原始数据、论文与组会纪要统一归档；外部协作者通过共享链接与文件申请受控访问。</p>
+        </div>
+        <div class="page__actions">
+          <button class="btn btn--ghost btn--sm">创建共享链接</button>
+          <button class="btn btn--sm">上传文件</button>
+        </div>
+      </div>
+
+      <!-- 路径 · 筛选 · 视图 -->
+      <div class="toolbar">
+        <div class="row gap-6">
+          <span class="label">项目A</span>
+          <span class="xs ink-faint">/</span>
+          <span class="label">10月实验</span>
+          <span class="xs ink-faint">/</span>
+          <span class="label accent">原始数据</span>
+        </div>
+        <div style="width:132px">
+          <select class="select" aria-label="文件类型"><option>全部类型</option><option>PDF</option><option>表格</option><option>文档</option><option>图像</option><option>演示</option></select>
+        </div>
+        <div style="width:132px">
+          <select class="select" aria-label="排序方式"><option>按更新时间</option><option>按大小</option><option>按名称</option><option>按版本</option></select>
+        </div>
+        <div class="tabs">
+          <button class="is-active">文件</button>
+          <button>共享链接</button>
+          <button>文件申请</button>
+          <button>回收站</button>
+        </div>
+        <span class="label right">1,284 个文件 · 46.2 GB</span>
+      </div>
+
+      <!-- KPI -->
+      <section class="grid" style="row-gap:24px" data-rv>
+        <div class="stat" style="grid-column:span 3"><div class="stat__n num">1,284</div><div class="label stat__k">文件总数</div></div>
+        <div class="stat stat--accent" style="grid-column:span 3"><div class="stat__n num">46.2<small>GB</small></div><div class="label stat__k">存储用量 · 配额 200 GB</div></div>
+        <div class="stat" style="grid-column:span 3"><div class="stat__n num">18</div><div class="label stat__k">待审批申请</div></div>
+        <div class="stat stat--muted" style="grid-column:span 3"><div class="stat__n num">7</div><div class="label stat__k">回收站文件</div></div>
+      </section>
+
+      <div class="grid" style="margin-top:clamp(26px,3vw,46px);row-gap:26px">
+
+        <!-- ============ LEFT · 文件列表 ============ -->
+        <div style="grid-column:span 8">
+
+          <div class="panel" data-rv>
+            <div class="panel__head">
+              <div class="row gap-14">
+                <span class="panel__title">文件列表</span>
+                <span class="label">原始数据 · 128 个</span>
+              </div>
+              <div class="row gap-10">
+                <input class="input" placeholder="搜索文件名 / 内容" style="width:206px">
+                <button class="btn btn--sm btn--ghost">批量下载</button>
+              </div>
+            </div>
+            <div class="panel__body" style="padding:0 18px">
+              <table class="tbl">
+                <thead><tr><th>名称</th><th>类型</th><th class="col-r" style="padding-right:14px">大小</th><th>更新者</th><th class="col-r" style="padding-right:14px">更新</th><th>操作</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td>
+                      <div class="tbl__name truncate" style="max-width:262px">超声空化粒径原始数据_v3.xlsx</div>
+                      <div class="tbl__sub truncate" style="max-width:262px">项目A / 10月实验 / 原始数据 · v3 · 2 条评论</div>
+                    </td>
+                    <td><span class="tag tag--accent">XLSX</span></td>
+                    <td class="col-r num" style="padding-right:14px">48.2 MB</td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">ZW</span><span class="xs ink-muted">王天志</span></div></td>
+                    <td class="col-r num" style="padding-right:14px">10-28</td>
+                    <td>
+                      <div class="row gap-6">
+                        <button class="btn btn--line btn--sm">预览</button>
+                        <button class="btn btn--line btn--sm">分享</button>
+                        <button class="btn btn--line btn--sm">更多</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="tbl__name truncate" style="max-width:262px">第260次组会纪要_超声台标定.docx</div>
+                      <div class="tbl__sub truncate" style="max-width:262px">项目A / 组会纪要 · v1</div>
+                    </td>
+                    <td><span class="tag">DOCX</span></td>
+                    <td class="col-r num" style="padding-right:14px">1.8 MB</td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">LY</span><span class="xs ink-muted">李昀</span></div></td>
+                    <td class="col-r num" style="padding-right:14px">10-28</td>
+                    <td>
+                      <div class="row gap-6">
+                        <button class="btn btn--line btn--sm">预览</button>
+                        <button class="btn btn--line btn--sm">分享</button>
+                        <button class="btn btn--line btn--sm">更多</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="tbl__name truncate" style="max-width:262px">NTA粒径分布测量报告_10月.pdf</div>
+                      <div class="tbl__sub truncate" style="max-width:262px">项目A / 10月实验 / 原始数据 · v2 · 1 条评论</div>
+                    </td>
+                    <td><span class="tag">PDF</span></td>
+                    <td class="col-r num" style="padding-right:14px">6.4 MB</td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">JL</span><span class="xs ink-muted">蒋芦笛</span></div></td>
+                    <td class="col-r num" style="padding-right:14px">10-27</td>
+                    <td>
+                      <div class="row gap-6">
+                        <button class="btn btn--line btn--sm">预览</button>
+                        <button class="btn btn--line btn--sm">分享</button>
+                        <button class="btn btn--line btn--sm">更多</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="tbl__name truncate" style="max-width:262px">超声功率标定记录_10月.csv</div>
+                      <div class="tbl__sub truncate" style="max-width:262px">项目A / 10月实验 / 原始数据 · v5</div>
+                    </td>
+                    <td><span class="tag tag--mute">CSV</span></td>
+                    <td class="col-r num" style="padding-right:14px">812 KB</td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">CZ</span><span class="xs ink-muted">陈泽</span></div></td>
+                    <td class="col-r num" style="padding-right:14px">10-27</td>
+                    <td>
+                      <div class="row gap-6">
+                        <button class="btn btn--line btn--sm">预览</button>
+                        <button class="btn btn--line btn--sm">分享</button>
+                        <button class="btn btn--line btn--sm">更多</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="tbl__name truncate" style="max-width:262px">显微成像_50nm_400倍.png</div>
+                      <div class="tbl__sub truncate" style="max-width:262px">项目A / 10月实验 / 显微图 · v1</div>
+                    </td>
+                    <td><span class="tag tag--mute">PNG</span></td>
+                    <td class="col-r num" style="padding-right:14px">3.1 MB</td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">ZH</span><span class="xs ink-muted">周文昊</span></div></td>
+                    <td class="col-r num" style="padding-right:14px">10-27</td>
+                    <td>
+                      <div class="row gap-6">
+                        <button class="btn btn--line btn--sm">预览</button>
+                        <button class="btn btn--line btn--sm">分享</button>
+                        <button class="btn btn--line btn--sm">更多</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="tbl__name truncate" style="max-width:262px">全国微纳米气泡学术会议_汇报.pptx</div>
+                      <div class="tbl__sub truncate" style="max-width:262px">项目A / 汇报材料 · v4 · OCR 已完成</div>
+                    </td>
+                    <td><span class="tag">PPTX</span></td>
+                    <td class="col-r num" style="padding-right:14px">24.6 MB</td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">ZW</span><span class="xs ink-muted">王天志</span></div></td>
+                    <td class="col-r num" style="padding-right:14px">10-26</td>
+                    <td>
+                      <div class="row gap-6">
+                        <button class="btn btn--line btn--sm">预览</button>
+                        <button class="btn btn--line btn--sm">分享</button>
+                        <button class="btn btn--line btn--sm">更多</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="tbl__name truncate" style="max-width:262px">ζ电位与溶解氧相关性_补充材料.pdf</div>
+                      <div class="tbl__sub truncate" style="max-width:262px">项目B / 稳定性 / 数据 · v2</div>
+                    </td>
+                    <td><span class="tag">PDF</span></td>
+                    <td class="col-r num" style="padding-right:14px">11.9 MB</td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">LY</span><span class="xs ink-muted">李昀</span></div></td>
+                    <td class="col-r num" style="padding-right:14px">10-26</td>
+                    <td>
+                      <div class="row gap-6">
+                        <button class="btn btn--line btn--sm">预览</button>
+                        <button class="btn btn--line btn--sm">分享</button>
+                        <button class="btn btn--line btn--sm">更多</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="tbl__name truncate" style="max-width:262px">10月组会待办与分工表.xlsx</div>
+                      <div class="tbl__sub truncate" style="max-width:262px">项目A / 组会纪要 · v3</div>
+                    </td>
+                    <td><span class="tag">XLSX</span></td>
+                    <td class="col-r num" style="padding-right:14px">96 KB</td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">SL</span><span class="xs ink-muted">孙澜</span></div></td>
+                    <td class="col-r num" style="padding-right:14px">10-25</td>
+                    <td>
+                      <div class="row gap-6">
+                        <button class="btn btn--line btn--sm">预览</button>
+                        <button class="btn btn--line btn--sm">分享</button>
+                        <button class="btn btn--line btn--sm">更多</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="tbl__name truncate" style="max-width:262px">实验日志_10月22日_超声台.docx</div>
+                      <div class="tbl__sub truncate" style="max-width:262px">项目A / 实验记录 · v1</div>
+                    </td>
+                    <td><span class="tag">DOCX</span></td>
+                    <td class="col-r num" style="padding-right:14px">742 KB</td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">ZH</span><span class="xs ink-muted">周文昊</span></div></td>
+                    <td class="col-r num" style="padding-right:14px">10-22</td>
+                    <td>
+                      <div class="row gap-6">
+                        <button class="btn btn--line btn--sm">预览</button>
+                        <button class="btn btn--line btn--sm">分享</button>
+                        <button class="btn btn--line btn--sm">更多</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="tbl__name truncate" style="max-width:262px">微泡发生器第三版结构图.pdf</div>
+                      <div class="tbl__sub truncate" style="max-width:262px">项目C / 装置 / 图纸 · v6</div>
+                    </td>
+                    <td><span class="tag">PDF</span></td>
+                    <td class="col-r num" style="padding-right:14px">22.3 MB</td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">CZ</span><span class="xs ink-muted">陈泽</span></div></td>
+                    <td class="col-r num" style="padding-right:14px">10-21</td>
+                    <td>
+                      <div class="row gap-6">
+                        <button class="btn btn--line btn--sm">预览</button>
+                        <button class="btn btn--line btn--sm">分享</button>
+                        <button class="btn btn--line btn--sm">更多</button>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="panel__foot">
+              <div class="row-between">
+                <span class="label">显示 10 / 1,284 个文件</span>
+                <div class="row gap-6">
+                  <button class="btn btn--sm btn--line">上一页</button>
+                  <button class="btn btn--sm btn--line">下一页</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">文件评论</span>
+              <span class="label">当前选中文件 · 3 条</span>
+            </div>
+            <div class="panel__body">
+              <div class="list">
+                <div class="list__row" style="align-items:flex-start">
+                  <span class="avatar avatar--sm">JL</span>
+                  <div class="grow">
+                    <div class="list__title">蒋芦笛</div>
+                    <div class="list__meta">50nm 组重复性偏差偏大，建议剔除 3 号样本后重算。</div>
+                  </div>
+                  <span class="label">2h</span>
+                </div>
+                <div class="list__row" style="align-items:flex-start">
+                  <span class="avatar avatar--sm">LY</span>
+                  <div class="grow">
+                    <div class="list__title">李昀</div>
+                    <div class="list__meta">已按建议重算，v3 中同步更新了均值与标准差。</div>
+                  </div>
+                  <span class="label">1h</span>
+                </div>
+                <div class="list__row" style="align-items:flex-start">
+                  <span class="avatar avatar--sm avatar--accent">AG</span>
+                  <div class="grow">
+                    <div class="list__title">Agent</div>
+                    <div class="list__meta">已把该结论写入《超声空化粒径原始数据》知识条目。</div>
+                  </div>
+                  <span class="label">40m</span>
+                </div>
+              </div>
+            </div>
+            <div class="panel__foot">
+              <div class="row gap-10">
+                <input class="input" placeholder="写下评论…" style="width:100%">
+                <button class="btn btn--sm">发送</button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- ============ RIGHT · 申请 / 链接 / 版本 ============ -->
+        <div style="grid-column:span 4">
+
+          <div class="panel" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">共享申请</span>
+              <span class="tag tag--warning">18 待审批</span>
+            </div>
+            <div class="panel__body">
+              <div class="list">
+                <div class="list__row" style="align-items:flex-start">
+                  <div class="grow">
+                    <div class="list__title">张希文 申请访问</div>
+                    <div class="list__meta truncate" style="max-width:250px">超声空化粒径原始数据_v3.xlsx · 校外合作单位</div>
+                    <div class="sm" style="margin-top:6px">理由：第三方单位复现 50nm 粒径分布的对照比对。</div>
+                    <div class="row gap-6" style="margin-top:9px">
+                      <button class="btn btn--sm btn--accent">批准</button>
+                      <button class="btn btn--sm btn--ghost">拒绝</button>
+                      <span class="label right">3h 前</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="list__row" style="align-items:flex-start">
+                  <div class="grow">
+                    <div class="list__title">刘承宇 申请访问</div>
+                    <div class="list__meta truncate" style="max-width:250px">ζ电位与溶解氧相关性_补充材料.pdf · 期刊审稿</div>
+                    <div class="sm" style="margin-top:6px">理由：受《超声化学》编辑部委托复核补充数据。</div>
+                    <div class="row gap-6" style="margin-top:9px">
+                      <button class="btn btn--sm btn--accent">批准</button>
+                      <button class="btn btn--sm btn--ghost">拒绝</button>
+                      <span class="label right">1d 前</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="list__row" style="align-items:flex-start">
+                  <div class="grow">
+                    <div class="list__title">苏州锐析仪器 申请访问</div>
+                    <div class="list__meta truncate" style="max-width:250px">超声功率标定记录_10月.csv · 设备服务商</div>
+                    <div class="sm" style="margin-top:6px">理由：协助排查 3 号超声台功率漂移，需标定曲线。</div>
+                    <div class="row gap-6" style="margin-top:9px">
+                      <button class="btn btn--sm btn--accent">批准</button>
+                      <button class="btn btn--sm btn--ghost">拒绝</button>
+                      <span class="label right">2d 前</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="panel__foot">
+              <a class="link label" href="drive.html">查看全部 18 条申请 →</a>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">共享链接</span>
+              <span class="label">免登录访问</span>
+            </div>
+            <div class="panel__body">
+              <div class="list">
+                <div class="list__row" style="align-items:flex-start">
+                  <div class="grow">
+                    <div class="list__title">10 月实验原始数据</div>
+                    <div class="list__meta mono">/drive/share/k3x9f2a7</div>
+                    <div class="row gap-14" style="margin-top:10px">
+                      <span class="label">30 天有效</span>
+                      <span class="label">已访问 42 次</span>
+                      <button class="btn btn--sm btn--line right">复制</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="list__row" style="align-items:flex-start">
+                  <div class="grow">
+                    <div class="list__title">全国会议汇报材料</div>
+                    <div class="list__meta mono">/drive/share/q8d2t6mc</div>
+                    <div class="row gap-14" style="margin-top:10px">
+                      <span class="label">7 天有效</span>
+                      <span class="label">已访问 17 次</span>
+                      <button class="btn btn--sm btn--line right">复制</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">文件信息 · 版本</span>
+              <button class="btn btn--sm btn--line">下载</button>
+            </div>
+            <div class="panel__body">
+              <div class="kv">
+                <div><dt>大小</dt><dd>48.2 MB</dd></div>
+                <div><dt>格式</dt><dd>XLSX</dd></div>
+                <div><dt>上传者</dt><dd>王天志</dd></div>
+                <div><dt>版本</dt><dd>v3 · 当前</dd></div>
+                <div><dt>上传时间</dt><dd>10-22 09:14</dd></div>
+                <div><dt>入库状态</dt><dd>已解析 · 128 片段</dd></div>
+              </div>
+
+              <div class="label" style="margin-top:18px">版本历史</div>
+              <div class="list">
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="list__title">v3 · 当前版本</div>
+                    <div class="list__meta truncate" style="max-width:246px">王天志 · 10-28 09:42 · 修正 50nm 异常值</div>
+                  </div>
+                  <button class="btn btn--sm btn--line">恢复</button>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="list__title">v2</div>
+                    <div class="list__meta truncate" style="max-width:246px">李昀 · 10-25 16:30 · 补充 ζ 电位两列</div>
+                  </div>
+                  <button class="btn btn--sm btn--line">恢复</button>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="list__title">v1</div>
+                    <div class="list__meta truncate" style="max-width:246px">王天志 · 10-22 09:14 · 首次上传原始记录</div>
+                  </div>
+                  <button class="btn btn--sm btn--line">恢复</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <div class="notice notice--accent" style="margin-top:26px" data-rv>
+        <div class="grow">
+          <strong>上传即入库。</strong> 上传的文件会自动进入知识库解析队列；PPT 与 PDF 中的图片会经 OCR 提取文字，OCR 后的内容同样可被 RAG 检索与引用，无需额外整理。
+        </div>
+      </div>
+
+    </div>
+
+    <footer class="foot">
+      <span>MicroBubble Agent · 设计稿 v1 · 文件空间</span>
+      <span class="right">© 2026 微纳米气泡课题组</span>
+      <button class="btn btn--ghost btn--sm" id="gridToggle">显示网格 Show grid</button>
+    </footer>
+  </div>
+</div>
+
+<script src="assets/js/showcase.js" defer></script>
+</body>
+</html>

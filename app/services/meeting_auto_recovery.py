@@ -31,6 +31,7 @@ CLAUDE.md D2② 订正），只能由运维在容器里手动调 merge_chunks_en
 import asyncio
 import logging
 from datetime import datetime
+from types import SimpleNamespace
 
 from app.core.celery import celery_app
 
@@ -72,6 +73,26 @@ def is_content_failure(error_reason: str | None) -> bool:
 def should_retry(runs_count: int) -> bool:
     """重试上限：已跑满 MAX_RUNS 轮（1 初始 + 2 自动）就不再自动重试。"""
     return runs_count < MAX_RUNS
+
+
+def count_real_runs(runs: list) -> int:
+    """数「真正的处理轮次」—— **跳过 Celery 瞬时重试留下的 run**。
+
+    2026-12-05 修（审核 #5）：`_retry_or_fail` 在每次瞬时重试前都把当前 run 收尾成
+    error 并标 `metrics.retry_scheduled=True`，下一轮重试又**另起一条** run。
+    于是「一次派发内重试 3 次」= 4 条 run 行，而本模块的重试上限是数行数（`MAX_RUNS=3`）
+    ⇒ 会议一旦落 error，自动恢复就**永久跳过**它（实测 259 有 22 条 run、246 有 14 条）。
+
+    判据用 `metrics.retry_scheduled`（由 `_retry_or_fail` 写入）。`metrics` 为 NULL 或
+    没有这个键的 run 一律计入 —— 宁可少数，不可多数（多数会让本该恢复的会议不再恢复）。
+    """
+    n = 0
+    for r in runs:
+        metrics = getattr(r, "metrics", None) or {}
+        if isinstance(metrics, dict) and metrics.get("retry_scheduled") is True:
+            continue
+        n += 1
+    return n
 
 
 @celery_app.task(name="app.services.meeting_auto_recovery.auto_recover_failed_meetings")
@@ -122,11 +143,16 @@ async def _scan_and_recover() -> dict:
                         continue
 
                     # ---- 分类 2：重试上限（双重把关，零 schema 变更）----
-                    # ① runs 表：数真实跑过的流水线轮次（1 初始 + 2 自动 = 3）
-                    runs = (await db.execute(
-                        select(func.count()).select_from(MeetingProcessingRun)
+                    # ① runs 表：数真实跑过的流水线轮次（1 初始 + 2 自动 = 3）。
+                    #    2026-12-05：必须跳过 Celery 瞬时重试留下的 run，否则一次派发内
+                    #    重试 3 次就把上限烧掉了（见 count_real_runs）。
+                    run_rows = (await db.execute(
+                        select(MeetingProcessingRun.metrics)
                         .where(MeetingProcessingRun.meeting_id == m.id)
-                    )).scalar_one()
+                    )).scalars().all()
+                    runs = count_real_runs(
+                        [SimpleNamespace(metrics=mm) for mm in run_rows]
+                    )
                     if not should_retry(runs):
                         skipped_cap.append(f"{m.id}:runs={runs}")
                         continue

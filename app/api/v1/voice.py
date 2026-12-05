@@ -20,6 +20,8 @@ from app.core.security import get_current_user, decode_token
 from app.models.member import Member
 from app.models.meeting import Meeting
 from app.services.meeting_service import MeetingService
+# 2026-12-04: 转录条目形状的唯一权威（写入前归一）
+from app.services.meeting_transcript import normalize_raw_transcript
 
 logger = logging.getLogger("microbubble.voice")
 
@@ -295,17 +297,26 @@ async def meeting_transcript_ws(
                     )
                     meeting = meeting_result.scalar_one_or_none()
                     if meeting:
-                        meeting.transcript = result["transcript"]
-                        meeting.status = "completed"
+                        # 2026-12-04 收拢：写入前归一成规范形状 —— recorder 会在每条里
+                        # 额外塞一个 `timestamp` 键，而这里原先原样写库（形状漂移的来源）。
+                        meeting.transcript = normalize_raw_transcript(result["transcript"])
                         await db.commit()
 
-                        # 自动分析转写内容，提取摘要、要点、任务
+                        # 自动分析转写内容，提取摘要、要点、任务。
+                        # 2026-12-04：不再在这里抢先把 status 标成 completed ——
+                        # 纪要由 process_meeting_transcript 走唯一写入者，成功才标 completed，
+                        # 被拒绝（LLM 失败 / 退化）则标 error 并保留旧纪要。
                         try:
                             meeting_service = MeetingService(db)
                             analysis_result = await meeting_service.process_meeting_transcript(meeting_id)
                             logger.info(f"会议 {meeting_id} 分析完成: {len(analysis_result.get('tasks_created', []))} 个任务已创建")
                         except Exception as e:
                             logger.error(f"会议转写分析失败: {e}", exc_info=True)
+                            # 转录已落库但纪要被拒绝（LLM 失败 / 退化）⇒ 状态必须如实标 error，
+                            # 不能留在 recording/scheduled 装成"还在进行"。
+                            meeting.status = "error"
+                            meeting.error_reason = f"转写分析失败: {str(e)[:400]}"
+                            await db.commit()
             except Exception as e:
                 logger.error(f"保存会议转写失败: {e}")
 

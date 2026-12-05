@@ -192,7 +192,20 @@ def mark_chunk_received(meeting, chunk_index: int) -> None:
 
 
 def mark_oneshot_uploaded(meeting) -> None:
-    """一次性上传视为「整段上传完成 1 块」（``upload_audio``）。"""
+    """整段音频视为「上传完成 1 块」。
+
+    两条路径共用（它们的语义相同：库里只有**一个**完整音频对象）：
+
+    * ``upload_audio`` —— 一次性上传；
+    * ``merge_chunks_endpoint(source="staging")`` —— 整段重传的分片合并成功、
+      实时分片已删除之后（2026-12-04 补：此前 staging 路径从不写计数，
+      留下 ``completed + last_chunk_index=-1/total_chunks=NULL``）。
+
+    写 0/1 而不是 ``len(staged_chunks)``：整段重传在客户端只是把一个 blob 切片，
+    对会议而言它就是一次上传；且 ``recording_session_seconds`` 只把
+    ``total_chunks >= 2`` 当作「实时分片录音会话」，写 0/1 才不会拿重传窗口的
+    时间戳去判媒体/墙钟 drift。
+    """
     meeting.last_chunk_index = 0
     meeting.total_chunks = 1
 
@@ -203,7 +216,16 @@ def mark_upload_failed(meeting) -> None:
 
 
 def mark_never_uploaded(meeting) -> None:
-    """录音结束但从未收到任何音频（``stop_recording``）。"""
+    """录音结束但从未收到任何音频（``stop_recording``）。
+
+    2026-12-04 补全：原先**只写** ``upload_status``，分片计数与两个时长字段留着
+    各自原来的值 —— 这正是本模块要消灭的「一个状态只写子集」的形态。实测会议 252
+    就是这样留下的：``never_uploaded`` + ``audio_duration=1120`` + 两个计数器为 NULL
+    ⇒ 质量门拿一个不存在的音频时长当分母。
+
+    「从未上传」是一个完整状态：没有音频、没有分片、没有时长。
+    """
+    clear_audio_state(meeting)
     meeting.upload_status = "never_uploaded"
 
 
@@ -216,6 +238,17 @@ def mark_cancelled(meeting) -> None:
     """
     clear_audio_state(meeting)
     meeting.upload_status = "cancelled"
+
+
+def mark_orphan_cleaned(meeting) -> None:
+    """MinIO 对象已确认不存在（``scripts/cleanup_orphan_meeting_audio.py``）。
+
+    2026-12-04 收拢：脚本原先用裸 ``UPDATE`` 只清 ``audio_url`` 与分片计数器、
+    **留着两个时长字段** ⇒ 实测 13 场会议「没有音频却有 ``audio_duration``」
+    （质量门禁会拿它当媒体时长算覆盖率）。
+    """
+    clear_audio_state(meeting)
+    meeting.upload_status = "orphan_cleaned"
 
 
 def mark_audio_ready_as_is(meeting) -> None:

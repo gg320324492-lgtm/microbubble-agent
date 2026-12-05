@@ -22,16 +22,35 @@ class KnowledgeGraphService:
         self.db = db
 
     async def build_relations_for(self, knowledge_id: int):
-        """为新入库的知识条目自动建立关联关系 — LLM 判定具体关系类型"""
+        """为新入库的知识条目自动建立关联关系 — LLM 判定具体关系类型
+
+        2026-12-05: **drive 行不参与关系图**（源与目标两侧都排除）。
+
+        原因：drive 行的 ``content`` 是 ``[drive upload] <文件名>`` 占位串，
+        它们的 ``summary/category/tags/key_concepts`` 历史上是 LLM 拿占位串生成的
+        垃圾（实测 278 条）。这些字段被本服务用来算相似度与喂 LLM，于是垃圾进了
+        ``knowledge_relations``（实测 7564/21218 条关系至少一端是 drive 行）。
+        排除后标签云、分类聚合与关系图只剩真实正文（``storage_mode='kb'``）。
+        """
         result = await self.db.execute(
             select(Knowledge).where(Knowledge.id == knowledge_id)
         )
         source = result.scalar_one_or_none()
         if not source:
             return
+        if getattr(source, "storage_mode", "kb") != "kb":
+            logger.debug(
+                "drive 行不参与知识关系图(knowledge_id=%s, storage_mode=%s)",
+                knowledge_id,
+                getattr(source, "storage_mode", None),
+            )
+            return
 
         result = await self.db.execute(
-            select(Knowledge).where(Knowledge.id != knowledge_id)
+            select(Knowledge).where(
+                Knowledge.id != knowledge_id,
+                Knowledge.storage_mode == "kb",
+            )
         )
         targets = result.scalars().all()
 
@@ -420,11 +439,17 @@ class KnowledgeGraphService:
         }
 
     async def get_dynamic_categories(self) -> List[dict]:
-        """获取动态分类列表（从实际数据中聚合）"""
+        """获取动态分类列表（从实际数据中聚合）
+
+        2026-12-05: 只统计 ``storage_mode='kb'`` —— drive 行的 category 是 LLM
+        拿 ``[drive upload] <文件名>`` 占位串猜出来的（实测 278 条），把它们
+        聚合进分类列表等于让文件名冒充学科分类。
+        """
         stmt = select(
             Knowledge.category,
             func.count(Knowledge.id).label("count")
         ).where(
+            Knowledge.storage_mode == "kb",
             Knowledge.category.isnot(None),
             Knowledge.category != ""
         ).group_by(
@@ -437,11 +462,16 @@ class KnowledgeGraphService:
         return [{"name": row.category, "count": row.count} for row in rows]
 
     async def get_tag_cloud(self, min_freq: int = 1, limit: int = 50) -> List[dict]:
-        """获取标签云（频率排序）"""
+        """获取标签云（频率排序）
+
+        2026-12-05: 只统计 ``storage_mode='kb'``（同上：drive 行的 tags 是占位串
+        分析产物，实测 278 条，进标签云就是垃圾标签）。
+        """
         stmt = text("""
             SELECT unnest(tags) AS tag, COUNT(*) AS freq
             FROM knowledge
             WHERE tags IS NOT NULL
+              AND storage_mode = 'kb'
             GROUP BY tag
             HAVING COUNT(*) >= :min_freq
             ORDER BY freq DESC

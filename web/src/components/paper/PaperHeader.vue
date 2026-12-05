@@ -8,7 +8,15 @@
       </el-button>
 
       <div class="paper-header-toolbar-right">
-        <el-tag v-if="paper.status === 'analyzing'" size="small" type="warning" effect="light">
+        <!-- 2026-12-05: 入库管线新增 ``ingesting``（beat 认领后的在飞态）。
+             它与 ``analyzing`` 同义（都是「正在处理、尚未收尾」），原先没有映射
+             ⇒ 认领期间右上角**一个状态标签都不显示**。 -->
+        <el-tag
+          v-if="paper.status === 'analyzing' || paper.status === 'ingesting'"
+          size="small"
+          type="warning"
+          effect="light"
+        >
           <el-icon class="is-loading"><Loading /></el-icon> 分析中
         </el-tag>
         <el-tag v-else-if="paper.status === 'failed'" size="small" type="danger" effect="light">

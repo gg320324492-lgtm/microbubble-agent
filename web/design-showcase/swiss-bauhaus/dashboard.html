@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>仪表盘 Dashboard — MicroBubble Agent 设计稿</title>
+<link rel="stylesheet" href="assets/css/tokens.css">
+<link rel="stylesheet" href="assets/css/base.css">
+<link rel="stylesheet" href="assets/css/components.css">
+</head>
+<body>
+
+<div class="progress" id="progress" aria-hidden="true"></div>
+<div class="gridlines" id="gridlines" aria-hidden="true">
+  <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+</div>
+
+<div class="draftbar">
+  <span>设计稿 · Design draft v1</span>
+  <span class="right">未发布 · Not published</span>
+  <a class="right" href="index.html">← 设计系统总览</a>
+</div>
+
+<div class="app">
+
+  <!-- ================= RAIL ================= -->
+  <aside class="rail">
+    <div class="rail__brand">
+      <span class="rail__mark"></span>
+      <div>
+        <div class="rail__name">MicroBubble</div>
+        <div class="rail__sub">微纳米气泡课题组</div>
+      </div>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">工作台 Workspace</div>
+      <a class="rail__link is-active" href="dashboard.html"><span class="n">01</span><span>仪表盘</span></a>
+      <a class="rail__link" href="chat.html"><span class="n">02</span><span>Agent 对话</span></a>
+      <a class="rail__link" href="workspace.html"><span class="n">03</span><span>研究项目</span></a>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">知识 Knowledge</div>
+      <a class="rail__link" href="knowledge.html"><span class="n">04</span><span>知识库</span><span class="count">128</span></a>
+      <a class="rail__link" href="meetings.html"><span class="n">05</span><span>会议</span><span class="count">2</span></a>
+      <a class="rail__link" href="drive.html"><span class="n">06</span><span>文件空间</span></a>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">任务 Tasks</div>
+      <a class="rail__link" href="tasks.html"><span class="n">07</span><span>任务</span><span class="count">7</span></a>
+    </div>
+
+    <div class="rail__foot">
+      <div class="row gap-10">
+        <span class="avatar avatar--ink">GA</span>
+        <div class="grow">
+          <div style="font-size:.8125rem;font-weight:500">课题组 · 20 人</div>
+          <div class="xs ink-faint">管理员 Admin</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ================= MAIN ================= -->
+  <div class="main">
+    <div class="topbar">
+      <div class="topbar__crumb">
+        <strong>仪表盘</strong>
+        <span class="sep">/</span>
+        <span class="ink-muted">今日态</span>
+      </div>
+      <div class="topbar__tools">
+        <span class="label hide-sm">2026-10-28 周三 19:20</span>
+        <button class="btn btn--ghost btn--sm btn--icon" aria-label="搜索">⌕</button>
+        <span class="avatar avatar--accent">GA</span>
+      </div>
+    </div>
+
+    <div class="page">
+
+      <div class="page__head">
+        <div>
+          <div class="page__eyebrow"><span class="label">2026-10-28 · 第 43 周</span></div>
+          <h1 class="h1">今日态<span class="accent">.</span></h1>
+          <p class="sm" style="margin-top:6px">3 个任务到期，1 场会议进行中，知识库昨日新增 6 条。</p>
+        </div>
+        <div class="page__actions">
+          <button class="btn btn--ghost btn--sm">导出周报</button>
+          <button class="btn btn--sm">新建任务</button>
+        </div>
+      </div>
+
+      <!-- KPI -->
+      <section class="grid" style="row-gap:24px" data-rv>
+        <div class="stat" style="grid-column:span 3"><div class="stat__n num">7</div><div class="label stat__k">进行中任务</div></div>
+        <div class="stat stat--accent" style="grid-column:span 3"><div class="stat__n num">128</div><div class="label stat__k">知识条目</div></div>
+        <div class="stat" style="grid-column:span 3"><div class="stat__n num">94.2<small>%</small></div><div class="label stat__k">RAG 召回率</div></div>
+        <div class="stat stat--muted" style="grid-column:span 3"><div class="stat__n num">3.2<small>GB</small></div><div class="label stat__k">显存占用 · 按需启动</div></div>
+      </section>
+
+      <div class="grid" style="margin-top:clamp(26px,3vw,46px);row-gap:26px">
+
+        <!-- LEFT -->
+        <div style="grid-column:span 8">
+
+          <div class="notice notice--accent" data-rv>
+            <span class="dot dot--live" style="margin-top:7px"></span>
+            <div class="grow">
+              <strong>第 260 次组会正在录音</strong> — 实时声纹识别已接入，5 名成员已登记。纪要将于会议结束后 60 秒内生成。
+              <div class="row gap-10" style="margin-top:10px"><a class="btn btn--sm" href="meetings.html">进入会议室</a><span class="label">已运行 18:42</span></div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head">
+              <div class="row gap-14">
+                <span class="panel__title">任务面板</span>
+                <span class="label">7 进行中</span>
+              </div>
+              <a class="link label" href="tasks.html">全部任务 →</a>
+            </div>
+            <div class="panel__body" style="padding:0 18px">
+              <table class="tbl">
+                <thead><tr><th>No.</th><th>任务</th><th>负责人</th><th>状态</th><th class="col-r">截止</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td class="col-n">01</td>
+                    <td><div class="tbl__name">整理第 259 次组会待办事项</div><div class="tbl__sub">会议纪要 · 高优先级</div></td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">ZW</span><span class="xs ink-muted">王天志</span></div></td>
+                    <td><span class="tag tag--accent">进行中</span></td>
+                    <td class="col-r num">今日</td>
+                  </tr>
+                  <tr>
+                    <td class="col-n">02</td>
+                    <td><div class="tbl__name">补测 50nm 粒径分布重复性</div><div class="tbl__sub">实验记录 · 需设备</div></td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">JL</span><span class="xs ink-muted">蒋芦笛</span></div></td>
+                    <td><span class="tag tag--warning">待开始</span></td>
+                    <td class="col-r num">10-29</td>
+                  </tr>
+                  <tr>
+                    <td class="col-n">03</td>
+                    <td><div class="tbl__name">ζ 电位与溶解氧相关性复核</div><div class="tbl__sub">数据分析 · 待评审</div></td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">LY</span><span class="xs ink-muted">李昀</span></div></td>
+                    <td><span class="tag tag--info">评审中</span></td>
+                    <td class="col-r num">11-02</td>
+                  </tr>
+                  <tr>
+                    <td class="col-n">04</td>
+                    <td><div class="tbl__name">上传 10 月实验原始数据</div><div class="tbl__sub">文件 · 附件缺失</div></td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm">CZ</span><span class="xs ink-muted">陈泽</span></div></td>
+                    <td><span class="tag tag--danger">阻塞</span></td>
+                    <td class="col-r num">逾期 2d</td>
+                  </tr>
+                  <tr>
+                    <td class="col-n">05</td>
+                    <td><div class="tbl__name">知识库矛盾条目健康检查</div><div class="tbl__sub">系统 · 每日 02:00 自动</div></td>
+                    <td><div class="row gap-6"><span class="avatar avatar--sm avatar--accent">AG</span><span class="xs ink-muted">Agent</span></div></td>
+                    <td><span class="tag tag--success">已完成</span></td>
+                    <td class="col-r num ink-faint">02:00</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">知识脉冲</span>
+              <a class="link label" href="knowledge.html">进入知识库 →</a>
+            </div>
+            <div class="panel__body">
+              <div class="list">
+                <div class="list__row">
+                  <span class="avatar avatar--accent">AG</span>
+                  <div class="grow"><div class="list__title">Agent 自动入库 6 条</div><div class="list__meta">自主研究引擎 · 检测到 3 处知识空白</div></div>
+                  <span class="label">2h</span>
+                </div>
+                <div class="list__row">
+                  <span class="avatar avatar--sm">ZW</span>
+                  <div class="grow"><div class="list__title">王天志 上传《超声功率标定记录》</div><div class="list__meta">实验记录 · 已建立 4 条关联</div></div>
+                  <span class="label">5h</span>
+                </div>
+                <div class="list__row">
+                  <span class="avatar avatar--sm">LY</span>
+                  <div class="grow"><div class="list__title">李昀 提交可验证假设</div><div class="list__meta">假设引擎 · 「溶解氧饱和点是否影响粒径」</div></div>
+                  <span class="label">1d</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- RIGHT -->
+        <div style="grid-column:span 4">
+
+          <div class="panel" data-rv>
+            <div class="panel__head"><span class="panel__title">Agent 状态</span><span class="tag tag--success">在线</span></div>
+            <div class="panel__body">
+              <div class="kv" style="border:0;background:none;gap:0">
+                <div style="padding:0 0 12px"><dt>模型</dt><dd style="font-size:.875rem">Claude Sonnet</dd></div>
+                <div style="padding:0 0 12px"><dt>会话</dt><dd style="font-size:.875rem">Redis · 24h TTL</dd></div>
+                <div style="padding:0 0 12px"><dt>工具</dt><dd style="font-size:.875rem">17 / 17 已接入</dd></div>
+                <div style="padding:0"><dt>待命模型</dt><dd style="font-size:.875rem">按需启动 · 0 占用</dd></div>
+              </div>
+              <div style="margin-top:16px">
+                <div class="row-between"><span class="label">显存 3230 / 31510 MiB</span><span class="label num">10%</span></div>
+                <div class="meter meter--accent" style="margin-top:6px"><span style="width:10%"></span></div>
+              </div>
+              <a class="btn btn--ghost btn--sm" style="width:100%;margin-top:16px" href="chat.html">向 Agent 提问</a>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head"><span class="panel__title">近期会议</span><a class="link label" href="meetings.html">全部 →</a></div>
+            <div class="panel__body" style="padding:0 18px">
+              <div class="list">
+                <div class="list__row">
+                  <div class="grow"><div class="list__title">第 260 次组会</div><div class="list__meta">进行中 · 声纹识别中</div></div>
+                  <span class="dot dot--live"></span>
+                </div>
+                <div class="list__row">
+                  <div class="grow"><div class="list__title">第 259 次组会</div><div class="list__meta">10-19 · 纪要已入库 · 12 条决议</div></div>
+                  <span class="label">9d</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow"><div class="list__title">设备验收评审</div><div class="list__meta">10-15 · 纪要已入库</div></div>
+                  <span class="label">13d</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head"><span class="panel__title">快捷入口</span></div>
+            <div class="panel__body">
+              <div class="stack gap-6">
+                <a class="btn btn--ghost btn--sm" style="justify-content:flex-start" href="knowledge.html">语义检索知识库</a>
+                <a class="btn btn--ghost btn--sm" style="justify-content:flex-start" href="drive.html">上传实验数据</a>
+                <a class="btn btn--ghost btn--sm" style="justify-content:flex-start" href="workspace.html">查看里程碑</a>
+                <a class="btn btn--ghost btn--sm" style="justify-content:flex-start" href="meetings.html">发起新会议</a>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+
+    <footer class="foot">
+      <span>MicroBubble Agent · 设计稿 v1 · 仪表盘</span>
+      <span class="right">© 2026 微纳米气泡课题组</span>
+      <button class="btn btn--ghost btn--sm" id="gridToggle">显示网格 Show grid</button>
+    </footer>
+  </div>
+</div>
+
+<script src="assets/js/showcase.js" defer></script>
+</body>
+</html>

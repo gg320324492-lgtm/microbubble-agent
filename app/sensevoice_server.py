@@ -406,7 +406,10 @@ async def transcribe(
                 segments.append({
                     "start": s.get("start", 0) / 1000.0,  # ms → s
                     "end": s.get("end", 0) / 1000.0,
-                    "text": strip_all_tags(s.get("text", "")),
+                    # 2026-12-05 修复: 旧实现写成 strip_all_tags(未导入的名字) ⇒
+                    # 只要 FunASR 返回 sentence_info 就在这里 NameError ⇒ /transcribe 500。
+                    # 同文件 398 行用的就是内联版 _strip_all_tags。
+                    "text": _strip_all_tags(s.get("text", "")),
                     "no_speech_prob": None,  # SenseVoice 不提供
                 })
         else:

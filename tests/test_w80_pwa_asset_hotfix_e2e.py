@@ -44,7 +44,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 def _read_tunnel_conf() -> str:
     """读取 nginx 配置 (tunnel.conf)."""
-    conf_path = REPO_ROOT / "nginx" / "conf.d" / "tunnel.conf"
+    conf_path = REPO_ROOT / "nginx" / "cloud" / "tunnel.conf"
     assert conf_path.exists(), f"nginx 配置不存在: {conf_path}"
     return conf_path.read_text(encoding="utf-8")
 

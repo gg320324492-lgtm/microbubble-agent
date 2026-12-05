@@ -242,7 +242,8 @@ if _HAS_CELERY:
             return asyncio.run(_run())
         except Exception as e:
             logger.error(f"index_meeting_chunks_task failed meeting_id={meeting_id}: {e}")
-            try:
-                raise self.retry(exc=e)
-            except self.MaxRetriesExceededError:
-                return {"meeting_id": meeting_id, "error": str(e)}
+            # 2026-12-05: celery 5.3.6 的 Task.retry(exc=e) 在次数用尽时用
+            # raise_with_context 重抛**原始异常**, MaxRetriesExceededError 永远不会被
+            # 抛出 ⇒ 原来的 except 是死代码。刻意**不**把最终失败转成 return {...}
+            # —— 那会让 Celery 记 SUCCESS, 失败被静默抹掉。
+            raise self.retry(exc=e)

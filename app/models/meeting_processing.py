@@ -2,6 +2,10 @@
 
 2026-08-04 Batch B: 持久化阶段状态以替代 1h TTL Redis 丢失,
 为后续重跑/质量门/管理面板提供溯源.
+
+2026-12-05：本模块只声明列，**不声明词汇表** —— 词汇表、校验与全部写入方法都在
+`app/services/meeting_processing_service.py`（唯一所有者）。数据库侧由
+alembic `160_meeting_proc_status_checks` 的 CHECK 约束兜底，两者必须同步改。
 """
 from sqlalchemy import (
     Column, BigInteger, Integer, String, DateTime, Text,
@@ -21,7 +25,10 @@ class MeetingProcessingRun(Base):
     meeting_id = Column(Integer, ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False)
     task_id = Column(String(64), nullable=True)
     trigger = Column(String(32), nullable=False, default="initial")
-    overall_status = Column(String(16), nullable=False, default="running")  # running/success/warning/error
+    # 词汇表（CHECK 约束同源，见 alembic 160）: running/success/warning/error
+    # 不变量: running ⇔ finished_at IS NULL。历史遗留的 completed/cancelled
+    # 由 scripts/backfill_meeting_processing_runs.py 归一后再上约束。
+    overall_status = Column(String(16), nullable=False, default="running")
     started_at = Column(DateTime, nullable=False)
     finished_at = Column(DateTime, nullable=True)
     requested_stages = Column(JSONB, nullable=True)
@@ -51,7 +58,12 @@ class MeetingProcessingStage(Base):
     run_id = Column(BigInteger, ForeignKey("meeting_processing_runs.id", ondelete="CASCADE"), nullable=False)
     stage = Column(String(32), nullable=False)
     attempt = Column(Integer, nullable=False, default=1)
-    status = Column(String(16), nullable=False, default="started")  # started/success/retry/error/skipped
+    # 词汇表（CHECK 约束同源，见 alembic 160）:
+    #   started/success/warning/error/retry/skipped
+    # `warning` 是库里真实存在的合法值（会议 273 的 generating_analysis），
+    # 旧注释漏了它 —— 加约束时必须把它算进去，否则迁移会把合法行判成脏数据。
+    # 不变量: started ⇔ finished_at IS NULL
+    status = Column(String(16), nullable=False, default="started")
     started_at = Column(DateTime, nullable=False)
     finished_at = Column(DateTime, nullable=True)
     latency_ms = Column(Integer, nullable=True)

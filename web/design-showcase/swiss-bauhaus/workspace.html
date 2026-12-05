@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>研究项目 — MicroBubble Agent 设计稿</title>
+<link rel="stylesheet" href="assets/css/tokens.css">
+<link rel="stylesheet" href="assets/css/base.css">
+<link rel="stylesheet" href="assets/css/components.css">
+</head>
+<body>
+
+<div class="progress" id="progress" aria-hidden="true"></div>
+<div class="gridlines" id="gridlines" aria-hidden="true">
+  <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+</div>
+
+<div class="draftbar">
+  <span>设计稿 · Design draft v1</span>
+  <span class="right">未发布 · Not published</span>
+  <a class="right" href="index.html">← 设计系统总览</a>
+</div>
+
+<div class="app">
+
+  <!-- ================= RAIL ================= -->
+  <aside class="rail">
+    <div class="rail__brand">
+      <span class="rail__mark"></span>
+      <div>
+        <div class="rail__name">MicroBubble</div>
+        <div class="rail__sub">微纳米气泡课题组</div>
+      </div>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">工作台 Workspace</div>
+      <a class="rail__link" href="dashboard.html"><span class="n">01</span><span>仪表盘</span></a>
+      <a class="rail__link" href="chat.html"><span class="n">02</span><span>Agent 对话</span></a>
+      <a class="rail__link is-active" href="workspace.html"><span class="n">03</span><span>研究项目</span></a>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">知识 Knowledge</div>
+      <a class="rail__link" href="knowledge.html"><span class="n">04</span><span>知识库</span><span class="count">128</span></a>
+      <a class="rail__link" href="meetings.html"><span class="n">05</span><span>会议</span><span class="count">2</span></a>
+      <a class="rail__link" href="drive.html"><span class="n">06</span><span>文件空间</span></a>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">任务 Tasks</div>
+      <a class="rail__link" href="tasks.html"><span class="n">07</span><span>任务</span><span class="count">7</span></a>
+    </div>
+
+    <div class="rail__foot">
+      <div class="row gap-10">
+        <span class="avatar avatar--ink">GA</span>
+        <div class="grow">
+          <div style="font-size:.8125rem;font-weight:500">课题组 · 20 人</div>
+          <div class="xs ink-faint">管理员 Admin</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ================= MAIN ================= -->
+  <div class="main">
+    <div class="topbar">
+      <div class="topbar__crumb">
+        <strong>研究项目</strong>
+        <span class="sep">/</span>
+        <span class="ink-muted">工作台</span>
+      </div>
+      <div class="topbar__tools">
+        <span class="label hide-sm">2026-10-28 周三 19:20</span>
+        <button class="btn btn--ghost btn--sm btn--icon" aria-label="搜索">⌕</button>
+        <span class="avatar avatar--accent">GA</span>
+      </div>
+    </div>
+
+    <div class="page">
+
+      <div class="page__head">
+        <div>
+          <div class="page__eyebrow"><span class="label">2026-10-28 · 第 43 周 · 9 个项目 · 43 项里程碑</span></div>
+          <h1 class="h1">研究项目<span class="accent">.</span></h1>
+          <p class="sm" style="margin-top:6px">3 个项目在推进，2 项里程碑本周到期；里程碑与实验记录、知识条目、组会纪要双向关联。</p>
+        </div>
+        <div class="page__actions">
+          <button class="btn btn--sm">新建项目</button>
+        </div>
+      </div>
+
+      <!-- 视图 · 筛选 -->
+      <div class="toolbar">
+        <div class="tabs">
+          <button class="is-active">进行中</button>
+          <button>已完成</button>
+          <button>全部</button>
+        </div>
+        <div style="width:150px">
+          <select class="select" aria-label="负责人"><option>全部负责人</option><option>王天志</option><option>李昀</option><option>陈泽</option><option>蒋芦笛</option><option>周文昊</option><option>孙澜</option></select>
+        </div>
+        <div style="width:140px">
+          <select class="select" aria-label="排序"><option>按进度排序</option><option>按截止日期</option><option>按最近活动</option><option>按项目名称</option></select>
+        </div>
+        <span class="label right">共 9 个项目 · 显示 3 个</span>
+      </div>
+
+      <div class="grid" style="margin-top:clamp(24px,2.6vw,40px);row-gap:26px">
+
+        <!-- ============ LEFT · 项目列表 ============ -->
+        <div style="grid-column:span 8">
+
+          <!-- 项目 01 -->
+          <div class="panel" data-rv>
+            <div class="panel__head">
+              <div class="row gap-14">
+                <span class="panel__title">超声空化强化微泡传质增效</span>
+                <span class="tag tag--accent">进行中</span>
+              </div>
+              <div class="row gap-14">
+                <span class="h3 num accent">68%</span>
+                <button class="btn btn--sm btn--line">编辑</button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list">
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row gap-10">
+                      <span class="list__title">超声功率标定与空化阈值测定</span>
+                      <span class="avatar avatar--sm">ZW</span>
+                    </div>
+                    <div class="list__meta">负责人 王天志 · 截止 10-20 · 3 号超声台</div>
+                  </div>
+                  <div style="width:136px"><div class="meter meter--success"><span style="width:100%"></span></div></div>
+                  <span class="num sm" style="width:36px;text-align:right">100%</span>
+                  <span class="tag tag--success">已完成</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row gap-10">
+                      <span class="list__title">30kHz 换能器空化噪声基线采集</span>
+                      <span class="avatar avatar--sm">CZ</span>
+                    </div>
+                    <div class="list__meta">负责人 陈泽 · 截止 10-30 · 消声水池</div>
+                  </div>
+                  <div style="width:136px"><div class="meter meter--accent"><span style="width:85%"></span></div></div>
+                  <span class="num sm" style="width:36px;text-align:right">85%</span>
+                  <span class="tag tag--accent">进行中</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row gap-10">
+                      <span class="list__title">溶解氧饱和度对气泡成核速率的影响</span>
+                      <span class="avatar avatar--sm">LY</span>
+                    </div>
+                    <div class="list__meta">负责人 李昀 · 截止 11-05 · 溶氧仪在线监测</div>
+                  </div>
+                  <div style="width:136px"><div class="meter meter--accent"><span style="width:62%"></span></div></div>
+                  <span class="num sm" style="width:36px;text-align:right">62%</span>
+                  <span class="tag tag--accent">进行中</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row gap-10">
+                      <span class="list__title">论文初稿：传质系数提升 1.8 倍的验证</span>
+                      <span class="avatar avatar--sm">SL</span>
+                    </div>
+                    <div class="list__meta">负责人 孙澜 · 截止 11-20 · 待实验数据补齐</div>
+                  </div>
+                  <div style="width:136px"><div class="meter meter--warning"><span style="width:15%"></span></div></div>
+                  <span class="num sm" style="width:36px;text-align:right">15%</span>
+                  <span class="tag tag--danger">阻塞</span>
+                </div>
+              </div>
+            </div>
+            <div class="panel__foot">
+              <div class="row-between">
+                <span class="label">4 项里程碑 · 1 项阻塞 · 最近更新 10-28</span>
+                <a class="link label" href="workspace.html">打开项目 →</a>
+              </div>
+            </div>
+          </div>
+
+          <!-- 项目 02 -->
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head">
+              <div class="row gap-14">
+                <span class="panel__title">ζ 电位与微泡聚并稳定性</span>
+                <span class="tag tag--accent">进行中</span>
+              </div>
+              <div class="row gap-14">
+                <span class="h3 num accent">41%</span>
+                <button class="btn btn--sm btn--line">编辑</button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list">
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row gap-10">
+                      <span class="list__title">表面活性剂改性方案横向对比</span>
+                      <span class="avatar avatar--sm">JL</span>
+                    </div>
+                    <div class="list__meta">负责人 蒋芦笛 · 截止 10-29 · 3 组配方</div>
+                  </div>
+                  <div style="width:136px"><div class="meter meter--accent"><span style="width:72%"></span></div></div>
+                  <span class="num sm" style="width:36px;text-align:right">72%</span>
+                  <span class="tag tag--accent">进行中</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row gap-10">
+                      <span class="list__title">三次重复粒径分布一致性检验</span>
+                      <span class="avatar avatar--sm">ZH</span>
+                    </div>
+                    <div class="list__meta">负责人 周文昊 · 截止 11-02 · DLS 连续测量</div>
+                  </div>
+                  <div style="width:136px"><div class="meter meter--accent"><span style="width:45%"></span></div></div>
+                  <span class="num sm" style="width:36px;text-align:right">45%</span>
+                  <span class="tag tag--info">评审中</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row gap-10">
+                      <span class="list__title">接触角与界面张力复测</span>
+                      <span class="avatar avatar--sm">LY</span>
+                    </div>
+                    <div class="list__meta">负责人 李昀 · 截止 11-08 · 恒温 25 ℃</div>
+                  </div>
+                  <div style="width:136px"><div class="meter meter--accent"><span style="width:30%"></span></div></div>
+                  <span class="num sm" style="width:36px;text-align:right">30%</span>
+                  <span class="tag tag--accent">进行中</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row gap-10">
+                      <span class="list__title">论文初稿：ζ 电位阈值与聚并速率</span>
+                      <span class="avatar avatar--sm">ZW</span>
+                    </div>
+                    <div class="list__meta">负责人 王天志 · 截止 11-25 · 尚未启动</div>
+                  </div>
+                  <div style="width:136px"><div class="meter"><span style="width:8%"></span></div></div>
+                  <span class="num sm" style="width:36px;text-align:right">8%</span>
+                  <span class="tag tag--warning">待开始</span>
+                </div>
+              </div>
+            </div>
+            <div class="panel__foot">
+              <div class="row-between">
+                <span class="label">4 项里程碑 · 1 项评审中 · 最近更新 10-27</span>
+                <a class="link label" href="workspace.html">打开项目 →</a>
+              </div>
+            </div>
+          </div>
+
+          <!-- 项目 03 -->
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head">
+              <div class="row gap-14">
+                <span class="panel__title">气液两相流微泡发生器结构优化</span>
+                <span class="tag tag--success">已完成</span>
+              </div>
+              <div class="row gap-14">
+                <span class="h3 num">100%</span>
+                <button class="btn btn--sm btn--line">编辑</button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list">
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row gap-10">
+                      <span class="list__title">转子线速度与气泡含量标定</span>
+                      <span class="avatar avatar--sm">CZ</span>
+                    </div>
+                    <div class="list__meta">负责人 陈泽 · 完成于 09-18 · 12 档转速</div>
+                  </div>
+                  <div style="width:136px"><div class="meter meter--success"><span style="width:100%"></span></div></div>
+                  <span class="num sm" style="width:36px;text-align:right">100%</span>
+                  <span class="tag tag--success">已完成</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row gap-10">
+                      <span class="list__title">第三版结构样机加工与验收</span>
+                      <span class="avatar avatar--sm">ZH</span>
+                    </div>
+                    <div class="list__meta">负责人 周文昊 · 完成于 09-26 · 验收合格</div>
+                  </div>
+                  <div style="width:136px"><div class="meter meter--success"><span style="width:100%"></span></div></div>
+                  <span class="num sm" style="width:36px;text-align:right">100%</span>
+                  <span class="tag tag--success">已完成</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row gap-10">
+                      <span class="list__title">中试连续运行 72h 稳定性验证</span>
+                      <span class="avatar avatar--sm">SL</span>
+                    </div>
+                    <div class="list__meta">负责人 孙澜 · 完成于 10-09 · 粒径漂移 &lt; 8%</div>
+                  </div>
+                  <div style="width:136px"><div class="meter meter--success"><span style="width:100%"></span></div></div>
+                  <span class="num sm" style="width:36px;text-align:right">100%</span>
+                  <span class="tag tag--success">已完成</span>
+                </div>
+              </div>
+            </div>
+            <div class="panel__foot">
+              <div class="row-between">
+                <span class="label">3 项里程碑 · 全部完成 · 归档于 10-09</span>
+                <a class="link label" href="workspace.html">打开项目 →</a>
+              </div>
+            </div>
+          </div>
+
+          <div class="notice notice--accent" style="margin-top:22px" data-rv>
+            <div class="grow">
+              <strong>里程碑即索引。</strong> 里程碑完成后，Agent 会自动归档对应实验记录、抽取关键结论并回写知识条目，组会纪要中的待办可直接转为新里程碑。
+            </div>
+          </div>
+
+        </div>
+
+        <!-- ============ RIGHT · 统计 / 关联 / 成员 ============ -->
+        <div style="grid-column:span 4">
+
+          <div class="panel" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">项目统计</span>
+              <span class="label">全部项目</span>
+            </div>
+            <div class="panel__body">
+              <div class="grid" style="row-gap:18px">
+                <div class="stat stat--accent" style="grid-column:span 6"><div class="stat__n num">68<small>%</small></div><div class="label stat__k">平均进度</div></div>
+                <div class="stat" style="grid-column:span 6"><div class="stat__n num">11</div><div class="label stat__k">已完成里程碑</div></div>
+                <div class="stat" style="grid-column:span 6"><div class="stat__n num">34</div><div class="label stat__k">关联知识条目</div></div>
+                <div class="stat stat--muted" style="grid-column:span 6"><div class="stat__n num">5</div><div class="label stat__k">关联会议</div></div>
+              </div>
+
+              <div class="label" style="margin-top:20px">成员贡献 · 近 30 天</div>
+              <div class="list">
+                <div class="list__row">
+                  <span class="avatar avatar--sm">ZW</span>
+                  <div class="grow">
+                    <div class="list__title">王天志</div>
+                    <div class="list__meta">已完成 23 项</div>
+                  </div>
+                  <div style="width:78px"><div class="meter meter--accent"><span style="width:100%"></span></div></div>
+                  <span class="num sm" style="width:20px;text-align:right">23</span>
+                </div>
+                <div class="list__row">
+                  <span class="avatar avatar--sm">LY</span>
+                  <div class="grow">
+                    <div class="list__title">李昀</div>
+                    <div class="list__meta">已完成 19 项</div>
+                  </div>
+                  <div style="width:78px"><div class="meter meter--accent"><span style="width:83%"></span></div></div>
+                  <span class="num sm" style="width:20px;text-align:right">19</span>
+                </div>
+                <div class="list__row">
+                  <span class="avatar avatar--sm">CZ</span>
+                  <div class="grow">
+                    <div class="list__title">陈泽</div>
+                    <div class="list__meta">已完成 17 项</div>
+                  </div>
+                  <div style="width:78px"><div class="meter meter--accent"><span style="width:74%"></span></div></div>
+                  <span class="num sm" style="width:20px;text-align:right">17</span>
+                </div>
+                <div class="list__row">
+                  <span class="avatar avatar--sm">JL</span>
+                  <div class="grow">
+                    <div class="list__title">蒋芦笛</div>
+                    <div class="list__meta">已完成 14 项</div>
+                  </div>
+                  <div style="width:78px"><div class="meter meter--accent"><span style="width:61%"></span></div></div>
+                  <span class="num sm" style="width:20px;text-align:right">14</span>
+                </div>
+                <div class="list__row">
+                  <span class="avatar avatar--sm">ZH</span>
+                  <div class="grow">
+                    <div class="list__title">周文昊</div>
+                    <div class="list__meta">已完成 12 项</div>
+                  </div>
+                  <div style="width:78px"><div class="meter meter--accent"><span style="width:52%"></span></div></div>
+                  <span class="num sm" style="width:20px;text-align:right">12</span>
+                </div>
+                <div class="list__row">
+                  <span class="avatar avatar--sm">SL</span>
+                  <div class="grow">
+                    <div class="list__title">孙澜</div>
+                    <div class="list__meta">已完成 9 项</div>
+                  </div>
+                  <div style="width:78px"><div class="meter meter--accent"><span style="width:39%"></span></div></div>
+                  <span class="num sm" style="width:20px;text-align:right">9</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">关联资源</span>
+              <a class="link label" href="knowledge.html">全部 →</a>
+            </div>
+            <div class="panel__body">
+              <div class="label">关联知识条目 · 34</div>
+              <div class="list">
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="list__title truncate" style="max-width:240px">超声空化强化传质的能量耦合机制</div>
+                    <div class="list__meta">实验记录 · 已入库</div>
+                  </div>
+                  <span class="label">10-28</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="list__title truncate" style="max-width:240px">ζ 电位与微泡聚并速率定量关系</div>
+                    <div class="list__meta">论文草稿 · 评审中</div>
+                  </div>
+                  <span class="label">10-26</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="list__title truncate" style="max-width:240px">微泡发生器第三版结构参数表</div>
+                    <div class="list__meta">数据集 · 已关联</div>
+                  </div>
+                  <span class="label">10-09</span>
+                </div>
+              </div>
+
+              <div class="label" style="margin-top:18px">关联会议 · 5</div>
+              <div class="list">
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="list__title">第 260 次组会</div>
+                    <div class="list__meta">10-28 · 纪要已入库 · 声纹识别</div>
+                  </div>
+                  <span class="tag tag--accent">进行中</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="list__title">微泡发生器结构评审</div>
+                    <div class="list__meta">10-15 · 纪要已入库 · 8 条决议</div>
+                  </div>
+                  <span class="label">13d</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">团队成员</span>
+              <span class="label">20 人 · 活跃 6</span>
+            </div>
+            <div class="panel__body">
+              <div class="grid" style="row-gap:16px">
+                <div style="grid-column:span 6">
+                  <div class="row gap-10">
+                    <span class="avatar avatar--lg">ZW</span>
+                    <div class="grow">
+                      <div class="list__title">王天志</div>
+                      <div class="list__meta">设备负责人</div>
+                    </div>
+                  </div>
+                </div>
+                <div style="grid-column:span 6">
+                  <div class="row gap-10">
+                    <span class="avatar avatar--lg">LY</span>
+                    <div class="grow">
+                      <div class="list__title">李昀</div>
+                      <div class="list__meta">数据分析</div>
+                    </div>
+                  </div>
+                </div>
+                <div style="grid-column:span 6">
+                  <div class="row gap-10">
+                    <span class="avatar avatar--lg">CZ</span>
+                    <div class="grow">
+                      <div class="list__title">陈泽</div>
+                      <div class="list__meta">超声空化</div>
+                    </div>
+                  </div>
+                </div>
+                <div style="grid-column:span 6">
+                  <div class="row gap-10">
+                    <span class="avatar avatar--lg">JL</span>
+                    <div class="grow">
+                      <div class="list__title">蒋芦笛</div>
+                      <div class="list__meta">表征测试</div>
+                    </div>
+                  </div>
+                </div>
+                <div style="grid-column:span 6">
+                  <div class="row gap-10">
+                    <span class="avatar avatar--lg">ZH</span>
+                    <div class="grow">
+                      <div class="list__title">周文昊</div>
+                      <div class="list__meta">装置加工</div>
+                    </div>
+                  </div>
+                </div>
+                <div style="grid-column:span 6">
+                  <div class="row gap-10">
+                    <span class="avatar avatar--lg">SL</span>
+                    <div class="grow">
+                      <div class="list__title">孙澜</div>
+                      <div class="list__meta">文献整理</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+
+    <footer class="foot">
+      <span>MicroBubble Agent · 设计稿 v1 · 研究项目</span>
+      <span class="right">© 2026 微纳米气泡课题组</span>
+      <button class="btn btn--ghost btn--sm" id="gridToggle">显示网格 Show grid</button>
+    </footer>
+  </div>
+</div>
+
+<script src="assets/js/showcase.js" defer></script>
+</body>
+</html>

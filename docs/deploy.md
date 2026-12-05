@@ -141,7 +141,7 @@ sudo mkdir -p /opt/microbubble-agent/web/dist
 sudo mkdir -p /opt/microbubble-agent/nginx/conf.d
 
 # 复制 Nginx 配置（使用 tunnel.conf 模式，代理到 FRP 隧道）
-sudo cp nginx/conf.d/tunnel.conf /opt/microbubble-agent/nginx/conf.d/default.conf
+sudo cp nginx/cloud/tunnel.conf /opt/microbubble-agent/nginx/conf.d/default.conf
 sudo cp nginx/nginx.conf /opt/microbubble-agent/nginx/nginx.conf
 
 # 部署前端（从本地构建后上传）
@@ -596,7 +596,7 @@ docker compose up -d
 
 | 文件 | 涉及值 |
 |------|--------|
-| `nginx/conf.d/tunnel.conf` | `server_name`、SSL 证书路径 |
+| `nginx/cloud/tunnel.conf` | `server_name`、SSL 证书路径 |
 | `nginx/conf.d/default-http.conf` | `server_name` |
 | `frp/frpc.toml` | `serverAddr`（单机部署不需要 FRP） |
 | `scripts/deploy.sh`、`deploy-local.sh`、`setup-ssl.sh` | `DOMAIN`、`email` |
@@ -608,7 +608,7 @@ docker compose up -d
 |------|--------|
 | `scripts/webhook.py` | `DEPLOY_SCRIPT`、`LOG_FILE` |
 | `scripts/deploy-auto.sh` | `PROJECT_DIR`、`LOG_FILE` |
-| `nginx/conf.d/tunnel.conf` | `root` 路径 |
+| `nginx/cloud/tunnel.conf` | `root` 路径 |
 
 ### 8.5 Nginx + SSL 配置（单机模式）
 
@@ -631,7 +631,7 @@ sudo cp /etc/letsencrypt/live/agent.mnb-lab.cn/fullchain.pem nginx/ssl/
 sudo cp /etc/letsencrypt/live/agent.mnb-lab.cn/privkey.pem nginx/ssl/
 sudo chown $USER:$USER nginx/ssl/*.pem
 
-# 修改 nginx/conf.d/tunnel.conf 中的 proxy_pass
+# 修改 nginx/cloud/tunnel.conf 中的 proxy_pass
 # 将 127.0.0.1:8000 保持即可（本机 Docker 映射端口）
 
 # 重启

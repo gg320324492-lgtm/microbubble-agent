@@ -198,7 +198,7 @@ PROMPT_FIGURE_ANALYZE = """你是学术论文图片分析专家。
 
 # 输出格式 (严格按此 JSON)
 
-\`\`\`json
+```json
 {
   "figureNo": "Fig. 2 | Fig. S2 | null",
   "figureType": "experimental_setup | chart | scheme | mechanism | table | cover | logo | publisher",
@@ -210,14 +210,14 @@ PROMPT_FIGURE_ANALYZE = """你是学术论文图片分析专家。
   "isSupportingFigure": false,
   "confidence": 0.93
 }
-\`\`\`
+```
 
 # Few-shot Examples
 
 ## Example 1 (Elsevier logo)
 图片内容: 仅含 "ELSEVIER" 字样 + 一个简单的 logo 图标
 输出:
-\`\`\`json
+```json
 {
   "figureNo": null,
   "figureType": "logo",
@@ -229,12 +229,12 @@ PROMPT_FIGURE_ANALYZE = """你是学术论文图片分析专家。
   "isSupportingFigure": false,
   "confidence": 0.99
 }
-\`\`\`
+```
 
 ## Example 2 (期刊封面)
 图片内容: "ELSEVIER \n JOURNAL OF HAZARDOUS MATERIALS \n Environmental Contamination, Risk Assessment, Impact and Management"
 输出:
-\`\`\`json
+```json
 {
   "figureNo": null,
   "figureType": "publisher",
@@ -246,12 +246,12 @@ PROMPT_FIGURE_ANALYZE = """你是学术论文图片分析专家。
   "isSupportingFigure": false,
   "confidence": 0.97
 }
-\`\`\`
+```
 
 ## Example 3 (正文图 Fig. 1 热力图)
 图片内容: 含 "Liquid Phase \n O3-MNBs \n H2O2 \n OH radicals" 等化学式 + 颜色热力图 + "Toluene Conversion (%)" 坐标轴
 输出:
-\`\`\`json
+```json
 {
   "figureNo": "Fig. 1",
   "figureType": "chart",
@@ -263,12 +263,12 @@ PROMPT_FIGURE_ANALYZE = """你是学术论文图片分析专家。
   "isSupportingFigure": false,
   "confidence": 0.92
 }
-\`\`\`
+```
 
 ## Example 4 (补充材料 Fig. S2)
 图片内容: 含 "Fig. S2" 字样 + 实验数据图
 输出:
-\`\`\`json
+```json
 {
   "figureNo": "Fig. S2",
   "figureType": "chart",
@@ -280,12 +280,12 @@ PROMPT_FIGURE_ANALYZE = """你是学术论文图片分析专家。
   "isSupportingFigure": true,
   "confidence": 0.90
 }
-\`\`\`
+```
 
 # 严格规则
 
 1. **必须先判断 isPublisherImage** - 这是判断 isCoreFigure 的前提
-2. 严格 JSON 输出 (用 \`\`\`json 包裹), 不要任何额外解释文字
+2. 严格 JSON 输出 (用 ```json 包裹), 不要任何额外解释文字
 3. 没识别到的字段填 null, 不要编造
 4. figureType 必填
 5. confidence 反映你对判断的把握 (logo/封面应 ≥ 0.9)

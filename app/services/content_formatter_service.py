@@ -3,6 +3,8 @@
 import logging
 import re
 
+from celery.exceptions import Retry
+
 from app.core.llm import get_anthropic_client, get_default_model, extract_text_from_response
 from app.core.celery_db import create_celery_engine_and_session
 from app.core.celery import celery_app
@@ -137,7 +139,10 @@ def reformat_knowledge_task(self, knowledge_id: int):
         # v28 step 18: Celery worker 是新 event loop，不能复用 FastAPI app 的全局 async_session
         #   跨 event loop 复用连接池会报 "Future attached to a different loop"
         #   参考 reminder_service.py 模式：创建独立 NullPool 引擎 + 任务结束 dispose
-        local_session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+        #
+        # 2026-12-05 修复: 旧实现引用未导入的 async_sessionmaker 与未定义的 engine,
+        # 任务一触发即 NameError(与 thumbnail_tasks.py 同一个重构提交留下的同一处破坏)。
+        engine, local_session_factory = create_celery_engine_and_session()
         try:
             async with local_session_factory() as db:
                 try:
@@ -170,6 +175,10 @@ def reformat_knowledge_task(self, knowledge_id: int):
 
     try:
         asyncio.run(_run())
+    except Retry:
+        # Retry 是 Exception 的子类 —— 必须先于 except Exception 接住并原样抛出,
+        # 否则 Celery 记 SUCCESS 而重试从未发生 (类 20.270)。
+        raise
     except Exception as e:
         # Celery 自动重试
         raise self.retry(exc=e, countdown=60)

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>02 墨色钢笔</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#f3f1ea; font-family:-apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif; color:#1c2427; }
+  .stage { width:1400px; margin:0 auto; padding:14px 20px 24px; }
+  .hero-back { font-size:13px; color:#5a6b6a; margin-bottom:8px; display:flex; align-items:center; gap:6px; }
+  .hero { background:#fff; border:1px solid #d9dee1; border-radius:12px; padding:18px 24px 20px; }
+  .hero-title-row { display:flex; align-items:center; gap:12px; }
+  h1 { font-size:22px; font-weight:700; color:#1c2427; }
+  .status { font-size:13px; padding:3px 12px; border-radius:999px; background:#edf2f1; color:#3d6b64; page }
+  .status { font-size:13px; padding:3px 12px; border-radius:999px; background:#edf2f1; color:#3d6b64; display:inline-flex; align-items:center; gap:6px; }
+  .status i { width:7px; height:7px; border-radius:50%; background:#52a896; }
+  .meta { display:flex; gap:10px; margin-top:9px; font-size:13px; color:#78848a; }
+  .meta b { font-weight:400; color:#c9d2ca; }
+
+  /* ===== B 墨色钢笔：安静的全宽墨条（现方案的精修版） ===== */
+  .player-ink {
+    margin-top:12px;
+    display:flex; align-items:center; gap:14px;
+    background:#14231f;
+    border-radius:10px; padding:8px 18px 8px 11px;
+    box-shadow:0 4px 14px rgba(20,35,31,.16);
+  }
+  .pi-play { width:28px; height:28px; border-radius:50%; background:#4a9c8c; color:#0f1d18; border:none; font-size:10px; display:grid; place-items:center; flex-shrink:0; }
+  .pi-time { font-family:Consolas,monospace; font-size:12px; color:#dcebe6; white-space:nowrap; }
+  .pi-time em { font-style:normal; opacity:.45; margin:0 2px; }
+  .pi-track { flex:1; height:2px; background:rgba(255,255,255,.14); border-radius:2px; position:relative; }
+  .pi-track i { position:absolute; left:0; top:0; height:100%; width:0%; background:#6fbfae; border-radius:2px; }
+  .pi-spd { font-family:Consolas,monospace; font-size:11px; background:transparent; color:#cfe3dc; border:1px solid rgba(255,255,255,.22); border-radius:999px; padding:1px 9px; }
+  .pi-note { font-family:Consolas,monospace; font-size:9px; letter-spacing:.22em; color:rgba(220,235,230,.38); white-space:nowrap; }
+
+  .tabstrip { margin-top:14px; display:inline-flex; background:rgba(255,255,255,.6); border:1px solid #e2e0d8; border-radius:999px; padding:4px; gap:4px; }
+  .tab { font-family:Consolas,'Courier New',monospace; font-size:13px; padding:6px 16px; border-radius:999px; color:#5a6b6a; display:flex; gap:9px; align-items:center; }
+  .tab .no { font-size:11px; opacity:.55; }
+  .tab.active { background:#16232a; color:#fbfcfb; }
+  .tab.active .no { color:rgba(251,252,251,.7); }
+  .content-hint { margin-top:12px; background:#fff; border:1px solid #d9dee1; border-radius:12px; padding:18px 24px; color:#a9b3b9; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="hero-back">← 返回列表</div>
+  <div class="hero">
+    <div class="hero-title-row">
+      <h1>纳米气泡与紫外光氧化研究进展讨论</h1>
+      <span class="status"><i></i>已完成</span>
+    </div>
+    <div class="meta"><span>2026-11-02 17:47</span><b>·</b><span>时长 2 小时 05 分</span><b>·</b><span>4 位发言人</span><b>·</b><span>2700 段转录</span></div>
+  </div>
+
+  <div class="player-ink">
+    <button class="pi-play">▶</button>
+    <span class="pi-time">00:00 <em>/</em> 125:00</span>
+    <div class="pi-track"><i></i></div>
+    <button class="pi-spd">1×</button>
+    <span class="pi-note">TIMESTAMP · CLICK TO SEEK</span>
+  </div>
+
+  <div class="tabstrip">
+    <span class="tab active"><span class="no">01</span>会议纪要</span>
+    <span class="tab"><span class="no">02</span>转录记录</span>
+    <span class="tab"><span class="no">03</span>发言统计</span>
+  </div>
+  <div class="content-hint">摘要 · 本次会议围绕纳米气泡在水产养殖、水处理及反应体系中的应用展开深入讨论……</div>
+</div>
+</body>
+</html>

@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, BigInteger, SmallInteger, String, Text, ARRAY, ForeignKey, Float, Boolean, DateTime, Index, CheckConstraint, text as sa_text
+from sqlalchemy import Column, Integer, BigInteger, SmallInteger, String, Text, ARRAY, ForeignKey, Float, Boolean, DateTime, Index, CheckConstraint, event, text as sa_text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
@@ -148,7 +148,8 @@ class Knowledge(Base, TimestampMixin):
 
     # ==================== v2 PR5 缩略图字段 2026-07-01 ====================
     # thumbnail_path: MinIO object_name (thumbnails/{file_id}.jpg), NULL = 未生成
-    # thumbnail_status: pending | ready | failed
+    # thumbnail_status: pending | ready | failed | skipped
+    #   唯一所有者 = app/services/thumbnail_state.py；形状不变量与 DB CHECK 见 alembic 161。
     # thumbnail_generated_at: 生成完成时间戳
     # 部分索引: ix_knowledge_thumb_pending (WHERE status='pending' AND storage_mode='drive')
     thumbnail_path = Column(String(500), nullable=True)
@@ -228,6 +229,41 @@ class Knowledge(Base, TimestampMixin):
             name="ck_knowledge_file_name_length",
         ),
     )
+
+    # ==================== 缩略图不变量钩子（2026-12-05） ====================
+    # `pending` 只属于 drive 行（kb 行永远不会有缩略图，却靠列的 server_default 落成
+    # `pending` ⇒ 状态字段在说谎）。策略在唯一所有者 `app/services/thumbnail_state.py`，
+    # 这里只负责**保证钩子一定被注册** —— 2026-12-05 实测：若把监听器注册在所有者模块里，
+    # 只导入模型时监听器是 0 个，而 API / Celery / 测试库（create_all，无 DB 触发器）
+    # 都不保证导入所有者。
+    #
+    # ⚠️ 用**函数内延迟 import**，不在模块级导入服务层：
+    #   ① 模型层反向依赖服务层现状是 0 例，且 `alembic/env.py` 会 `import app.models`；
+    #   ② 所有者模块 import 本模型 ⇒ 模块级互相导入会成环（`import app.services.thumbnail_state`
+    #      会先触发 `app.models` 包初始化，再回到尚未执行完的自身 ⇒ ImportError）。
+    # 策略函数只在 flush 时被调用，那时两个模块都已完整加载。
+    @staticmethod
+    def _thumbnail_pending_guard(mapper, connection, target, *, is_insert: bool) -> None:
+        from app.services.thumbnail_state import enforce_pending_only_for_drive
+
+        enforce_pending_only_for_drive(target, is_insert=is_insert)
+
+
+def _thumbnail_guard_before_insert(mapper, connection, target):
+    Knowledge._thumbnail_pending_guard(mapper, connection, target, is_insert=True)
+
+
+def _thumbnail_guard_before_update(mapper, connection, target):
+    Knowledge._thumbnail_pending_guard(mapper, connection, target, is_insert=False)
+
+
+# 类体**全部**执行完（列、relationship、__table_args__ 都已就位）才注册。
+# ⚠️ 用具名模块级函数而不是 lambda：mapper 级事件不接受 `name=` 关键字
+# （2026-12-05 实测 `TypeError: base_listen() got an unexpected keyword argument 'name'`），
+# 而具名函数可被 `event.contains` / `event.remove` 按引用识别与摘除。
+event.listen(Knowledge, "before_insert", _thumbnail_guard_before_insert)
+event.listen(Knowledge, "before_update", _thumbnail_guard_before_update)
+# ==================== /缩略图不变量钩子 ====================
 
 
 class KnowledgeRelation(Base, TimestampMixin):

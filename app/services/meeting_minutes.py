@@ -24,9 +24,21 @@
 """
 from __future__ import annotations
 
-from typing import Any, Optional, Sequence
+from typing import Any, Callable, Optional, Sequence
 
 LOSS_RATIO = 0.5
+
+
+class MinutesRefused(RuntimeError):
+    """拒绝覆盖已有纪要 —— **一个字段都不改**，旧纪要保持原样。
+
+    调用方必须把它当成"这次重跑失败"处理（fail-loud），
+    而不是"写空/写一半然后继续"。
+    """
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
 
 
 def _chars(summary: Any, key_points: Any, decisions: Any) -> int:
@@ -58,3 +70,109 @@ def degraded_reason(
     if old_total and new_total < old_total * LOSS_RATIO:
         return f"纪要总字数从 {old_total} 降到 {new_total}（低于 {LOSS_RATIO:.0%}）"
     return None
+
+
+def apply_minutes(
+    meeting: Any,
+    analysis: Any,
+    *,
+    allow_degraded: bool = False,
+    transform: Optional[Callable[[str], str]] = None,
+) -> None:
+    """把一次 LLM 分析结果写进会议的纪要三字段 —— **唯一写入者**。
+
+    2026-12-04 收拢：此前 `summary` / `key_points` / `decisions` 有五个写入方
+    （重跑服务 / 会议服务 / 原始流水线 / generate-minutes 端点 / 三个脚本），
+    其中三个**没有任何守卫**：`generate-minutes` 与 `reprocess_meeting.regen_summary`
+    是 LLM 失败也照写，`post_meeting_tasks` 在失败时**主动清空**已有纪要
+    （重跑场景下就是毁数据）。只要"多个写入者各自决定怎么写"这个结构不变，
+    下一条路径迟早再毁一次纪要。
+
+    本函数是唯一入口，规则只有三条：
+
+    1. **LLM 失败**（``analysis["failure"]``）⇒ 抛 :class:`MinutesRefused`；
+    2. **新纪要实质性退化**（:func:`degraded_reason`）⇒ 抛 :class:`MinutesRefused`，
+       除非显式 ``allow_degraded=True``；
+    3. 否则三字段**一次性写全**（不存在"只写子集"的路径）。
+
+    ``transform`` 用于在写入前对每条文本做确定性纠错（如谐音清洗），
+    它必须是无状态的纯函数 —— 守卫判定用的是**纠错之后**的值。
+
+    ⚠️ 调用方必须自己保证"转录正文非空"（空正文时 LLM 只会产出
+    「转录里没有可识别的发言正文」这类废话）。本函数看不到转录，无法代判。
+    """
+    if not isinstance(analysis, dict):
+        raise MinutesRefused("analysis failure: 分析结果不是字典（LLM 调用异常）")
+    if analysis.get("failure"):
+        first = (analysis.get("errors") or [{}])[0]
+        raise MinutesRefused(
+            "analysis failure: " + str(first.get("message", ""))[:300]
+        )
+
+    new_summary = (analysis.get("summary") or "").strip()
+    new_key_points = [str(x) for x in (analysis.get("key_points") or [])]
+    new_decisions = [str(x) for x in (analysis.get("decisions") or [])]
+    if transform is not None:
+        new_summary = transform(new_summary)
+        new_key_points = [transform(x) for x in new_key_points]
+        new_decisions = [transform(x) for x in new_decisions]
+
+    if not allow_degraded:
+        reason = degraded_reason(
+            getattr(meeting, "summary", None),
+            getattr(meeting, "key_points", None),
+            getattr(meeting, "decisions", None),
+            new_summary, new_key_points, new_decisions,
+        )
+        if reason:
+            raise MinutesRefused(f"analysis_degraded: {reason}")
+
+    meeting.summary = new_summary
+    meeting.key_points = new_key_points
+    meeting.decisions = new_decisions
+
+
+def clear_minutes(meeting: Any) -> None:
+    """清空纪要三字段 —— 重置会议准备重跑整条流水线时用（如补录音频后重跑）。
+
+    语义是「这场会议现在没有纪要」，所以写 ``None`` 而不是空串 / 空数组
+    （空数组与「有纪要但没有决议」在库里长得一样）。
+    """
+    meeting.summary = None
+    meeting.key_points = None
+    meeting.decisions = None
+
+
+def rename_in_minutes(meeting: Any, old: str, new: str) -> dict:
+    """把纪要三字段里的 ``old`` 全部替换成 ``new``（**确定性文本替换，不调 LLM**）。
+
+    用于说话人重标之后让纪要里的署名跟上（只改人名，不改内容 ⇒ 不需要退化守卫）。
+    返回每个字段的替换处数。
+    """
+    if not old or not new:
+        raise ValueError("old / new 都不能为空")
+
+    def _sub(text: Any) -> tuple:
+        s = text if isinstance(text, str) else ("" if text is None else str(text))
+        return s.replace(old, new), s.count(old)
+
+    summary, n_s = _sub(getattr(meeting, "summary", None))
+    key_points, counts_k = [], []
+    for item in list(getattr(meeting, "key_points", None) or []):
+        replaced, n = _sub(item)
+        key_points.append(replaced)
+        counts_k.append(n)
+    decisions, counts_d = [], []
+    for item in list(getattr(meeting, "decisions", None) or []):
+        replaced, n = _sub(item)
+        decisions.append(replaced)
+        counts_d.append(n)
+
+    meeting.summary = summary or None
+    meeting.key_points = key_points
+    meeting.decisions = decisions
+    return {
+        "summary": n_s,
+        "key_points": sum(counts_k),
+        "decisions": sum(counts_d),
+    }

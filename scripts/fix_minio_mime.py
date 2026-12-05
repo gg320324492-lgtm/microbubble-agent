@@ -13,6 +13,7 @@ application/octet-stream (前端未透传 MIME), 导致 Office Online 预览器
 metadata_directive="REPLACE"; list_objects 的 content_type 不可靠(常为 None),
 故按扩展名无条件重写。增量为新上传对象时, chunked merge 已按文件名推断 MIME。
 """
+import os  # 2026-12-05: 下面读 MINIO_SECRET_KEY 用到了 os.environ
 import sys
 from minio import Minio
 from minio.commonconfig import CopySource

@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MicroBubble Agent — 瑞士网格设计系统 / Swiss Grid Design System</title>
+<meta name="description" content="MicroBubble Agent 界面重设计稿：瑞士网格 · 包豪斯极简 · 冷灰纯白与自然赭木色。">
+<link rel="stylesheet" href="assets/css/tokens.css">
+<link rel="stylesheet" href="assets/css/base.css">
+<link rel="stylesheet" href="assets/css/components.css">
+</head>
+<body>
+
+<div class="progress" id="progress" aria-hidden="true"></div>
+<div class="gridlines" id="gridlines" aria-hidden="true">
+  <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+</div>
+
+<div class="draftbar">
+  <span>设计稿 · Design draft v1</span>
+  <span class="right">未发布 · Not published</span>
+  <a class="right" href="README.md">说明文档 README</a>
+</div>
+
+<header class="topbar">
+  <div class="topbar__crumb">
+    <strong>MicroBubble Agent</strong>
+    <span class="sep">/</span>
+    <span class="ink-muted">设计系统 Design System</span>
+  </div>
+  <div class="topbar__tools">
+    <button class="btn btn--ghost btn--sm" id="themeToggle">亮色 Light</button>
+    <a class="btn btn--ghost btn--sm" href="dashboard.html">进入界面 UI →</a>
+  </div>
+</header>
+
+<main class="page">
+
+  <!-- ============ 00 HERO ============ -->
+  <section style="padding-top:clamp(30px,5vw,72px);padding-bottom:clamp(40px,6vw,90px)">
+    <div class="page__eyebrow"><span class="label">MicroBubble Agent · 微纳米气泡课题组智能 Agent 系统</span></div>
+    <h1 class="display" style="max-width:16ch">A laboratory<br>instrument, <span class="accent">not</span> a dashboard.</h1>
+    <div class="grid" style="margin-top:clamp(28px,3.4vw,54px);row-gap:26px">
+      <div style="grid-column:1/7">
+        <p class="lede measure">把界面从「功能面板」重构为「科研仪器」：冷灰骨架、纯白工作面、单一自然赭木色承担全部强调。每一个状态、每一个动作，都落在 12 栏网格上。</p>
+      </div>
+      <div style="grid-column:8/13">
+        <p class="sm measure">Redesign brief — 沿用「建筑事务所作品集」的瑞士包豪斯语汇：Helvetica 字体栈、严格 12 栏栅格、发丝级分隔线、大量留白、滚动淡入与平滑过渡。冷灰 + 纯白 + 自然赭木色取代原有的珊瑚橙主色，语义色仅用于状态。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 01 PRINCIPLES ============ -->
+  <section style="border-top:var(--rule);padding-top:clamp(28px,3vw,48px)">
+    <div class="page__eyebrow"><span class="label">01 — Principles 设计原则</span></div>
+    <div class="grid" style="row-gap:34px">
+      <div style="grid-column:1/4"><h2 class="h2">五条硬规则<span class="accent">.</span></h2></div>
+      <div style="grid-column:5/13">
+        <div class="list">
+          <div class="list__row" style="align-items:flex-start">
+            <span class="label num" style="min-width:26px">01</span>
+            <div class="grow"><div class="list__title">网格先于内容</div><div class="sm">任何块级元素必须落在 12 栏之内。内容决定高度，不决定宽度。</div></div>
+          </div>
+          <div class="list__row" style="align-items:flex-start">
+            <span class="label num" style="min-width:26px">02</span>
+            <div class="grow"><div class="list__title">单一强调色</div><div class="sm">赭木色是唯一的装饰色，只用于「当前」「新增」「可操作」。其余靠留白与字重分层。</div></div>
+          </div>
+          <div class="list__row" style="align-items:flex-start">
+            <span class="label num" style="min-width:26px">03</span>
+            <div class="grow"><div class="list__title">发丝线代替阴影</div><div class="sm">分隔用 1px 实线，不用投影。唯一的投影留给浮层。</div></div>
+          </div>
+          <div class="list__row" style="align-items:flex-start">
+            <span class="label num" style="min-width:26px">04</span>
+            <div class="grow"><div class="list__title">状态用色而非形状</div><div class="sm">进行中 / 已完成 / 异常一律用语义色 + 文案，不靠图标猜。</div></div>
+          </div>
+          <div class="list__row" style="align-items:flex-start">
+            <span class="label num" style="min-width:26px">05</span>
+            <div class="grow"><div class="list__title">数字是主角</div><div class="sm">课题组关心的量——已建成、召回率、显存、条目数——用大号等宽数字呈现。</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 02 COLOUR ============ -->
+  <section style="border-top:var(--rule);padding-top:clamp(28px,3vw,48px);margin-top:clamp(40px,5vw,80px)">
+    <div class="page__eyebrow"><span class="label">02 — Colour 色彩</span></div>
+    <div class="grid" style="row-gap:30px">
+      <div style="grid-column:1/4"><h2 class="h2">冷灰 · 纯白 · 赭木<span class="accent">.</span></h2></div>
+      <div style="grid-column:5/13">
+        <div class="grid" style="grid-template-columns:repeat(4,minmax(0,1fr));row-gap:22px">
+          <div>
+            <div style="height:96px;background:#101010"></div>
+            <div style="border-top:var(--rule);margin-top:8px;padding-top:7px"><div class="num" style="font-weight:500">--ink</div><div class="xs ink-faint mono">#101010</div></div>
+          </div>
+          <div>
+            <div style="height:96px;background:#f6f6f3;border:var(--rule)"></div>
+            <div style="border-top:var(--rule);margin-top:8px;padding-top:7px"><div class="num" style="font-weight:500">--paper</div><div class="xs ink-faint mono">#F6F6F3</div></div>
+          </div>
+          <div>
+            <div style="height:96px;background:#b1834f"></div>
+            <div style="border-top:var(--rule);margin-top:8px;padding-top:7px"><div class="num" style="font-weight:500">--accent</div><div class="xs ink-faint mono">#B1834F</div></div>
+          </div>
+          <div>
+            <div style="height:96px;background:#8f8e89"></div>
+            <div style="border-top:var(--rule);margin-top:8px;padding-top:7px"><div class="num" style="font-weight:500">--grey-45</div><div class="xs ink-faint mono">#8F8E89</div></div>
+          </div>
+        </div>
+
+        <div style="margin-top:38px;border-top:var(--rule);padding-top:18px">
+          <div class="label" style="margin-bottom:14px">主色映射 Primary mapping · 旧 → 新</div>
+          <table class="tbl tbl--compact">
+            <thead><tr><th>旧 Token</th><th>旧值</th><th>新 Token</th><th>新值</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">--color-primary</td><td class="mono">#FF7A5C</td><td class="mono">--accent</td><td class="mono">#B1834F</td><td class="sm">珊瑚橙 → 自然赭木。同一暖色家族，降饱和以适配冷灰骨架。</td></tr>
+              <tr><td class="mono">--color-accent</td><td class="mono">#FFB347</td><td class="mono">--accent-soft</td><td class="mono">#D3B28A</td><td class="sm">金橙 → 浅赭，用于底纹与次级强调。</td></tr>
+              <tr><td class="mono">--color-text-primary</td><td class="mono">#2D2D2D</td><td class="mono">--ink</td><td class="mono">#101010</td><td class="sm">正文更黑一档，与发丝线拉开层级。</td></tr>
+              <tr><td class="mono">--color-bg-page</td><td class="mono">#F3F1ED</td><td class="mono">--paper</td><td class="mono">#F6F6F3</td><td class="sm">页面底色由暖米转为中性冷灰。</td></tr>
+              <tr><td class="mono">--color-danger</td><td class="mono">#F56C6C</td><td class="mono">--danger</td><td class="mono">#A8452F</td><td class="sm">语义色保留品牌暖调但压暗，不再与主色争抢。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 03 TYPE ============ -->
+  <section style="border-top:var(--rule);padding-top:clamp(28px,3vw,48px);margin-top:clamp(40px,5vw,80px)">
+    <div class="page__eyebrow"><span class="label">03 — Typography 字体</span></div>
+    <div class="grid" style="row-gap:26px">
+      <div style="grid-column:1/4"><h2 class="h2">Helvetica 栈<span class="accent">.</span></h2>
+        <p class="sm" style="margin-top:10px">英文 Helvetica Neue / Inter<br>中文 PingFang SC / 微软雅黑<br>数字 tabular-nums</p>
+      </div>
+      <div style="grid-column:5/13">
+        <div style="border-top:var(--rule);padding-top:16px">
+          <div class="label">Display · 56 / 0.90 / -0.04em</div>
+          <div class="display" style="margin-top:6px">Knowledge Brain</div>
+        </div>
+        <div style="border-top:var(--rule-soft);padding-top:16px;margin-top:20px">
+          <div class="label">Heading 1 · 32 / 1.12 / -0.028em</div>
+          <div class="h1" style="margin-top:6px">会议纪要自动生成</div>
+        </div>
+        <div style="border-top:var(--rule-soft);padding-top:16px;margin-top:20px">
+          <div class="label">Heading 2 · 20 / 1.25</div>
+          <div class="h2" style="margin-top:6px">微纳米气泡制备参数检索</div>
+        </div>
+        <div style="border-top:var(--rule-soft);padding-top:16px;margin-top:20px">
+          <div class="label">Body · 15 / 1.55</div>
+          <p class="body" style="margin-top:6px;max-width:62ch">知识库已升级为自主进化的课题组知识大脑：语义搜索、实体知识图谱、可验证假设生成与公式量化推理，全部在同一条引用链上可回溯。</p>
+        </div>
+        <div style="border-top:var(--rule-soft);padding-top:16px;margin-top:20px">
+          <div class="label">Label · 11 / 0.16em uppercase</div>
+          <div class="label label-ink" style="margin-top:8px">RECALL 94.2% · 128 ENTRIES · 12 SOURCES</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 04 GRID ============ -->
+  <section style="border-top:var(--rule);padding-top:clamp(28px,3vw,48px);margin-top:clamp(40px,5vw,80px)">
+    <div class="page__eyebrow"><span class="label">04 — Grid 栅格</span></div>
+    <div class="grid" style="row-gap:26px">
+      <div style="grid-column:1/4"><h2 class="h2">12 栏<span class="accent">.</span></h2>
+        <p class="sm" style="margin-top:10px">栏宽随视口弹性伸缩，沟槽 14–26px，页边距 18–52px。组件默认跨 12 栏，列表跨 8 栏，侧栏跨 4 栏。</p>
+      </div>
+      <div style="grid-column:5/13">
+        <div style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--gutter);height:120px">
+          <i style="background:var(--accent-bg);border:1px solid var(--accent-soft)"></i><i style="background:var(--accent-bg);border:1px solid var(--accent-soft)"></i>
+          <i style="background:var(--accent-bg);border:1px solid var(--accent-soft)"></i><i style="background:var(--accent-bg);border:1px solid var(--accent-soft)"></i>
+          <i style="background:var(--accent-bg);border:1px solid var(--accent-soft)"></i><i style="background:var(--accent-bg);border:1px solid var(--accent-soft)"></i>
+          <i style="background:var(--accent-bg);border:1px solid var(--accent-soft)"></i><i style="background:var(--accent-bg);border:1px solid var(--accent-soft)"></i>
+          <i style="background:var(--accent-bg);border:1px solid var(--accent-soft)"></i><i style="background:var(--accent-bg);border:1px solid var(--accent-soft)"></i>
+          <i style="background:var(--accent-bg);border:1px solid var(--accent-soft)"></i><i style="background:var(--accent-bg);border:1px solid var(--accent-soft)"></i>
+        </div>
+        <p class="xs ink-faint" style="margin-top:10px">点击页脚的「显示网格」可在任意页面叠加真实栅格。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 05 COMPONENTS ============ -->
+  <section style="border-top:var(--rule);padding-top:clamp(28px,3vw,48px);margin-top:clamp(40px,5vw,80px)">
+    <div class="page__eyebrow"><span class="label">05 — Components 组件</span></div>
+    <div class="grid" style="row-gap:34px">
+      <div style="grid-column:1/4"><h2 class="h2">组件集<span class="accent">.</span></h2>
+        <p class="sm" style="margin-top:10px">全部为方角、发丝边、单一强调色。为现有 Element Plus / NutUI 组件建立的一层外壳规范。</p>
+      </div>
+      <div style="grid-column:5/13">
+        <div class="label">Buttons 按钮</div>
+        <div class="row gap-10 wrap" style="margin-top:12px">
+          <button class="btn">主要操作 Primary</button>
+          <button class="btn btn--accent">强调 Accent</button>
+          <button class="btn btn--ghost">次要 Ghost</button>
+          <button class="btn btn--line">文字 Link</button>
+          <button class="btn btn--sm btn--ghost">小号 Small</button>
+        </div>
+
+        <div class="label" style="margin-top:30px">Tags 标签</div>
+        <div class="row gap-6 wrap" style="margin-top:12px">
+          <span class="tag">默认 Default</span>
+          <span class="tag tag--accent">进行中 Active</span>
+          <span class="tag tag--success">已完成 Done</span>
+          <span class="tag tag--warning">待审 Review</span>
+          <span class="tag tag--danger">异常 Failed</span>
+          <span class="tag tag--solid">新 New</span>
+        </div>
+
+        <div class="label" style="margin-top:30px">Fields 输入</div>
+        <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px;row-gap:14px">
+          <div class="field"><span class="field__label">检索关键词</span><input class="input" placeholder="输入问题或关键词…"></div>
+          <div class="field"><span class="field__label">知识类型</span><select class="select"><option>全部类型</option><option>论文</option><option>会议纪要</option><option>实验记录</option></select></div>
+        </div>
+
+        <div class="label" style="margin-top:30px">Stat 指标</div>
+        <div class="grid" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px;row-gap:20px">
+          <div class="stat"><div class="stat__n num">128</div><div class="label stat__k">知识条目</div></div>
+          <div class="stat stat--accent"><div class="stat__n num">94.2<small>%</small></div><div class="label stat__k">RAG 召回率</div></div>
+          <div class="stat"><div class="stat__n num">3.2<small>GB</small></div><div class="label stat__k">显存占用</div></div>
+          <div class="stat stat--muted"><div class="stat__n num">20</div><div class="label stat__k">课题组成员</div></div>
+        </div>
+
+        <div class="label" style="margin-top:30px">Table 数据表</div>
+        <table class="tbl" style="margin-top:12px">
+          <thead><tr><th>No.</th><th>知识条目 Entry</th><th>类型</th><th class="col-r">更新</th></tr></thead>
+          <tbody>
+            <tr><td class="col-n">01</td><td><div class="tbl__name">超声空化制备参数区间</div><div class="tbl__sub">实验记录 · 2026-10-24</div></td><td><span class="tag tag--mute">实验</span></td><td class="col-r num ink-faint">2h</td></tr>
+            <tr><td class="col-n">02</td><td><div class="tbl__name">ζ 电位与粒径分布相关性</div><div class="tbl__sub">论文 · 2026-10-21</div></td><td><span class="tag tag--mute">论文</span></td><td class="col-r num ink-faint">3d</td></tr>
+            <tr><td class="col-n">03</td><td><div class="tbl__name">第 259 次组会纪要</div><div class="tbl__sub">会议 · 2026-10-19</div></td><td><span class="tag tag--mute">纪要</span></td><td class="col-r num ink-faint">9d</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 06 PAGES ============ -->
+  <section style="border-top:var(--rule);padding-top:clamp(28px,3vw,48px);margin-top:clamp(40px,5vw,80px)">
+    <div class="page__eyebrow"><span class="label">06 — Screens 界面清单</span></div>
+    <div class="grid" style="row-gap:26px">
+      <div style="grid-column:1/4"><h2 class="h2">八张设计稿<span class="accent">.</span></h2>
+        <p class="sm" style="margin-top:10px">覆盖系统主链路。每张稿为静态高保真原型，用于确认信息层级与栅格，随后再落到 Vue 组件。</p>
+      </div>
+      <div style="grid-column:5/13">
+        <div class="list">
+          <a class="list__row" href="dashboard.html"><span class="label num" style="min-width:26px">01</span><span class="grow"><span class="list__title">仪表盘 Dashboard</span><span class="list__meta">课题组今日态：任务、知识脉冲、Agent 追踪</span></span><span class="label">→</span></a>
+          <a class="list__row" href="chat.html"><span class="label num" style="min-width:26px">02</span><span class="grow"><span class="list__title">Agent 对话 Chat</span><span class="list__meta">双层回复、工具调用、引用来源</span></span><span class="label">→</span></a>
+          <a class="list__row" href="knowledge.html"><span class="label num" style="min-width:26px">03</span><span class="grow"><span class="list__title">知识库 Knowledge</span><span class="list__meta">语义检索、条目列表、知识图谱入口</span></span><span class="label">→</span></a>
+          <a class="list__row" href="meetings.html"><span class="label num" style="min-width:26px">04</span><span class="grow"><span class="list__title">会议 Meetings</span><span class="list__meta">实时声纹识别室、纪要生成</span></span><span class="label">→</span></a>
+          <a class="list__row" href="tasks.html"><span class="label num" style="min-width:26px">05</span><span class="grow"><span class="list__title">任务 Tasks</span><span class="list__meta">进行中 / 已完成 / 回收站与权限</span></span><span class="label">→</span></a>
+          <a class="list__row" href="drive.html"><span class="label num" style="min-width:26px">06</span><span class="grow"><span class="list__title">文件空间 Drive</span><span class="list__meta">文件、协作评论、版本与共享申请</span></span><span class="label">→</span></a>
+          <a class="list__row" href="workspace.html"><span class="label num" style="min-width:26px">07</span><span class="grow"><span class="list__title">项目 Workspace</span><span class="list__meta">研究项目、里程碑、成员</span></span><span class="label">→</span></a>
+          <a class="list__row" href="login.html"><span class="label num" style="min-width:26px">08</span><span class="grow"><span class="list__title">登录 Login</span><span class="list__meta">课题组内网入口</span></span><span class="label">→</span></a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <span>MicroBubble Agent · 瑞士网格设计系统 v1</span>
+  <span class="right">设计稿，未合并、未发布</span>
+  <button class="btn btn--ghost btn--sm" id="gridToggle">显示网格 Show grid</button>
+</footer>
+
+<script src="assets/js/showcase.js" defer></script>
+</body>
+</html>

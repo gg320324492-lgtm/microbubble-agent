@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>登录 — MicroBubble Agent 设计稿</title>
+<link rel="stylesheet" href="assets/css/tokens.css">
+<link rel="stylesheet" href="assets/css/base.css">
+<link rel="stylesheet" href="assets/css/components.css">
+</head>
+<body>
+
+<div class="progress" id="progress" aria-hidden="true"></div>
+<div class="gridlines" id="gridlines" aria-hidden="true">
+  <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+</div>
+
+<div class="draftbar">
+  <span>设计稿 · Design draft v1</span>
+  <span class="right">未发布 · Not published</span>
+  <a class="right" href="index.html">← 设计系统总览</a>
+</div>
+
+<main style="min-height:100vh;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:var(--gutter);padding-inline:var(--margin);max-width:var(--maxw);margin:0 auto">
+
+  <!-- ============ 品牌面 ============ -->
+  <section style="grid-column:1/7;background:var(--ink);color:var(--white);padding:clamp(28px,3.4vw,54px);display:flex;flex-direction:column;min-height:100vh">
+
+    <div class="row gap-10">
+      <span class="rail__mark" style="background:var(--white)"></span>
+      <div>
+        <div style="font-size:.9375rem;font-weight:600">MicroBubble Agent</div>
+        <div class="xs" style="letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.5);margin-top:2px">微纳米气泡课题组</div>
+      </div>
+    </div>
+
+    <div style="margin-top:clamp(40px,6vw,90px)">
+      <p class="display" style="font-size:clamp(2.1rem,3.6vw,3.4rem)">知识会自己<br>生长<span style="color:var(--accent-soft)">.</span></p>
+      <p style="margin-top:22px;font-size:.9375rem;line-height:1.62;color:rgba(255,255,255,.68);max-width:30em">
+        语义检索、实体图谱、可验证假设与公式量化推理——课题组共同维护的知识大脑，收到任何一份材料后自动解析、建立关联并持续进化。
+      </p>
+    </div>
+
+    <div style="margin-top:auto;padding-top:clamp(30px,4vw,60px)">
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gutter);border-top:1px solid rgba(255,255,255,.2);padding-top:18px">
+        <div>
+          <div class="num" style="font-size:1.5rem;font-weight:500;letter-spacing:-.04em">20</div>
+          <div class="xs" style="letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.45);margin-top:5px">成员</div>
+        </div>
+        <div>
+          <div class="num" style="font-size:1.5rem;font-weight:500;letter-spacing:-.04em">128</div>
+          <div class="xs" style="letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.45);margin-top:5px">知识条目</div>
+        </div>
+        <div>
+          <div class="num" style="font-size:1.5rem;font-weight:500;letter-spacing:-.04em">17</div>
+          <div class="xs" style="letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.45);margin-top:5px">已接入工具</div>
+        </div>
+      </div>
+      <div class="xs" style="color:rgba(255,255,255,.4);margin-top:24px;letter-spacing:.04em">
+        组内网络访问 · 自建部署 · 音频与文档不上传第三方
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 表单面 ============ -->
+  <section style="grid-column:8/13;display:flex;flex-direction:column;justify-content:center;padding:clamp(28px,3.4vw,54px) 0">
+
+    <div style="max-width:34ch">
+      <div class="label" style="margin-bottom:14px">成员登录 Member Sign-in</div>
+      <h1 class="h1">进入课题组<span class="accent">.</span></h1>
+      <p class="sm" style="margin-top:10px">请使用课题组统一分配的账号登录。忘记密码请联系管理员重置。</p>
+
+      <form style="margin-top:clamp(24px,3vw,40px)">
+        <div class="field" style="margin-bottom:16px">
+          <label class="field__label" for="u">账号 Username</label>
+          <input class="input" id="u" type="text" placeholder="工号或姓名拼音" autocomplete="username">
+        </div>
+
+        <div class="field" style="margin-bottom:16px">
+          <label class="field__label" for="p">密码 Password</label>
+          <input class="input" id="p" type="password" placeholder="••••••••" autocomplete="current-password">
+        </div>
+
+        <div class="row-between" style="margin-bottom:22px">
+          <label class="row gap-6" style="font-size:.8125rem;color:var(--grey-60)">
+            <span class="dot"></span> 保持登录 7 天
+          </label>
+          <a class="link" href="index.html" style="font-size:.8125rem;color:var(--grey-60)">忘记密码</a>
+        </div>
+
+        <button class="btn btn--lg" style="width:100%" type="button">登录 Sign in →</button>
+      </form>
+
+      <div class="notice notice--accent" style="margin-top:26px">
+        <span class="dot dot--accent" style="margin-top:7px"></span>
+        <div>账号由管理员统一开通与回收。首次登录后请在「设置 → 通知」中绑定接收端。<span style="color:var(--grey-45)">请联系管理员获取账号密码。</span></div>
+      </div>
+
+      <div class="row gap-14" style="margin-top:30px;padding-top:18px;border-top:var(--rule)">
+        <span class="label">内网入口</span>
+        <span class="label mono" style="letter-spacing:.04em;text-transform:none;color:var(--ink)">microbubble.internal</span>
+      </div>
+    </div>
+
+  </section>
+</main>
+
+<footer class="foot" style="background:var(--white)">
+  <span>MicroBubble Agent · 设计稿 v1 · 登录</span>
+  <span class="right">© 2026 微纳米气泡课题组</span>
+  <button class="btn btn--ghost btn--sm" id="gridToggle">显示网格 Show grid</button>
+</footer>
+
+<script src="assets/js/showcase.js" defer></script>
+</body>
+</html>

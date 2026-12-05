@@ -38,26 +38,19 @@ fi
 # 'app' 别名丢失时 (compose 管的别名被手工 network connect 覆盖) 判为通过,
 # 而 nginx 的 upstream 'app:8000' 解析失败 ⇒ 本机 nginx 崩溃重启循环
 # (RestartCount 累计到 2559)。现在两个条件都必须满足才判通过。
+# 2026-12-04 底层重写: 判定与恢复整体移到 scripts/lib/app-network-state.sh, 因为
+#   原实现把「docker 查询失败」与「容器不在网」都算成 0（stderr 被 2>/dev/null 丢弃、
+#   退出码被 `|| true` 吃掉）⇒ daemon 刚起来、容器沙箱还没建好时误判为「漏 attach」并
+#   强行 connect, 实测 2026-12-04 18:22:42 因此报 `network sandbox ... not found` 失败,
+#   而当时 app-1 其实在网里、别名完好。新实现是三态判定（attached / 需要恢复 / unknown）:
+#   unknown 只重试不改动, 且任何改动后都回读验证。
 echo "--- Step 3: 验证 app-1 在 default network 且带 'app' 别名 ---"
-APP_ON_NET=$(docker network inspect microbubble-agent_default --format '{{range .Containers}}{{.Name}} {{"\n"}}{{end}}' 2>/dev/null | grep -c "microbubble-agent-app-1" || true)
-APP_HAS_ALIAS=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{range .Aliases}}{{.}} {{end}}{{end}}' microbubble-agent-app-1 2>/dev/null | tr ' ' '\n' | grep -c '^app$' || true)
-
-if [ "$APP_ON_NET" = "0" ]; then
-  warn "app-1 漏 attach 到 default network, 自动 attach"
-  docker network connect --alias app microbubble-agent_default microbubble-agent-app-1 2>&1 || fail "attach 失败, 请确认 Docker Desktop GUI 已完全启动"
-  ok "app-1 已 attach"
-elif [ "$APP_HAS_ALIAS" = "0" ]; then
-  # 在网但别名丢了 ⇒ 必须重连以重建别名 (disconnect 后端口映射会保留, 见实测)
-  warn "app-1 在网但 'app' 服务名别名丢失 (nginx upstream 会解析失败), 重建网络附着"
-  docker network disconnect microbubble-agent_default microbubble-agent-app-1 2>&1 || fail "disconnect 失败"
-  docker network connect --alias app microbubble-agent_default microbubble-agent-app-1 2>&1 || fail "reconnect 失败, 请确认 Docker Desktop GUI 已完全启动"
-  # 宿主端口转发会因容器 IP 变化而失效 ⇒ 必须重启容器重建转发 (类 20.240)
-  warn "容器 IP 已变, 重启 app-1 重建宿主端口转发"
-  docker restart microbubble-agent-app-1 >/dev/null 2>&1 || fail "restart app-1 失败"
-  ok "app-1 已带 'app' 别名重新附着并重启"
-else
-  ok "app-1 已在 default network 且 'app' 别名完好"
+# shellcheck source=lib/app-network-state.sh
+source "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/app-network-state.sh"
+if ! reconcile_app_network; then
+  fail "app-1 网络附着未恢复（详见上方 app-network 行；docker 查询失败时不会做任何网络改动）"
 fi
+ok "app-1 已在 default network 且 'app' 别名完好"
 
 # Step 4: 验证 DNS
 echo "--- Step 4: 验证容器 DNS 解析 ---"

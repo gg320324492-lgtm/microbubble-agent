@@ -594,6 +594,8 @@ async def search_speaker_history(
     """
     from sqlalchemy import select, desc
     from app.models.meeting import Meeting
+    # 2026-12-04: 读转录条目走唯一形状权威（原先写死 entry.get("ts") / entry.get("text")）
+    from app.services.meeting_transcript import entry_speaker, entry_start, entry_text
     stmt = (
         select(Meeting)
         .where(Meeting.transcript.isnot(None))
@@ -611,9 +613,9 @@ async def search_speaker_history(
                 matches.append({
                     "meeting_id": meeting.id,
                     "meeting_title": meeting.title,
-                    "text": entry.get("text", ""),
-                    "speaker": entry.get("speaker", ""),
-                    "ts": entry.get("ts") or entry.get("start"),
+                    "text": entry_text(entry),
+                    "speaker": entry_speaker(entry),
+                    "ts": entry_start(entry),
                     "confidence": entry.get("confidence", 0),
                 })
                 if len(matches) >= limit:

@@ -68,11 +68,97 @@ def _ext_of(filename: str) -> str:
     return name[dot:] if dot >= 0 else ""
 
 
+def finalize_drive_ingest_state(
+    row,
+    *,
+    chunks: int,
+    missing_embeddings: int,
+    reason: str = "",
+) -> str:
+    """drive 行入库收尾的**唯一判据**（索引服务与回填脚本共用）。
+
+    语义（与 kb 管线的状态词汇一致，但**不跑 LLM 分析** —— drive 正文来自文件解析，
+    语义分析在 ``drive_to_kb_service`` 的孪生 kb 行上做）：
+
+    * 有 chunk 且向量齐全        → ``done``
+    * 有 chunk 但有缺向量        → ``partial``（带 ``missing/total``）
+    * 0 chunk                    → ``failed``（带原因；停在 pending 会让队列深度永不归零）
+
+    Args:
+        row: ``Knowledge`` ORM 行（``storage_mode`` 必须是 drive）
+        chunks: 该行当前 chunk 总数
+        missing_embeddings: 其中 ``embedding_mm IS NULL`` 的数量
+        reason: 失败原因（``chunks=0`` 或向量不全时写进 ``meta.ingest_error``）
+
+    Returns:
+        写入的状态字符串（调用方负责 commit）
+    """
+    if getattr(row, "storage_mode", None) != "drive":
+        raise ValueError("finalize_drive_ingest_state 只接受 storage_mode='drive' 的行")
+
+    meta = dict(getattr(row, "meta", None) or {})
+    if chunks and missing_embeddings <= 0:
+        state = "done"
+        meta.pop("ingest_error", None)
+        meta.pop("ingest_stage", None)
+        meta["drive_index"] = {"chunks": chunks, "embedded": chunks}
+    elif chunks:
+        state = "partial"
+        meta["ingest_error"] = reason or (
+            f"drive chunks without embedding: {missing_embeddings}/{chunks}"
+        )
+        meta["ingest_stage"] = "chunks"
+    else:
+        state = "failed"
+        meta["ingest_error"] = reason or "drive index produced no chunks"
+        meta["ingest_stage"] = "chunks"
+    meta["ingest_state"] = state
+    row.meta = meta
+    row.analysis_status = state
+    return state
+
+
+async def _finalize_early_exit(
+    knowledge_id: int,
+    session_factory,
+    reason: str,
+) -> None:
+    """早退路径的收尾：把 drive 行落到 ``failed`` 并写明原因。
+
+    2026-12-05：原先每条早退都直接 ``return``，**跳过** 第 6 步的状态收尾
+    ⇒ 一条解析失败 / 扩展名不支持的 drive 行**永远停在 pending**，队列深度永不归零
+    （类 20.220：状态字段在说谎）。现在每条早退都收尾。
+
+    不支持扩展名（图片/压缩包等）落 ``failed`` + 原因 ``unsupported ext`` ——
+    这是**明确结论**（本库不会索引这类文件），不是待办。
+    """
+    from app.models.knowledge import Knowledge as _K
+
+    try:
+        async with session_factory() as db:
+            row = await db.get(_K, knowledge_id)
+            if row is not None and row.storage_mode == "drive":
+                finalize_drive_ingest_state(
+                    row, chunks=0, missing_embeddings=0, reason=reason
+                )
+                await db.commit()
+    except Exception as exc:  # 收尾失败不能盖掉原始的跳过原因
+        logger.warning(
+            "drive 行早退收尾失败(knowledge_id=%s, reason=%s): %s",
+            knowledge_id,
+            reason,
+            exc,
+        )
+
+
 async def index_drive_content(
     knowledge_id: int,
     session_factory,
 ) -> Dict[str, Any]:
     """解析 drive 文件原文 → 分块 → embedding → 写 knowledge_chunks (幂等)
+
+    **每条早退路径都会收尾**（``_finalize_early_exit``）：否则失败/不支持的行会
+    永远停在 ``pending``。
 
     Returns:
         {"chunks": 写入行数, "embedded": 回填数, "skipped": 0/1, "reason": str}
@@ -91,10 +177,12 @@ async def index_drive_content(
     async with session_factory() as db:
         k = await db.get(Knowledge, knowledge_id)
         if k is None or k.storage_mode != "drive":
+            # 不是 drive 行 ⇒ 没有状态可写（drive 行的生命周期归本模块；kb 归管线）。
             stats["skipped"] = 1
             stats["reason"] = "not a drive row"
             return stats
         if k.deleted_at is not None:
+            # 软删的行不在任何队列里，收尾只会把「已删除」写成 failed 噪声。
             stats["skipped"] = 1
             stats["reason"] = "deleted"
             return stats
@@ -103,10 +191,12 @@ async def index_drive_content(
         if ext not in SUPPORTED_EXTS:
             stats["skipped"] = 1
             stats["reason"] = f"unsupported ext {ext}"
+            await _finalize_early_exit(knowledge_id, session_factory, stats["reason"])
             return stats
         if not k.file_path:
             stats["skipped"] = 1
             stats["reason"] = "no file_path"
+            await _finalize_early_exit(knowledge_id, session_factory, stats["reason"])
             return stats
 
         file_name = k.file_name or f"file{ext}"
@@ -119,6 +209,7 @@ async def index_drive_content(
         stats["skipped"] = 1
         stats["reason"] = f"download failed: {e}"
         logger.warning("drive 内容下载失败(knowledge_id=%s): %s", knowledge_id, e)
+        await _finalize_early_exit(knowledge_id, session_factory, stats["reason"])
         return stats
 
     # 3. 解析 (parser 抛错 → skipped)
@@ -131,11 +222,13 @@ async def index_drive_content(
         stats["skipped"] = 1
         stats["reason"] = f"parse failed: {e}"
         logger.warning("drive 内容解析失败(knowledge_id=%s): %s", knowledge_id, e)
+        await _finalize_early_exit(knowledge_id, session_factory, stats["reason"])
         return stats
 
     if not text:
         stats["skipped"] = 1
         stats["reason"] = "empty parse"
+        await _finalize_early_exit(knowledge_id, session_factory, stats["reason"])
         return stats
 
     # 4. 分块 + 幂等落表
@@ -143,6 +236,7 @@ async def index_drive_content(
     if not chunks:
         stats["skipped"] = 1
         stats["reason"] = "no chunks"
+        await _finalize_early_exit(knowledge_id, session_factory, stats["reason"])
         return stats
 
     async with session_factory() as db:
@@ -195,6 +289,42 @@ async def index_drive_content(
         "drive 内容索引完成(knowledge_id=%s): chunks=%d embedded=%d",
         knowledge_id, stats["chunks"], stats["embedded"],
     )
+    # 6. 收尾 drive 行的 analysis_status（2026-12-05）
+    #
+    # drive 行也有 analysis_status，且它此前**从不被写回** —— 上传时默认 pending，
+    # 索引跑完后一直是 pending（实测 20 条永远 pending：19 条有完整 chunk、
+    # 1 条（id=2997 图片）0 chunk）。于是 admin 面板与 ingest API 的
+    # 「pending 队列深度」永远降不下来（类 20.220：状态字段在说谎）。
+    #
+    # 判据集中在 ``finalize_drive_ingest_state``（回填脚本也调它，两处不会漂移）。
+    try:
+        from app.models.knowledge import Knowledge as _K
+
+        async with session_factory() as db:
+            row = await db.get(_K, knowledge_id)
+            if row is not None and row.storage_mode == "drive":
+                reason = ""
+                if not stats["chunks"]:
+                    reason = (
+                        f"drive index produced no chunks "
+                        f"({stats.get('reason') or 'no chunks'})"
+                    )
+                elif stats["embedded"] < stats["chunks"]:
+                    reason = (
+                        f"drive chunks without embedding: "
+                        f"{stats['chunks'] - stats['embedded']}/{stats['chunks']}"
+                    )
+                finalize_drive_ingest_state(
+                    row,
+                    chunks=stats["chunks"],
+                    missing_embeddings=max(0, stats["chunks"] - stats["embedded"]),
+                    reason=reason,
+                )
+                await db.commit()
+    except Exception as exc:  # 收尾失败不能抹掉已经落好的 chunk
+        logger.warning(
+            "drive 行状态收尾失败(knowledge_id=%s): %s", knowledge_id, exc
+        )
     return stats
 
 
@@ -262,7 +392,8 @@ if _HAS_CELERY:
             return asyncio.run(_run())
         except Exception as e:
             logger.error(f"index_drive_content_task failed knowledge_id={knowledge_id}: {e}")
-            try:
-                raise self.retry(exc=e)
-            except self.MaxRetriesExceededError:
-                return {"knowledge_id": knowledge_id, "error": str(e)}
+            # 2026-12-05: celery 5.3.6 的 Task.retry(exc=e) 在次数用尽时用
+            # raise_with_context 重抛**原始异常**, MaxRetriesExceededError 永远不会被
+            # 抛出 ⇒ 原来的 except 是死代码。刻意**不**把最终失败转成 return {...}
+            # —— 那会让 Celery 记 SUCCESS, 失败被静默抹掉。
+            raise self.retry(exc=e)

@@ -27,7 +27,7 @@ import sys
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 # 把项目根目录加进 path (容器内 /app 是 cwd, 相对导入可能失败)
 sys.path.insert(0, "/app")
@@ -35,6 +35,7 @@ sys.path.insert(0, "/app")
 from app.core.database import async_session as async_session_maker  # noqa
 from app.models.meeting import Meeting
 from app.services.file_service import file_service
+from app.services.meeting_audio import mark_orphan_cleaned
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("cleanup_orphan_meeting_audio")
@@ -99,22 +100,25 @@ async def apply_cleanup(orphans: list[dict], backup_path: str) -> int:
         )
     logger.info(f"backup 写入: {backup_path} ({len(orphans)} 条)")
 
-    # 2. 单事务 UPDATE
+    # 2. 单事务写库 —— 走 meeting_audio 的单一所有者
+    # 2026-12-04 收拢：原先这里是裸 UPDATE，只清 audio_url 与分片计数器，
+    # **留着 audio_duration / media_duration_seconds** ⇒ 实测 13 场会议
+    # 「没有音频却有 audio_duration」，质量门禁会拿它当媒体时长算覆盖率；
+    # 且 total_chunks 写 None（与 reset/cancel 路径的 0 语义不一致）。
+    # 现在统一调 mark_orphan_cleaned()：六个字段一起清，语义只有一个。
     async with async_session_maker() as session:
         async with session.begin():
             orphan_ids = [o["id"] for o in orphans]
-            result = await session.execute(
-                update(Meeting)
-                .where(Meeting.id.in_(orphan_ids))
-                .where(Meeting.audio_url.is_not(None))  # 防御性 WHERE
-                .values(
-                    audio_url=None,
-                    last_chunk_index=-1,
-                    total_chunks=None,
-                    upload_status="orphan_cleaned",
+            rows = (
+                await session.execute(
+                    select(Meeting)
+                    .where(Meeting.id.in_(orphan_ids))
+                    .where(Meeting.audio_url.is_not(None))  # 防御性 WHERE
                 )
-            )
-            updated_count = result.rowcount
+            ).scalars().all()
+            for meeting in rows:
+                mark_orphan_cleaned(meeting)
+            updated_count = len(rows)
     logger.info(
         f"UPDATE 完成: 期望清 {len(orphans)} 条, 实际清 {updated_count} 条"
     )

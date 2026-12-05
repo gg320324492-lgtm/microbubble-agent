@@ -6,6 +6,7 @@ import os
 os.environ.setdefault("SKIP_DB_SETUP", "1")
 
 import sys
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -182,7 +183,12 @@ class TestUploadAudioHardGuard:
         db.commit.assert_awaited_once()
 
     async def test_probe_invalid_fails_loud(self):
-        """探测拿不到有效时长 ⇒ 400，不写库（fail-loud 由端点负责）。"""
+        """探测拿不到有效时长 ⇒ 400，不写库（fail-loud 由端点负责）。
+
+        2026-12-04：拒绝时还必须把刚写进 MinIO 的对象删掉 —— 时长校验只能在
+        上传之后做，400 发生时对象已经落盘，不删就成了没人认领的孤儿
+        （实测会议 285 被删后留下 16MB 的 `recordings/90fd805a…webm`）。
+        """
         from app.api.v1 import meeting_recording as mr
 
         meeting = _meeting(audio_url=None)
@@ -190,6 +196,7 @@ class TestUploadAudioHardGuard:
         with patch.object(mr, "file_service") as svc, \
              patch.object(mr, "apply_audio_ready", new=AsyncMock(return_value=None)):
             svc.upload_file = AsyncMock(return_value={"object_name": "recordings/278/new.m4a"})
+            svc.delete_objects_async = AsyncMock(return_value=1)
             with pytest.raises(HTTPException) as exc:
                 await mr.upload_audio(
                     meeting_id=278,
@@ -199,6 +206,27 @@ class TestUploadAudioHardGuard:
                 )
         assert exc.value.status_code == 400
         db.commit.assert_not_awaited()
+        svc.delete_objects_async.assert_awaited_once_with(["recordings/278/new.m4a"])
+
+    async def test_probe_invalid_reports_when_the_orphan_cannot_be_removed(self):
+        """删除失败不能把 400 变成 500，但必须留下可定位的记录。"""
+        from app.api.v1 import meeting_recording as mr
+
+        meeting = _meeting(audio_url=None)
+        db = _db(meeting)
+        with patch.object(mr, "file_service") as svc, \
+             patch.object(mr, "apply_audio_ready", new=AsyncMock(return_value=None)):
+            svc.upload_file = AsyncMock(return_value={"object_name": "recordings/278/new.m4a"})
+            svc.delete_objects_async = AsyncMock(return_value=0)
+            with pytest.raises(HTTPException) as exc:
+                await mr.upload_audio(
+                    meeting_id=278,
+                    file=MagicMock(read=AsyncMock(return_value=b"x" * 1024)),
+                    current_user=_user(),
+                    db=db,
+                )
+        assert exc.value.status_code == 400
+        svc.delete_objects_async.assert_awaited_once()
 
 
 class TestMergeStatusGuard:
@@ -393,6 +421,123 @@ class TestMergeChunksUsesAudioOwner:
         assert applied["obj"] == "recordings/305/merged.webm"
         assert applied["caller"] == "merge-chunks"
         assert meeting.media_duration_seconds == 6
+        # live 合并：计数继续描述「实时收到几片」，不被改写
+        assert (meeting.last_chunk_index, meeting.total_chunks) == (1, 2)
+
+    @staticmethod
+    def _patched_staging_merge(mr, meeting, db, *, preserve):
+        """staging（整段重传）合并所需的接缝；返回 (patch 列表, applied dict)。
+
+        `should_preserve_chunks` 用**真实实现**：测试要验证的是端点在两种真实
+        结果下的行为，而不是一个被桩成任意值的开关。
+        """
+        applied = {}
+
+        async def fake_apply(db_, meeting, obj, **kw):
+            applied["obj"] = obj
+            meeting.audio_url = obj
+            meeting.upload_status = "completed"
+            meeting.media_duration_seconds = 20
+            meeting.audio_duration = 20
+            return 20
+
+        stacked = [
+            patch.object(mr.chunked_upload_service, "list_staged_chunks",
+                         new=AsyncMock(return_value=[{"chunk_index": i, "object_name": f"staging/{i}.bin"} for i in range(3)])),
+            patch.object(mr.chunked_upload_service, "merge_staged_raw",
+                         new=AsyncMock(return_value="recordings/272/merged.m4a")),
+            patch.object(mr, "apply_audio_ready", new=fake_apply),
+            patch.object(mr.chunked_upload_service, "delete_chunks", new=AsyncMock(return_value=0)),
+            patch.object(mr.chunked_upload_service, "delete_staged_chunks", new=AsyncMock(return_value=3)),
+        ]
+        return stacked, applied
+
+    async def test_staging_merge_sets_one_shot_counters(self):
+        """2026-12-04：staging 合并成功后计数必须落成 0/1。
+
+        staging 上传按设计不碰实时分片计数，而实时分片在合并成功后已被删除；
+        不补这一笔，会议就停在 `completed + last_chunk_index=-1 / total_chunks=NULL`
+        （实测会议 272/273）。
+        """
+        from contextlib import ExitStack
+        from app.api.v1 import meeting_recording as mr
+
+        # 合并产物 20s vs 录音区间 10s ⇒ 媒体不短于区间 ⇒ 实时分片照旧清理
+        meeting = _meeting(
+            status="recording", last_chunk_index=-1, total_chunks=None,
+            upload_status="pending", audio_url=None, media_duration_seconds=None,
+            recording_started_at=datetime(2026, 11, 7, 10, 13, 0),
+            recording_ended_at=datetime(2026, 11, 7, 10, 13, 10),
+        )
+        db = _db(meeting)
+        stacked, applied = self._patched_staging_merge(mr, meeting, db, preserve=False)
+        with ExitStack() as stack:
+            for p in stacked:
+                stack.enter_context(p)
+            res = await mr.merge_chunks_endpoint(
+                meeting_id=272, mode="raw", source="staging",
+                auto_stop=False, current_user=_user(), db=db,
+            )
+
+        assert applied["obj"] == "recordings/272/merged.m4a"
+        assert res["chunks_preserved"] is False
+        assert res["chunks_merged"] == 3, "chunks_merged 报的是这次重传了几片，不是落库后的 1"
+        assert (meeting.last_chunk_index, meeting.total_chunks) == (0, 1)
+        db.commit.assert_awaited()
+
+    async def test_staging_merge_keeps_live_counters_when_chunks_preserved(self):
+        """合并产物明显短于录音区间 ⇒ 实时分片是保留下来的最后证据，计数必须继续描述它们。"""
+        from contextlib import ExitStack
+        from app.api.v1 import meeting_recording as mr
+
+        # 合并产物 20s vs 录音区间 3600s ⇒ 真实 should_preserve_chunks 判保留
+        meeting = _meeting(
+            status="recording", last_chunk_index=5, total_chunks=6,
+            upload_status="uploading", audio_url=None, media_duration_seconds=None,
+            recording_started_at=datetime(2026, 11, 7, 10, 0, 0),
+            recording_ended_at=datetime(2026, 11, 7, 11, 0, 0),
+        )
+        db = _db(meeting)
+        stacked, _ = self._patched_staging_merge(mr, meeting, db, preserve=True)
+        with ExitStack() as stack:
+            for p in stacked:
+                stack.enter_context(p)
+            res = await mr.merge_chunks_endpoint(
+                meeting_id=272, mode="raw", source="staging",
+                auto_stop=False, current_user=_user(), db=db,
+            )
+
+        assert res["chunks_preserved"] is True
+        assert (meeting.last_chunk_index, meeting.total_chunks) == (5, 6)
+
+    async def test_preserve_branch_does_not_crash_when_recording_window_is_unknown(self):
+        """录音区间未知时走保留分支：日志不得因 expected_sec 为 None 而抛 TypeError。
+
+        今天 should_preserve_chunks 对空期望值恒返回 False，走不到保留分支；
+        这条用例锁住的是「一旦规则放宽，合并已提交之后端点仍不会 500」。
+        """
+        from contextlib import ExitStack
+        from app.api.v1 import meeting_recording as mr
+
+        meeting = _meeting(
+            status="recording", last_chunk_index=-1, total_chunks=None,
+            upload_status="pending", audio_url=None, media_duration_seconds=None,
+            recording_started_at=None, recording_ended_at=None,
+        )
+        db = _db(meeting)
+        stacked, _ = self._patched_staging_merge(mr, meeting, db, preserve=True)
+        stacked.append(patch.object(
+            mr.chunked_upload_service, "should_preserve_chunks", new=MagicMock(return_value=True)))
+        with ExitStack() as stack:
+            for p in stacked:
+                stack.enter_context(p)
+            res = await mr.merge_chunks_endpoint(
+                meeting_id=272, mode="raw", source="staging",
+                auto_stop=False, current_user=_user(), db=db,
+            )
+
+        assert res["audio_url"] == "recordings/272/merged.m4a"
+        assert (meeting.last_chunk_index, meeting.total_chunks) == (-1, None)
 
 
 class TestResetHeartbeatCleanup:

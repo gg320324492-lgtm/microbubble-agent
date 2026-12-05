@@ -145,10 +145,13 @@ async def kb_monitor_overview(
     done = status_counts.get("done", 0)
     failed = status_counts.get("failed", 0)
 
-    # 全局队列深度 (不限窗口: pending + analyzing 都算堆积)
+    # 全局队列深度 (不限窗口: pending + analyzing + ingesting 都算堆积)
+    # 2026-12-05: 入库管线新增 ``ingesting`` 在飞状态（beat 认领后的处理中），
+    # 不计入会让面板在批量处理期间显示「队列 0」—— 那正是类 20.220 说的
+    # 「状态字段在说谎」。三者都是「尚未收尾」的语义。
     queue_result = await db.execute(
         select(func.count(Knowledge.id)).where(
-            Knowledge.analysis_status.in_(["pending", "analyzing"]),
+            Knowledge.analysis_status.in_(["pending", "analyzing", "ingesting"]),
             _ingestable_kb_clause(),
         )
     )
@@ -217,7 +220,7 @@ async def kb_monitor_overview(
 
 @router.get(
     "/admin/kb-monitor/queue-depth",
-    summary="KB 后台处理队列深度 (pending / analyzing 堆积)",
+    summary="KB 后台处理队列深度 (pending / analyzing / ingesting 堆积)",
 )
 async def kb_monitor_queue_depth(
     current_user: Member = Depends(get_current_admin),
@@ -226,7 +229,7 @@ async def kb_monitor_queue_depth(
     """队列深度快照 (轻量, 供前端高频轮询, **只计 storage_mode='kb'**):
       - pending    等待分析
       - analyzing  正在分析 (理论上短暂, 长期滞留说明 worker 卡)
-      - queue_depth = pending + analyzing
+      - queue_depth = pending + analyzing + ingesting (在飞也算未收尾)
       - polling_interval_sec  轮询间隔
       - eta_minutes  估算清空时间 = ceil(queue_depth / batch) * interval / 60
 
@@ -240,7 +243,7 @@ async def kb_monitor_queue_depth(
             """
             SELECT analysis_status, COUNT(*) AS c
             FROM knowledge
-            WHERE analysis_status IN ('pending', 'analyzing')
+            WHERE analysis_status IN ('pending', 'analyzing', 'ingesting')
               AND storage_mode = :ingestable_storage_mode
             GROUP BY analysis_status
             """
@@ -249,7 +252,7 @@ async def kb_monitor_queue_depth(
     )
     counts = {(r[0] or "unknown"): int(r[1]) for r in result}
     pending = counts.get("pending", 0)
-    analyzing = counts.get("analyzing", 0)
+    analyzing = counts.get("analyzing", 0) + counts.get("ingesting", 0)
     queue_depth = pending + analyzing
 
     polling_interval = float(settings.KB_POLLING_INTERVAL_SEC)
@@ -269,7 +272,7 @@ async def kb_monitor_queue_depth(
 
 @router.get(
     "/admin/kb-monitor/failures",
-    summary="KB 入库失败 / 滞留列表 (analysis_status='failed' 或超轮次仍 pending)",
+    summary="KB 入库失败 / 滞留列表 (failed / partial / 超轮次仍 pending)",
 )
 async def kb_monitor_failures(
     limit: int = Query(50, ge=1, le=200, description="返回条数"),
@@ -280,8 +283,14 @@ async def kb_monitor_failures(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """失败列表 (供 admin 手动重提 / 排查, **只列 storage_mode='kb'**):
-      - analysis_status='failed' 一定纳入
+      - analysis_status='failed' 或 'partial' 一定纳入
       - include_stuck=True 时, 额外纳入超 MAX_ATTEMPTS 轮仍 pending 的滞留项
+
+    2026-12-05：``partial`` **必须**纳入 —— 管线的 ``partial`` 行在烧满
+    ``MAX_INGEST_ATTEMPTS`` 之后既不会被 beat 再认领（认领谓词带 attempts 上限），
+    也没有任何东西会重置 ``meta.ingest_attempts``（它只增不减）。
+    原先只选 ``failed`` ⇒ 这批行**永久不可见**：admin 面板看不到、日志不报、
+    beat 不再碰，等于静默失效（类 20.220）。
 
     按 created_at DESC 排序. 每条含 id/title/status/created_at/quality_score.
 
@@ -289,7 +298,7 @@ async def kb_monitor_failures(
     对着一批永远不会被 claim 的行反复人工重提 (假告警)。手动重提后仍是 pending,
     下一轮又被过滤掉 —— 症状看起来像"重提无效", 根因在口径不在重提动作。
     """
-    statuses = ["failed"]
+    statuses = ["failed", "partial"]
     stuck_cutoff: Optional[datetime] = None
     if include_stuck:
         polling_interval = float(settings.KB_POLLING_INTERVAL_SEC)
@@ -301,7 +310,7 @@ async def kb_monitor_failures(
     stmt = select(Knowledge)
     if include_stuck and stuck_cutoff is not None:
         stmt = stmt.where(
-            (Knowledge.analysis_status == "failed")
+            Knowledge.analysis_status.in_(statuses)
             | (
                 (Knowledge.analysis_status == "pending")
                 & (Knowledge.created_at < stuck_cutoff)

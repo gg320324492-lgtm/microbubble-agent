@@ -642,7 +642,13 @@ class DriveVersionService:
         Raises:
             DriveVersionServiceError(403): 无 read 权限
         """
-        from app.services.drive_version_tag_service import DriveVersionTagService
+        # 2026-12-05 修复: 旧实现只 import 了 service 类, except 子句引用的
+        # DriveVersionTagServiceError 是**未导入的名字** ⇒ 一旦 tag service 抛异常,
+        # 这里 NameError 把原始异常盖掉(类 20.220 的掩盖层)。
+        from app.services.drive_version_tag_service import (
+            DriveVersionTagService,
+            DriveVersionTagServiceError,
+        )
 
         tag_svc = DriveVersionTagService(self.db)
         try:

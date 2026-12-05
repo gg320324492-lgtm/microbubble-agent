@@ -1,0 +1,127 @@
+/* ==========================================================================
+   MicroBubble Agent — Swiss / Bauhaus design tokens (redesign draft)
+   瑞士网格 · 包豪斯极简 · 冷灰 + 纯白 + 自然赭木色
+   Token-only file. Every value here is a single source of truth.
+   ========================================================================== */
+
+:root {
+  /* ---------- Colour: cool grey scale ---------- */
+  --ink: #101010;
+  --ink-soft: #33322f;
+  --grey-70: #4e4d4a;
+  --grey-60: #6b6a66;
+  --grey-45: #8f8e89;
+  --grey-30: #b8b7b1;
+  --grey-20: #d2d1cc;
+  --grey-15: #dcdbd6;
+  --grey-08: #e9e8e4;
+  --grey-05: #f1f0ec;
+  --paper: #f6f6f3;
+  --white: #ffffff;
+
+  /* ---------- Colour: single accent (natural ochre / oak) ---------- */
+  --accent: #b1834f;
+  --accent-soft: #d3b28a;
+  --accent-bg: #f4ede3;
+  --accent-rgb: 177, 131, 79;
+
+  /* ---------- Colour: semantic (status only, never decoration) ---------- */
+  --success: #4a7a52;
+  --success-bg: #eef4ef;
+  --warning: #a8762c;
+  --warning-bg: #f8f1e4;
+  --danger: #a8452f;
+  --danger-bg: #f8ece9;
+  --info: #55636f;
+  --info-bg: #eef1f4;
+
+  /* ---------- Hairlines ---------- */
+  --rule: 1px solid rgba(16, 16, 16, 0.14);
+  --rule-soft: 1px solid rgba(16, 16, 16, 0.08);
+  --rule-strong: 1px solid rgba(16, 16, 16, 0.26);
+  --rule-invert: 1px solid rgba(255, 255, 255, 0.16);
+
+  /* ---------- Type ---------- */
+  --sans: "Helvetica Neue", Helvetica, "Neue Haas Grotesk Text Pro", Inter,
+    Arial, "Segoe UI", system-ui, sans-serif;
+  --sans-cn: "Helvetica Neue", Helvetica, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Source Han Sans SC", "Noto Sans CJK SC", Arial,
+    system-ui, sans-serif;
+  --mono: "SF Mono", "IBM Plex Mono", "Roboto Mono", Consolas, "Courier New",
+    monospace;
+
+  --fs-display: clamp(2.4rem, 4.6vw, 4rem);
+  --fs-h1: clamp(1.6rem, 2.4vw, 2.3rem);
+  --fs-h2: 1.25rem;
+  --fs-h3: 1.0625rem;
+  --fs-body: 0.9375rem;
+  --fs-sm: 0.8125rem;
+  --fs-xs: 0.6875rem;
+
+  --lh-tight: 1.05;
+  --lh-snug: 1.25;
+  --lh-body: 1.55;
+
+  --ls-display: -0.04em;
+  --ls-head: -0.028em;
+  --ls-label: 0.16em;
+
+  /* ---------- Grid ---------- */
+  --cols: 12;
+  --gutter: clamp(14px, 1.5vw, 26px);
+  --margin: clamp(18px, 3vw, 52px);
+  --maxw: 1680px;
+
+  /* ---------- Chrome ---------- */
+  --topbar-h: 58px;
+  --rail-w: 232px;
+
+  /* ---------- Motion ---------- */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-io: cubic-bezier(0.76, 0, 0.24, 1);
+  --t-fast: 0.18s;
+  --t-base: 0.32s;
+  --t-slow: 0.62s;
+
+  /* ---------- Shape ---------- */
+  --r-sm: 2px;
+  --r-md: 3px;
+
+  /* ---------- Elevation (used sparingly; Bauhaus prefers rules over shadows) -- */
+  --shadow-pop: 0 18px 48px rgba(16, 16, 16, 0.13);
+}
+
+/* ---------- Dark variant (token swap only; structure unchanged) ---------- */
+[data-theme="dark"] {
+  --ink: #f4f3f0;
+  --ink-soft: #d8d7d2;
+  --grey-70: #b0afaa;
+  --grey-60: #989791;
+  --grey-45: #7d7c77;
+  --grey-30: #4e4d4a;
+  --grey-20: #383734;
+  --grey-15: #302f2d;
+  --grey-08: #262624;
+  --grey-05: #1e1e1d;
+  --paper: #141413;
+  --white: #1a1a19;
+
+  --accent: #c79a63;
+  --accent-soft: #a37f52;
+  --accent-bg: #2a221a;
+  --accent-rgb: 199, 154, 99;
+
+  --success: #7faa85;
+  --success-bg: #1e2a20;
+  --warning: #c79a63;
+  --warning-bg: #2a2418;
+  --danger: #cf7b62;
+  --danger-bg: #2c1e1a;
+  --info: #8fa3b4;
+  --info-bg: #1e2429;
+
+  --rule: 1px solid rgba(244, 243, 240, 0.16);
+  --rule-soft: 1px solid rgba(244, 243, 240, 0.09);
+  --rule-strong: 1px solid rgba(244, 243, 240, 0.3);
+  --shadow-pop: 0 18px 48px rgba(0, 0, 0, 0.55);
+}

@@ -1,7 +1,7 @@
 """
 Test nginx config hardening (HSTS preload / TLS 1.3 / OCSP stapling / strong ciphers).
 
-测试目的：云服务器 nginx/conf.d/tunnel.conf 安全配置守卫。
+测试目的：云服务器 nginx/cloud/tunnel.conf 安全配置守卫。
 解析 nginx 配置文件，验证关键 TLS/HSTS 指令正确设置，防止 regression。
 
 每个 test case 对应一个铁律：
@@ -22,9 +22,9 @@ from pathlib import Path
 import pytest
 
 
-# 项目根 → nginx config 相对路径 (worktree 内可能用 ./nginx/conf.d/tunnel.conf)
+# 项目根 → nginx config 相对路径 (worktree 内可能用 ./nginx/cloud/tunnel.conf)
 REPO_ROOT = Path(__file__).resolve().parent.parent
-NGINX_CONF = REPO_ROOT / "nginx" / "conf.d" / "tunnel.conf"
+NGINX_CONF = REPO_ROOT / "nginx" / "cloud" / "tunnel.conf"
 
 
 def _read_nginx_conf() -> str:

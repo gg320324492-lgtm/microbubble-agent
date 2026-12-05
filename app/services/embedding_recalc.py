@@ -179,13 +179,24 @@ def recalc_all_embeddings(table: str, batch_size: int = 50):
         engine, redis_client, session_factory = _setup_independent_async_env()
         try:
             async with session_factory() as db:
+                # 2026-12-05: knowledge 表只给 kb 行算父向量 —— drive 行的 content 是
+                # ``[drive upload] <文件名>`` 占位串，给占位串算向量等于把文件名塞进
+                # 父向量索引（drive 的检索走 chunk 向量，父向量对它没有意义）。
+                scope_filters = []
+                if table == "knowledge":
+                    scope_filters.append(Model.storage_mode == "kb")
+                    scope_filters.append(Model.deleted_at.is_(None))
                 total = await db.scalar(select(func.count(Model.id)))
                 # 2026-11-17: 切 embedding_mm (1536d, MiniMax embo-01) — 统计与选行走新列
                 pending = await db.scalar(
-                    select(func.count(Model.id)).where(Model.embedding_mm.is_(None))
+                    select(func.count(Model.id)).where(
+                        Model.embedding_mm.is_(None), *scope_filters
+                    )
                 )
                 result = await db.execute(
-                    select(Model.id).where(Model.embedding_mm.is_(None)).limit(batch_size)
+                    select(Model.id)
+                    .where(Model.embedding_mm.is_(None), *scope_filters)
+                    .limit(batch_size)
                 )
                 row_ids = [r[0] for r in result.fetchall()]
                 for row_id in row_ids:
@@ -215,6 +226,93 @@ def recalc_all_embeddings(table: str, batch_size: int = 50):
     except Exception as e:
         logger.error(f"recalc_all_embeddings({table}) 失败: {e}", exc_info=True)
         return {"error": str(e), "table": table}
+
+
+@celery_app.task(
+    name="app.services.embedding_recalc.recalc_missing_embeddings_task",
+    bind=True,
+    max_retries=1,
+)
+def recalc_missing_embeddings_task(self, batch_size: int = 50, chunk_batch_size: int = 200):
+    """定期兜底：把「缺向量」的行/块补上，**不需要人工跑 scripts/reindex_all.py**。
+
+    2026-12-05 之前 ``recalc_all_embeddings`` 虽然注册在 celery imports 里，却
+    **没有任何 beat 条目** —— 只有手动执行 ``scripts/reindex_all.py`` 才会跑。
+    于是任何一次 embedding 后端抖动留下的空洞都不会自愈（实测 25 条 kb 行无父向量、
+    70 条 drive chunk 无 chunk 向量，躺了一个多月）。
+
+    本任务只**派发**（``recalc_one_embedding.delay``），真正的编码在单条任务里做，
+    因此单条失败不影响整批，也不会长时间占住 beat worker。
+
+    选行口径（两处都不能少）：
+      * ``knowledge``：``embedding_mm IS NULL`` 且 ``storage_mode='kb'``
+        —— drive 行的正文是占位串，给占位串算向量等于把文件名塞进向量索引。
+      * ``knowledge_chunks``：``embedding_mm IS NULL`` 且父行未软删；
+        drive 与 kb 的 chunk 都算（两者都是真实解析正文）。
+
+    Returns:
+        ``{"knowledge": n, "knowledge_chunks": m}``
+    """
+
+    async def _run():
+        from sqlalchemy import select
+
+        from app.models.knowledge import Knowledge
+        from app.models.knowledge_chunk import KnowledgeChunk
+
+        engine, redis_client, session_factory = _setup_independent_async_env()
+        try:
+            async with session_factory() as db:
+                k_ids = [
+                    r[0]
+                    for r in (
+                        await db.execute(
+                            select(Knowledge.id)
+                            .where(
+                                Knowledge.embedding_mm.is_(None),
+                                Knowledge.storage_mode == "kb",
+                                Knowledge.deleted_at.is_(None),
+                            )
+                            .order_by(Knowledge.id.asc())
+                            .limit(max(0, batch_size))
+                        )
+                    ).fetchall()
+                ]
+                c_ids = [
+                    r[0]
+                    for r in (
+                        await db.execute(
+                            select(KnowledgeChunk.id)
+                            .join(Knowledge, Knowledge.id == KnowledgeChunk.knowledge_id)
+                            .where(
+                                KnowledgeChunk.embedding_mm.is_(None),
+                                Knowledge.deleted_at.is_(None),
+                            )
+                            .order_by(KnowledgeChunk.id.asc())
+                            .limit(max(0, chunk_batch_size))
+                        )
+                    ).fetchall()
+                ]
+        finally:
+            await engine.dispose()
+            await redis_client.aclose()
+
+        for kid in k_ids:
+            recalc_one_embedding.delay("knowledge", kid)
+        for cid in c_ids:
+            recalc_one_embedding.delay("knowledge_chunks", cid)
+        logger.info(
+            "recalc_missing_embeddings: 派发 knowledge=%d knowledge_chunks=%d",
+            len(k_ids),
+            len(c_ids),
+        )
+        return {"knowledge": len(k_ids), "knowledge_chunks": len(c_ids)}
+
+    try:
+        return asyncio.run(_run())
+    except Exception as exc:  # 兜底任务失败不该无限重试（下一轮 beat 会再来）
+        logger.error("recalc_missing_embeddings_task 失败: %s", exc, exc_info=True)
+        return {"error": str(exc)}
 
 
 @celery_app.task(name="app.services.embedding_recalc.get_progress")

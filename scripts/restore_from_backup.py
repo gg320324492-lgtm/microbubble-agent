@@ -313,7 +313,7 @@ async def restore_from_backup(
                         pk_value = clean_item[pk]
                     else:
                         # --columns 没指定 PK (admin 误用) — 跳过
-                        log.warning(f"  [SKIP] UPSERT 但 cols 不含 PK ({cols}), 跳过")
+                        print(f"  [SKIP] UPSERT 但 cols 不含 PK ({cols}), 跳过")
                         skipped_count += 1
                         continue
                     existing_row = (await db.execute(

@@ -19,30 +19,37 @@ update_progress(DONE) 写 Redis（1h TTL，不持久化），关掉页面即失�
 —— 它对应阶段 2.5，不是独立编号阶段。
 
 每步：progress_service.update_progress；Celery `max_retries=3`
-（default_retry_delay=60s），仅瞬时错误（ValueError/IOError/ConnectionError）重试。
+（default_retry_delay=60s）。**重试只发生在提交点之前**（见 `_run()` 里的 `committed`），
+判据是异常**类型**（`TRANSIENT_ERRORS` / `is_transient_error`），不是异常文本；
+提交点之后失败一律不重试 —— 会议已是终态，重跑只会覆盖已落库的产物。
 """
 
 import asyncio
 import logging
 import io
 import wave
+from typing import Optional
 
 import numpy as np
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import NullPool
+
+from celery.exceptions import Retry
 
 from app.core.celery_db import create_celery_engine_and_session
 from app.core.celery import celery_app
+from app.services.meeting_processing_service import MEETING_TO_RUN_STATUS
 from app.services.progress_service import ProgressStage, update_progress
 # 2026-12-04: 墙钟从时间戳算（audio_duration 已镜像媒体时长，不能再当墙钟）
 from app.services.meeting_audio import recording_session_seconds
+# 2026-12-04: 纪要唯一写入者（LLM 失败 / 退化 ⇒ 抛 MinutesRefused，一个字段都不改）
+from app.services.meeting_minutes import MinutesRefused, apply_minutes
 # 2026-12-04: 转录条目形状的唯一权威（写：规范形状；读：按 raw/polished 语义取正文）
 from app.services.meeting_transcript import (
     build_polished_entries,
     format_for_prompt,
     normalize_raw_transcript,
+    to_polish_segments,
 )
 
 logger = logging.getLogger("microbubble.post_meeting")
@@ -58,11 +65,200 @@ logger = logging.getLogger("microbubble.post_meeting")
 # ⇒ StringDataRightTruncationError 抛在**流水线最后一步**
 # ⇒ 一次「2 个分块里 1 个 JSON 解析失败」的可恢复 warning 被升级成整条会议 error。
 # ⇒ 必须显式映射，且映射后的值长度 ≤ 16（tests/test_meeting_pipeline_status_mapping.py 守）。
-MEETING_TO_RUN_STATUS = {
-    "completed": "success",
-    "completed_with_warnings": "warning",
-    "error": "error",
-}
+#
+# 2026-12-05: 映射表本体在唯一所有者（`meeting_processing_service`）里，
+# 本模块从那里 import 后再导出 —— 既有 `from app.services.post_meeting_tasks import
+# MEETING_TO_RUN_STATUS` 的调用方与测试不受影响。
+
+
+# 哪些异常算「瞬时错误」—— 只有它们会走 Celery 重试。
+# 判据是**异常类型**，不是异常文本：文本判据会随消息变化漂移（类 20.224 的同族）。
+#
+# 2026-12-05 修（容器内实测 MRO）：旧实现只有 `(ValueError, IOError, OSError,
+# ConnectionError, TimeoutError)` —— 这五个**内置**类型与本栈真实会出现的瞬时异常
+# **完全不相交**：
+#   asyncpg.ConnectionDoesNotExistError → PostgresConnectionError → PostgresError → Exception
+#   sqlalchemy.exc.OperationalError      → DatabaseError → DBAPIError → StatementError → SQLAlchemyError
+#   httpx.ConnectError                   → NetworkError → TransportError → RequestError → HTTPError
+#   redis.exceptions.ConnectionError     → RedisError → Exception（**与内置 ConnectionError 无关**）
+#   minio.error.S3Error                  → MinioException → Exception
+# 实测 11 个候选类型**没有一个**是旧元组的子类 ⇒ 重试这条路对真实故障一次都不会触发
+# （与 worker 日志 `后处理瞬时错误` 0 次一致）。
+#
+# 取舍：
+# * `sqlalchemy.exc.OperationalError` 覆盖断连/连接池耗尽/锁等待；**不含** 编程错误
+#   （那些是 ProgrammingError / DataError，重试无意义且会掩盖 bug）。
+# * `httpx.TransportError` 覆盖连接/超时/协议错误；**不含** `HTTPStatusError`
+#   （4xx/5xx 是业务响应，重试与否应由调用方决定 —— 实测它不是 TransportError 的子类）。
+# * `minio.error.S3Error` 只在 5xx 时算瞬时（见 `is_transient_error`），4xx 不重试。
+# * `ValueError` 刻意**移出**：它在本流水线里被用来表达「音频文件下载失败」「内容为空」
+#   这类**内容性**失败（重试不会变好），混进瞬时会把内容失败无限重试成风暴。
+def _build_transient_errors() -> tuple:
+    types: list = [IOError, OSError, ConnectionError, TimeoutError]
+    try:
+        import asyncpg
+
+        types.extend([
+            asyncpg.PostgresConnectionError,  # 含 ConnectionDoesNotExistError
+            asyncpg.InterfaceError,
+        ])
+    except Exception:  # noqa: BLE001 — 缺依赖时退化为内置类型，不阻塞 import
+        logger.warning("asyncpg 不可用：瞬时错误判据退化为内置类型")
+    try:
+        from sqlalchemy.exc import OperationalError
+
+        types.append(OperationalError)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import httpx
+
+        types.append(httpx.TransportError)  # 不含 HTTPStatusError（实测）
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from redis.exceptions import ConnectionError as _RedisConnError
+        from redis.exceptions import TimeoutError as _RedisTimeout
+
+        types.extend([_RedisConnError, _RedisTimeout])
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from minio.error import S3Error
+
+        types.append(S3Error)
+    except Exception:  # noqa: BLE001
+        pass
+    # 去重并保持顺序
+    seen, out = set(), []
+    for t in types:
+        if t not in seen:
+            seen.add(t)
+            out.append(t)
+    return tuple(out)
+
+
+TRANSIENT_ERRORS = _build_transient_errors()
+
+
+def is_transient_error(exc: BaseException) -> bool:
+    """按类型判「瞬时」，并在类型命中后做**必要的**收窄。
+
+    minio 的 `S3Error` 覆盖 4xx 与 5xx：4xx（NoSuchKey / AccessDenied / InvalidArgument）
+    重试永远不会成功，必须排除；5xx（InternalError / SlowDown / ServiceUnavailable）才重试。
+    """
+    if not isinstance(exc, TRANSIENT_ERRORS):
+        return False
+    try:
+        from minio.error import S3Error
+
+        if isinstance(exc, S3Error):
+            code = str(getattr(exc, "code", "") or "")
+            if code in {"NoSuchKey", "NoSuchBucket", "AccessDenied", "InvalidArgument",
+                        "InvalidBucketName", "SignatureDoesNotMatch", "MethodNotAllowed"}:
+                return False
+    except Exception:  # noqa: BLE001
+        pass
+    return True
+
+# 重试间隔（秒）。与 task 的 default_retry_delay 保持一致。
+RETRY_COUNTDOWN_SEC = 60
+
+# 异常上的"收尾已完成"标记：内层 handler 已把 run 收尾过时打上，
+# 任务级 handler 据此不再重复收（多一次查库 + 一条噪声日志）。
+CLEANUP_MARK = "_mnb_run_cleaned"
+
+# 异常上的"提交点已过"标记：流水线已经把会议提交成终态之后才失败。
+# 任务级 handler 据此**不再**把会议翻成 error、也**不再**推 `DONE/error` 进度 ——
+# 否则一次 Redis 抖动会让前端把一场已完成的会议显示成「处理失败」（类 20.220）。
+POST_COMMIT_MARK = "_mnb_post_commit"
+
+# 会议已是终态 ⇒ 流水线跑完过。2026-12-05 修（审核 #1 的同族缺陷）。
+TERMINAL_MEETING_STATUSES = ("completed", "completed_with_warnings")
+
+
+def is_already_finished(status: Optional[str]) -> bool:
+    """任务开工时会议已是终态 ⇒ 这次执行是**重投递**，必须跳过。
+
+    成因：`task_acks_late=True` + `visibility_timeout=21600` ⇒ 第一次执行把会议提交成
+    completed 之后、ack 之前 worker 死了（OOM / 容器重启），6 小时后 broker 把**同一个
+    task_id** 重新投递。旧实现照跑不误：另起一条 run、把整条流水线（下载→转写→声纹→
+    LLM 分析）**重跑一遍** —— 双倍 GPU 成本，还会用新结果覆盖已经落库的转录/纪要。
+
+    为什么"终态"是安全判据：**全部 5 个派发点都在 `.delay()` 之前把会议置成 `processing`**
+    （stop / stop-recording / reprocess / auto_recovery / orphan_cleanup），
+    所以正常派发的任务开工时看到的绝不会是终态；而 `reprocess` 端点本身要求
+    `status == 'error'`（`evaluate_recovery`），已完成的会议**没有**重跑入口。
+    ⇒ 开工即终态 = 重投递，跳过是唯一正确行为（不是"少跑一次"，是"不该跑第二次"）。
+    """
+    return status in TERMINAL_MEETING_STATUSES
+
+
+async def _close_run_after_commit(
+    meeting_id: int,
+    *,
+    final_status: str,
+    warning_count: int,
+    error_summary: Optional[str],
+    exc: BaseException,
+) -> bool:
+    """提交点之后失败时，把**仍开着的 run** 收成与会议一致的终态（best-effort）。
+
+    返回是否收尾成功（含"没有开着的 run 可收"）。失败只记日志 ——
+    那条 run 会由 `meeting_run_reaper` 在 `visibility_timeout` 之后判活收割
+    （此时任务已有终态 ⇒ 判死 ⇒ 收成 error），不会永久 `running`。
+
+    2026-12-05 新增：提交点（`meeting.status = final_status` 那次 commit）之后，
+    `attach_to_meeting` / `finish_run` / 第二次 commit 仍可能失败（DB 抖动）。
+    这时会议已是终态、run 还在 running —— 既不能重试整条流水线（会双跑），
+    也不能把 run 留成 running 等 6 小时。
+    """
+    from app.models.meeting_processing import MeetingProcessingRun
+    from app.services.meeting_processing_service import MeetingProcessingService
+
+    engine, session_factory = create_celery_engine_and_session()
+    try:
+        async with session_factory() as db:
+            owner = MeetingProcessingService(db)
+            run_row = (await db.execute(
+                select(MeetingProcessingRun)
+                .where(
+                    MeetingProcessingRun.meeting_id == meeting_id,
+                    MeetingProcessingRun.overall_status == "running",
+                )
+                .order_by(MeetingProcessingRun.id.desc())
+                .limit(1)
+            )).scalar_one_or_none()
+            if run_row is None:
+                return True
+            mapped_run_status = MEETING_TO_RUN_STATUS.get(final_status, "warning")
+            if mapped_run_status == "error":
+                await owner.fail_run(
+                    run_row,
+                    f"提交后收尾失败（会议已 {final_status}）: {type(exc).__name__}: {exc}",
+                    metrics={"post_commit_error": f"{type(exc).__name__}: {exc}"[:500]},
+                )
+            else:
+                await owner.finish_run(
+                    run_row,
+                    overall_status=mapped_run_status,
+                    warning_count=warning_count,
+                    error_summary=error_summary,
+                    metrics={"post_commit_error": f"{type(exc).__name__}: {exc}"[:500]},
+                )
+            await db.commit()
+            logger.warning(
+                f"会议 {meeting_id} 提交后收尾失败，已把 run {run_row.id} 收成 {mapped_run_status}"
+            )
+            return True
+    except Exception as close_err:  # noqa: BLE001 — best-effort
+        logger.error(f"会议 {meeting_id} 提交后收尾失败，且 run 未能收尾: {close_err}", exc_info=True)
+        return False
+    finally:
+        try:
+            await engine.dispose()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _numpy_to_wav_bytes(audio: np.ndarray, sample_rate: int = 16000) -> bytes:
@@ -127,6 +323,203 @@ def _edit_distance(a: str, b: str) -> int:
 # 声纹 4ms, 而真实耗时是 60s / 603s / 117s —— 拿它做耗时监控会得到完全错误的结论。
 # 现在要求调用方在**阶段开工前**掐表 (`_stage_now()`, 与 service 同一个时钟) 并透传进来;
 # 不传则退化成旧行为(仍可用于"我们只关心落库耗时"的场景)。
+async def _fail_run_and_meeting(
+    meeting_id: int,
+    exc: BaseException,
+    *,
+    stage: str,
+    attempt: int,
+    push_progress: bool = True,
+    finish_run: bool = True,
+) -> None:
+    """失败路径的唯一收尾入口 —— run / stage / meeting 全部经 owner 写。
+
+    2026-12-05 之前失败路径自己开 engine/session 裸写 `run.overall_status`、
+    `run.finished_at`、`run.metrics["error"]`，与 owner 的 `finish_run` 是两套逻辑
+    （类 20.220：同一个字段两个写入方 ⇒ 形状漂移）。
+
+    行为：
+    1. 把该会议**最新一条 running 的 run** 收尾成 error（`error_summary` 写明阶段与第几次尝试）；
+    2. 若该 run 里还有卡在 `started` 的阶段行，一并收尾成 error（否则永远卡住）；
+    3. `meetings.status = "error"` + `error_reason`（让 `meeting_auto_recovery` 能接手）；
+    4. 推 `DONE/error` 进度（可关）。
+    """
+    from app.config import settings
+    from app.models.meeting import Meeting
+    from app.models.meeting_processing import MeetingProcessingRun, MeetingProcessingStage
+    from app.services.meeting_processing_service import MeetingProcessingService
+
+    engine, session_factory = create_celery_engine_and_session()
+    err_redis = None
+    if push_progress:
+        import redis.asyncio as aioredis
+
+        err_redis = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+    try:
+        async with session_factory() as db2:
+            owner = MeetingProcessingService(db2)
+            reason = f"阶段 {stage} 第 {attempt} 次尝试失败: {type(exc).__name__}: {exc}"
+            if finish_run:
+                run_row = (await db2.execute(
+                    select(MeetingProcessingRun)
+                    .where(
+                        MeetingProcessingRun.meeting_id == meeting_id,
+                        MeetingProcessingRun.overall_status == "running",
+                    )
+                    .order_by(MeetingProcessingRun.id.desc())
+                    .limit(1)
+                )).scalar_one_or_none()
+                if run_row:
+                    # 卡在 started 的阶段行必须一起收尾（实测有 2 行自 2026-10-30 起卡住）
+                    #
+                    # ⚠️ 必须**显式查询**，不能用 `run_row.stages`：async session 里惰性关系
+                    # 在属性访问时做同步 IO ⇒ `MissingGreenlet`（本仓已踩过同类坑）。
+                    stuck_stages = (await db2.execute(
+                        select(MeetingProcessingStage).where(
+                            MeetingProcessingStage.run_id == run_row.id,
+                            MeetingProcessingStage.status == "started",
+                            MeetingProcessingStage.finished_at.is_(None),
+                        )
+                    )).scalars().all()
+                    for st in stuck_stages:
+                        await owner.finish_stage(st, status="error", error=exc)
+                    await owner.fail_run(
+                        run_row, reason,
+                        metrics={"failed_stage": stage, "attempt": attempt},
+                    )
+                    logger.info(f"处理轮次 {run_row.id} 已收尾为 error")
+                else:
+                    logger.warning(
+                        f"会议 {meeting_id} 失败但没有 running 的 run 可收尾（stage={stage}）"
+                    )
+
+            m2 = (await db2.execute(
+                select(Meeting).where(Meeting.id == meeting_id)
+            )).scalar_one_or_none()
+            if m2:
+                # 2026-12-05 修（审核 #2/#3）：**已经成功的会议不许被翻成 error**。
+                # 两条会走到这里而会议其实已经完成的路径：
+                #   ① 提交之后才失败的收尾步骤（推 DONE 进度 / 摘要 embedding / chunk 索引派发）；
+                #   ② broker 按 visibility_timeout 重投递后的第二次执行（第一次早已成功）。
+                # 旧实现无条件 `status = "error"` ⇒ 一次 Redis 抖动就把一场已完成的会议
+                # 改成「处理失败」，而产物（转录/纪要）全都在库里。
+                if m2.status in ("completed", "completed_with_warnings"):
+                    logger.error(
+                        f"会议 {meeting_id} 已是 {m2.status}，**不翻成 error**"
+                        f"（收尾步骤失败: {type(exc).__name__}: {exc}）"
+                    )
+                else:
+                    m2.status = "error"
+                    # 2026-12-05 修（审核 #4）：`error_reason` 是**追加**不是覆盖。
+                    # 覆盖会把 `meeting_auto_recovery.is_content_failure` 依赖的原文
+                    # （如「未检测到可转写的语音」）整段换掉 ⇒ 自动恢复会去重跑一场
+                    # 全程静音的会议（实测 309 一次白烧 29 分钟 GPU）。
+                    prev = (m2.error_reason or "").strip()
+                    now = f"阶段 {stage} 第 {attempt} 次尝试失败: {type(exc).__name__}: {exc}"[:500]
+                    m2.error_reason = (f"{prev} | {now}" if prev else now)[:2000]
+            await db2.commit()
+
+        if push_progress and err_redis is not None:
+            # 2026-08-04 P0: progress DONE 强制 status="done" 会覆盖 error,
+            # 改为显式传 status="error", 让前端能看到真实失败.
+            await update_progress(
+                meeting_id, ProgressStage.DONE,
+                detail=f"处理失败: {str(exc)[:80]}",
+                status="error",
+                redis_override=err_redis,
+            )
+    finally:
+        if err_redis is not None:
+            try:
+                await err_redis.aclose()
+            except Exception:
+                pass
+        try:
+            await engine.dispose()
+        except Exception:
+            pass
+
+
+async def _retry_or_fail(task, meeting_id: int, exc: BaseException) -> None:
+    """瞬时错误的重试入口 —— **先收尾当前 run，再让 Retry 穿过任务级 handler**。
+
+    2026-12-05 之前的两处缺陷（worker 日志实证 `后处理瞬时错误` 0 次）：
+    ① `raise self.retry(...)` 抛出的 `Retry` 被**任务级** `except Exception` 接住
+       ⇒ 推一个 error 进度 + `return {"status": "error"}` ⇒ Celery 记 SUCCESS、
+       run 停在 running、会议停在 processing；
+    ② 重试耗尽的分支 `except self.MaxRetriesExceededError` 是死代码 ——
+       `Task.retry(exc=e)` 次数用尽时 `raise_with_context(exc)` 重抛**原始异常**。
+
+    现在的行为（对应主指挥批准的设计 §2）：
+    * **每次**瞬时失败都先把当前 run 收尾成 error（原因写明第几次重试），
+      会议**保持 processing** —— 下一轮重试会另起一条 run；
+    * 次数没用尽 ⇒ `raise task.retry(exc=exc, countdown=60)`，`Retry` 一路穿到
+      任务级 `except Retry: raise`，由 Celery 重新调度（**沿用同一个 task id**，
+      `trace.build_tracer` 的 `except Retry` 分支实测）；
+    * 次数用尽 ⇒ `task.retry` 抛**原始异常** ⇒ 本函数不再捕获，交给调用方走永久错误路径
+      （收尾 run + 会议 error + 推进度 + raise，让 Celery 记 FAILURE）。
+
+    ⚠️ 收割器不能把「已排期重试」当死任务：重试期间结果后端的状态是 `RETRY`
+    （`mark_as_retry`），且 `celery-task-meta-<task_id>` 仍存在 ⇒ 见
+    `meeting_run_reaper.evaluate_liveness`。
+
+    ⚠️ 2026-12-05 修（审核 #5）：**重试的每一轮都会新建一条 run**，而
+    `meeting_auto_recovery` 的重试上限是数 `meeting_processing_runs` 的**行数**
+    （`MAX_RUNS=3`）。于是一次派发内的 `max_retries=3` 能让行数到 4 ⇒ 会议落 error
+    之后自动恢复**永久跳过**它（实测 259 有 22 条 run、246 有 14 条）。
+    「派发次数」与「run 行数」被耦合成了同一个计数。
+    ⇒ 本函数在重试前把这一轮的 run 标记为 `retry_scheduled`，
+    `meeting_auto_recovery` 数行数时**跳过**这类行（见 `count_real_runs`）。
+    """
+    from app.models.meeting_processing import MeetingProcessingRun, MeetingProcessingStage
+    from app.services.meeting_processing_service import MeetingProcessingService
+
+    retries = getattr(task.request, "retries", 0)
+    engine, session_factory = create_celery_engine_and_session()
+    try:
+        async with session_factory() as db:
+            owner = MeetingProcessingService(db)
+            run_row = (await db.execute(
+                select(MeetingProcessingRun)
+                .where(
+                    MeetingProcessingRun.meeting_id == meeting_id,
+                    MeetingProcessingRun.overall_status == "running",
+                )
+                .order_by(MeetingProcessingRun.id.desc())
+                .limit(1)
+            )).scalar_one_or_none()
+            if run_row:
+                # 显式查询，不用 `run_row.stages`（async 惰性关系 ⇒ MissingGreenlet）
+                stuck_stages = (await db.execute(
+                    select(MeetingProcessingStage).where(
+                        MeetingProcessingStage.run_id == run_row.id,
+                        MeetingProcessingStage.status == "started",
+                        MeetingProcessingStage.finished_at.is_(None),
+                    )
+                )).scalars().all()
+                for st in stuck_stages:
+                    await owner.finish_stage(
+                        st, status="retry", error=exc, retryable=True,
+                    )
+                await owner.fail_run(
+                    run_row,
+                    f"瞬时错误，准备第 {retries + 1} 次重试: {type(exc).__name__}: {exc}",
+                    metrics={"retry_scheduled": True, "retry_attempt": retries + 1},
+                )
+            # 会议**保持 processing** —— 还有重试在路上（不能置 error，
+            # 否则 auto_recovery 会把它当成"可恢复失败"再派发一次，双重处理）。
+            await db.commit()
+    finally:
+        try:
+            await engine.dispose()
+        except Exception:
+            pass
+
+    # 次数用尽时 `retry(exc=...)` 抛的是**原始异常**，这里不捕获 ——
+    # 让它冒到 `_run()` 的 except 里走永久错误路径。
+    raise task.retry(exc=exc, countdown=RETRY_COUNTDOWN_SEC)
+
+
 async def _persist_stage(proc_svc, run, stage_name: str, status: str, *, error=None, metrics=None,
                           started_at=None):
     try:
@@ -165,6 +558,19 @@ def post_meeting_process(self, meeting_id: int):
                 logger.error(f"会议不存在: {meeting_id}")
                 return
 
+            # 2026-12-05 修（审核 #1 同族）：**重投递不再重跑整条流水线**。
+            # 见 `is_already_finished` 的说明：acks_late + visibility_timeout 会让
+            # 「已提交成功但没 ack」的任务 6 小时后被同一个 task_id 再执行一次。
+            # 旧实现照跑 ⇒ 双倍 GPU + 用新结果覆盖已落库的转录/纪要。
+            if is_already_finished(meeting.status):
+                logger.warning(
+                    f"会议 {meeting_id} 已是 {meeting.status}（流水线跑完过），"
+                    f"本次执行（task_id={getattr(self.request, 'id', None)}, "
+                    f"retries={getattr(self.request, 'retries', 0)}）判定为 broker 重投递，"
+                    "直接跳过 —— 不建 run、不重跑"
+                )
+                return {"status": "skipped", "reason": "already_finished"}
+
             # 2026-08-04 Batch B-3: 持久化阶段记录 (DB, 与 Redis 实时进度协同)
             from app.services.meeting_processing_service import MeetingProcessingService
             # 类 20.220: latency_ms 要记真实阶段耗时, 各阶段开工前必须掐表。
@@ -182,6 +588,9 @@ def post_meeting_process(self, meeting_id: int):
                 ],
             )
 
+            # 提交点：`meeting.status = final_status` 那次 commit 之后置 True。
+            # 之后任何失败都**不能**再走 `_retry_or_fail`（重试 = 整条流水线重跑一遍）。
+            committed = False
             try:
                 # ===== 阶段 0: 下载音频 + VAD 分段 =====
                 await update_progress(meeting_id, ProgressStage.DOWNLOADING_AUDIO, detail="下载音频并转码", redis_override=redis_client)
@@ -925,14 +1334,8 @@ def post_meeting_process(self, meeting_id: int):
                         "context": [],
                     }
 
-                    # 为润色添加 ts 字段（从 start 时间戳）
-                    segments_for_polish = []
-                    for seg in transcript_segments:
-                        segments_for_polish.append({
-                            "speaker": seg.get("speaker", "未知"),
-                            "text": seg["text"],
-                            "ts": seg.get("start", 0),
-                        })
+                    # 为润色准备入参（润色服务读 `ts` 键 —— 走它唯一的入口 to_polish_segments）
+                    segments_for_polish = to_polish_segments(transcript_segments)
 
                     try:
                         polish_result = await polish_segments_batched(
@@ -1038,12 +1441,18 @@ def post_meeting_process(self, meeting_id: int):
                 )
 
                 # 对 AI 输出也做文本纠错（"小七助手"→"小气助手" 等）
-                meeting.summary = analysis.get("summary")
-                meeting.key_points = analysis.get("key_points", [])
-                meeting.decisions = analysis.get("decisions", [])
-                meeting.summary = _apply_text_corrections(meeting.summary or "", TEXT_CORRECTIONS)
-                meeting.key_points = [_apply_text_corrections(kp, TEXT_CORRECTIONS) for kp in (meeting.key_points or [])]
-                meeting.decisions = [_apply_text_corrections(d, TEXT_CORRECTIONS) for d in (meeting.decisions or [])]
+                # 2026-12-04 收拢：纪要三字段只有 meeting_minutes.apply_minutes 一个写入者。
+                # 拒绝时（LLM 失败 / 新纪要实质性退化）**一个字段都不改**，旧纪要保持原样；
+                # 原先这里是"先写空再标 error"，重跑场景下等于把已有纪要删掉。
+                minutes_refused: Optional[str] = None
+                try:
+                    apply_minutes(
+                        meeting, analysis,
+                        transform=lambda t: _apply_text_corrections(t, TEXT_CORRECTIONS),
+                    )
+                except MinutesRefused as e:
+                    minutes_refused = e.reason
+                    logger.error(f"拒绝写入纪要（会议 {meeting_id}）: {e.reason}")
 
                 # 2026-06-27 谐音清洗 hook：对每段 transcript text 跑 name_aliases
                 # 把 ASR 误识的"铜鹤/同客/铜棍"等替换为真实成员名"杜同贺"
@@ -1119,17 +1528,16 @@ def post_meeting_process(self, meeting_id: int):
                 # - 转录 + 润色落库成功但分析 0/N 失败 → 不能标 completed, 改为 error 并把原因写入 error_reason.
                 # - 分析部分成功 (warning) → completed_with_warnings, error_reason 记录首条错误.
                 # - 全部成功 → completed.
-                if analysis_failure:
+                if analysis_failure or minutes_refused:
                     final_status = "error"
                     err_msg = "; ".join(
                         f"chunk{e.get('chunk_index', '?')}:{e.get('error_class','?')}:{e.get('message','')[:120]}"
                         for e in analysis_errors[:5]
                     ) or "meeting analysis 0 chunk 成功"
-                    meeting.error_reason = (meeting.error_reason or "")[:200] + f" | analysis failed: {err_msg}"[:500]
-                    # 清空可能被旧版写入的空白纪要字段, 避免误以为是真实数据
-                    meeting.summary = None
-                    meeting.key_points = []
-                    meeting.decisions = []
+                    reason = f"analysis failed: {err_msg}" if analysis_failure else minutes_refused
+                    meeting.error_reason = (meeting.error_reason or "")[:200] + f" | {reason}"[:500]
+                    # 2026-12-04：不再清空纪要 —— apply_minutes 拒绝时旧纪要原样保留
+                    # （旧版这里写 None/[]，对已有纪要的会议就是毁数据）。
                 elif analysis_warning:
                     final_status = "completed_with_warnings"
                     first_err = analysis_errors[0] if analysis_errors else {}
@@ -1164,8 +1572,16 @@ def post_meeting_process(self, meeting_id: int):
                 }
                 qa_result = _eval_quality(meeting_dict)
                 meeting.quality_status = qa_result["status"]
-                run.metrics = {**(run.metrics or {}), "quality": qa_result["metrics"], "quality_issues": qa_result["issues"]}
+                # 2026-12-05: 不再裸写 run.metrics —— 走 owner 的合并写（唯一写点）
+                await proc_svc.update_run_metrics(
+                    run,
+                    {"quality": qa_result["metrics"], "quality_issues": qa_result["issues"]},
+                )
                 await db.commit()
+                # ⬇️ **提交点**。此后会议已是终态（completed / completed_with_warnings / error），
+                # 失败只影响收尾记录（阶段行 / 会议指针 / run 终态 / Redis 进度 / RAG 索引），
+                # 不影响已落库的转录与纪要 ⇒ 绝不能靠"重试整条流水线"来补。
+                committed = True
                 await _persist_stage(proc_svc, run, "storing_results", "success", started_at=_t_stage_store, metrics={"final_status": final_status, "quality_status": qa_result["status"]})
                 await proc_svc.attach_to_meeting(meeting_id, run.id)
                 # 2026-11-09 P0 (会议 273): `meeting_processing_runs.overall_status` 是
@@ -1223,9 +1639,20 @@ def post_meeting_process(self, meeting_id: int):
                 )
 
             except Exception as e:
-                # ★ 阶段 4 修复：瞬时错误（ValueError/IOError/ConnectionError）→ self.retry
-                # 永久错误（KeyError/AttributeError）→ 落 error
-                import redis as _redis_sync
+                # 2026-12-05 底层重写：这里**只做分类**，收尾全部交给
+                # `_fail_run_and_meeting()`（它走唯一所有者），重试则交给
+                # `_retry_or_fail()`。三个原因：
+                #   ① 旧实现自己开 engine/session 裸写 run.overall_status/finished_at/metrics，
+                #      与 owner 的 finish_run 是两套收尾逻辑（字段形状会漂移）；
+                #   ② `except self.MaxRetriesExceededError` 是**死代码** ——
+                #      `Task.retry(exc=e)` 次数用尽时 `raise_with_context(exc)` 重新抛出
+                #      **原始异常**，永远不抛 MaxRetriesExceededError（celery 5.3.6 源码实测）；
+                #   ③ 旧实现把「瞬时错误」判在 `_run()` 里并 `raise self.retry(...)`，
+                #      而外层任务级 `except Exception` 又把 Retry 当成普通异常吞掉
+                #      ⇒ 推一个 error 进度 + `return {"status": "error"}` ⇒ Celery 记
+                #      **SUCCESS**、run 永远 running、会议永远 processing。
+                #      worker 日志实证：`后处理瞬时错误` 0 次 / `重试耗尽` 0 次
+                #      ⇒ 瞬时重试这条路**从未真正跑过**。
                 try:
                     await redis_client.aclose()
                 except Exception:
@@ -1235,69 +1662,58 @@ def post_meeting_process(self, meeting_id: int):
                 except Exception:
                     pass
 
-                transient_errors = (ValueError, IOError, OSError, ConnectionError, TimeoutError)
-                if isinstance(e, transient_errors):
+                if committed:
+                    # 2026-12-05 修（审核 #1 引入的风险）：**提交点之后失败不重试**。
+                    # 会议已是终态、产物已落库；此时 `is_transient_error(e)` 为真也
+                    # 不能 `self.retry()` —— 那会让整条流水线（下载→转写→声纹→LLM）
+                    # 对一场已完成的会议重跑一遍，并覆盖已落库的转录/纪要。
+                    # 正确动作：把仍开着的 run 收成与会议一致的终态，然后 raise
+                    # （Celery 记 FAILURE，失败可见），不再推 error 进度、不翻会议状态。
+                    logger.error(
+                        f"提交点之后失败（不重试）: meeting_id={meeting_id}, "
+                        f"final_status={final_status}, error={e}",
+                        exc_info=True,
+                    )
+                    closed = await _close_run_after_commit(
+                        meeting_id,
+                        final_status=final_status,
+                        warning_count=int(analysis_warning),
+                        error_summary=meeting.error_reason,
+                        exc=e,
+                    )
+                    setattr(e, POST_COMMIT_MARK, True)
+                    if closed:
+                        setattr(e, CLEANUP_MARK, True)
+                    raise
+
+                if is_transient_error(e):
                     logger.warning(
-                        f"后处理瞬时错误: meeting_id={meeting_id}, retry_count={self.request.retries}, error={e}"
+                        f"后处理瞬时错误: meeting_id={meeting_id}, "
+                        f"retry_count={getattr(self.request, 'retries', 0)}, error={e}"
                     )
                     try:
-                        # 让 Celery 重新调度本任务（max_retries=3, default_retry_delay=60）
-                        raise self.retry(exc=e, countdown=60)
-                    except self.MaxRetriesExceededError:
-                        logger.error(f"会议 {meeting_id} 重试耗尽, 落 error")
-                        # 重新 raise 走外层 except 推 error 状态
+                        # 次数没用尽 ⇒ 抛 Retry（一路穿到任务级 `except Retry: raise`）
+                        await _retry_or_fail(self, meeting_id, e)
+                    except Retry:
                         raise
+                    except BaseException:
+                        # 次数用尽：`_retry_or_fail` 已把当前 run 收尾成 error。
+                        # 在异常上打标记，让任务级 handler 不再收一次 run
+                        # （否则会多一次查库 + 一条"没有 running run 可收尾"的噪声日志）。
+                        setattr(e, CLEANUP_MARK, True)
+                        raise
+                    # 不可达：`_retry_or_fail` 要么抛 Retry，要么抛原始异常
+                    raise AssertionError("unreachable")
 
-                # 非瞬时错误：标记 error + 推 WS 通知
-                logger.error(f"后处理阶段失败（永久错误）: meeting_id={meeting_id}, error={e}", exc_info=True)
-                try:
-                    # 重新打开 db/redis 推 error 状态（_run 的 db 已关闭，需新建）
-                    err_engine = create_async_engine(
-                        settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://"),
-                        poolclass=NullPool,
-                    )
-                    err_session = async_sessionmaker(err_engine, class_=AsyncSession, expire_on_commit=False)
-                    err_redis = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
-                    async with err_session() as db2:
-                        r = await db2.execute(select(Meeting).where(Meeting.id == meeting_id))
-                        m2 = r.scalar_one_or_none()
-                        if m2:
-                            m2.status = "error"
-                            m2.error_reason = str(e)[:500]
-                            await db2.commit()
-                        # 2026-09-15 修复：失败时必须**收尾处理轮次**。
-                        # 原来只有成功路径写 overall_status（第 970 行），失败路径
-                        # 只改 meeting.status，导致 meeting_processing_runs 里的
-                        # overall_status 永远停在 "running"、finished_at 永远为 NULL
-                        # （实测会议 250 的 run 53 就是这种"假在跑"状态），
-                        # 监控/管理页会把它当成仍在处理中的任务。
-                        from app.models.meeting_processing import MeetingProcessingRun
-                        from datetime import datetime as _dt, timezone as _tz
-                        run_row = (await db2.execute(
-                            select(MeetingProcessingRun)
-                            .where(MeetingProcessingRun.meeting_id == meeting_id,
-                                   MeetingProcessingRun.overall_status == "running")
-                            .order_by(MeetingProcessingRun.id.desc()).limit(1)
-                        )).scalar_one_or_none()
-                        if run_row:
-                            run_row.overall_status = "error"
-                            run_row.finished_at = _dt.now(_tz.utc).replace(tzinfo=None)
-                            run_row.metrics = {**(run_row.metrics or {}),
-                                               "error": str(e)[:300]}
-                            await db2.commit()
-                            logger.info(f"处理轮次 {run_row.id} 已收尾为 error")
-                    # 2026-08-04 P0: progress DONE 强制 status="done" 会覆盖 error,
-                    # 改为显式传 status="error", 让前端能看到真实失败.
-                    await update_progress(
-                        meeting_id, ProgressStage.DONE,
-                        detail=f"处理失败: {str(e)[:80]}",
-                        status="error",
-                        redis_override=err_redis,
-                    )
-                    await err_redis.aclose()
-                    await err_engine.dispose()
-                except Exception as push_err:
-                    logger.error(f"推送 error 状态也失败: {push_err}")
+                # 非瞬时错误：收尾 run + 会议 + 进度，然后原样抛出
+                logger.error(
+                    f"后处理阶段失败（永久错误）: meeting_id={meeting_id}, error={e}",
+                    exc_info=True,
+                )
+                await _fail_run_and_meeting(
+                    meeting_id, e, stage="pipeline", attempt=getattr(self.request, "retries", 0) + 1,
+                )
+                setattr(e, CLEANUP_MARK, True)
                 # 2026-08-04 P0: 永久错误必须 raise, 让 Celery 记 FAILURE.
                 # 原代码 `return` 让 Celery 视为 SUCCESS, 无法在 Flower / 监控发现.
                 raise
@@ -1312,8 +1728,48 @@ def post_meeting_process(self, meeting_id: int):
             return loop.run_until_complete(_run())
         finally:
             loop.close()
+    except Retry:
+        # ⛔ **必须先于 `except Exception`** —— `Retry` 是 Exception 的子类
+        # （celery.exceptions.Retry ← CeleryError ← Exception，5.3.6 实测）。
+        # 放后面会被吞掉 ⇒ Celery 认为任务成功、run 停在 running。
+        # 2026-12-05 之前正是被这个 `except Exception` 接住后 `return {"status": "error"}`
+        # ⇒ worker 日志里 `后处理瞬时错误` 0 次、Celery 记 SUCCESS。
+        raise
     except Exception as e:
+        # 走到这里说明 `_run()` 抛了异常。三类来源：
+        #   ① `_run()` 的内层 handler 已收尾过 run（永久错误 / 重试耗尽）—— 异常上带标记；
+        #   ② `_run()` 在**进入内层 try 之前**就失败（开会话/查会议）—— 还没人收尾；
+        #   ③ **提交点之后**失败（会议已是终态）—— 绝不能翻成 error、也不能推 error 进度。
+        # ①② 仍然要收尾会议，然后原样抛出（让 Celery 记 FAILURE）。
+        post_commit = bool(getattr(e, POST_COMMIT_MARK, False))
+        if post_commit:
+            # 会议已是终态、产物已落库：只 raise（失败可见），**不碰**会议状态与进度。
+            # 若内层没能把 run 收尾（`CLEANUP_MARK` 未打上），那条 run 留 running，
+            # 由 `meeting_run_reaper` 在 visibility_timeout 后判活收割。
+            logger.error(
+                f"提交点之后失败，会议保持终态不变: meeting_id={meeting_id}, error={e}",
+                exc_info=True,
+            )
+            raise
+        already_cleaned = bool(getattr(e, CLEANUP_MARK, False))
         logger.error(f"后处理失败: meeting_id={meeting_id}, error={e}", exc_info=True)
+        try:
+            err_loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(err_loop)
+            try:
+                err_loop.run_until_complete(
+                    _fail_run_and_meeting(
+                        meeting_id, e, stage="pipeline-bootstrap",
+                        attempt=getattr(self.request, "retries", 0) + 1,
+                        # 进度在下面用独立 redis 推（避免同一 loop 里重入，也避免推两遍）
+                        push_progress=False,
+                        finish_run=not already_cleaned,
+                    )
+                )
+            finally:
+                err_loop.close()
+        except Exception as cleanup_err:
+            logger.error(f"收尾失败路径也失败: {cleanup_err}")
         try:
             err_loop = asyncio.new_event_loop()
             asyncio.set_event_loop(err_loop)
@@ -1327,4 +1783,5 @@ def post_meeting_process(self, meeting_id: int):
                 err_loop.close()
         except Exception as push_err:
             logger.error(f"推送 error 状态也失败: {push_err}")
-        return {"status": "error", "meeting_id": meeting_id, "error": str(e)}
+        # ⛔ 不再 `return {"status": "error"}` —— 那会让 Celery 记 SUCCESS。
+        raise

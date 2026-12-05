@@ -1,0 +1,71 @@
+# ruff 配置 —— 静态门禁的唯一判据来源（2026-12-05 新增）
+#
+# ## 为什么需要
+#
+# 2026-12-05 之前，全仓**没有任何静态检查**（容器与宿主都没有 pyflakes / ruff /
+# flake8 / pylint，requirements 里没有，CI 里也没有）。后果是「引用了未定义的名字」
+# 这类缺陷可以存活几个月：
+#
+# | 缺陷 | 存活时间 | 为什么没人发现 |
+# |---|---|---|
+# | `thumbnail_tasks` 用未定义的 `async_sessionmaker` / `engine` | 2026-07-12 → 12-05 | 任务抛 NameError 后 worker 只记一条 ERROR；前端照常显示类型图标 |
+# | `agentic_loop._synthesize_stream` 引用未定义的 `ctx` | 2026-07-13 → 12-05 | 只有模型在综合阶段吐 rich_block 才触发；测试里没有任何用例驱动那条路径 |
+# | `push_service` 读不存在的常量 `VAPID_PRIVATE_KEY_FILE` | 每次重启 | 异常被 `except Exception` 吞成「文件加载失败，重新生成」⇒ 密钥每次重启被覆盖 |
+# | `sensevoice_server` 调未导入的 `strip_all_tags` | 长期 | 只有 FunASR 返回 sentence_info 才走到 |
+#
+# 同一次扫描实测 **49 处** F821，其中 23 处真会在运行时炸。
+#
+# ## 规则集为什么是这 11 条
+#
+# 全部是 2026-12-05 实测**全仓 0 命中**的规则 ⇒ 门禁上线即绿，
+# 之后任何一条命中都是「新引入的缺陷」而不是「存量欠债」。
+# 刻意**不选**有存量命中的规则（F811 31 / F841 150 / E722 5 / B008 686 / B023 9）——
+# 那些是风格/既有欠债，混进来会让门禁一上线就红，而红了的门禁会被绕过（类 20.222）。
+#
+# 注释与文档字符串里的「提及」不参与判定（ruff 解析 AST，不是 grep，类 20.225）。
+#
+# ## 改这个文件前
+#
+# 1. 先跑 `ruff check --statistics .` 看新增规则有没有存量命中；
+# 2. 确认命中数为 0 再加，否则先还债；
+# 3. 加了之后**必须证明它真会红**（见 tests/test_static_guard.py 与 workflow 里的证明步骤）。
+
+target-version = "py311"   # 容器实测 Python 3.11.17；宿主 3.10 只用于跑脚本
+line-length = 120          # 与项目现有风格一致（不启用 E501，它有 8607 处存量）
+
+# ⚠️ `exclude` 是**顶层**设置（不是 `[lint]` 下）—— 放错位置会被当成规则选择器，
+# 实测报 `Unknown rule selector`（2026-12-05 踩过）。
+# 这些目录不是本仓的运行时 Python：别人的 worktree 副本 / 归档目录若被扫到，
+# 门禁会红在不属于本仓的代码上。
+exclude = [
+    ".claude/worktrees",
+    ".agents",
+    ".codex",
+    "data",
+    "backups",
+    "node_modules",
+    "web/dist",
+]
+
+[lint]
+select = [
+    "F821",  # undefined-name —— 本次事故的主角
+    "W605",  # invalid-escape-sequence —— 未来版本会从警告升级为语法错误
+    "F632",  # is-literal（用 `is` 比较字面量）
+    "F502",  # percent-format-expected-mapping
+    "F901",  # raise-not-implemented（`raise NotImplemented` 少了括号）
+    "F602",  # multi-value-repeated-key-literal
+    "F621",  # expressions-in-star-assignment
+    "F622",  # forward-annotation-syntax-error
+    "F631",  # assertion-on-string-literal
+    "E711",  # none-comparison（`== None`）
+    "B006",  # mutable-argument-default
+]
+
+[lint.per-file-ignores]
+# docs 下的一次性 HTML 生成器：`_gen_part2.py` 靠 `exec(io.open('_gen_part1.py').read())`
+# 从同目录的 part1 拿变量（R1/R2/R3/R4/page/BEFORE_LEDE），静态检查必然报未定义。
+# 实测 2026-12-05：全仓 F821 只剩这一个文件的 17 处，**全部**是这种 exec 注入。
+# 这是真实的设计事实，不是待修缺陷 —— 但它不属于任何运行时代码，扫它只会让门禁常红。
+# ⚠️ 若将来要新增 `exec` 式脚本，请一并评估：把变量改成显式 import 通常比豁免更便宜。
+"docs/design-proposals/**" = ["F821"]

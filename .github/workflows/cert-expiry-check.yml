@@ -28,8 +28,9 @@ on:
   push:
     paths:
       - ".github/workflows/cert-expiry-check.yml"
-      - "nginx/conf.d/tunnel.conf"
-      - "scripts/ops/**"
+      # 2026-12-04: 云端配置已移到 nginx/cloud/；原 "scripts/ops/**" 这个目录
+      # 从不存在（永不匹配的 paths 条目 = 看着在监听、实际监听不到）。
+      - "nginx/cloud/**"
   workflow_dispatch:
 
 permissions:

@@ -8,6 +8,7 @@ import uuid
 from datetime import timedelta
 from typing import Dict, Sequence
 from minio import Minio
+from minio.deleteobjects import DeleteObject
 
 from app.config import settings
 
@@ -409,30 +410,38 @@ class FileService:
         return await asyncio.to_thread(_sync_hash)
 
     async def delete_objects_async(self, object_names: Sequence[str]) -> int:
-        """批量删除对象, 返回删除成功数 (失败不抛, 逐个统计)。
+        """批量删除对象, 返回**确实删掉**的个数。
 
-        分片收件完成后要清掉 staging 片; 逐个 delete_object 会发 N 次请求,
-        这里用 remove_objects 一次批量处理。
+        2026-12-04 修一个从未生效过的函数（类 20.220「状态字段在说谎」的又一形态）:
+        原实现把**字符串**直接传给 ``remove_objects(delete_object_list=...)``
+        （该接口要求 ``DeleteObject`` 对象），还传了一个不存在的参数 ``b_prefix``,
+        于是每次调用都抛 ``AttributeError: 'str' object has no attribute 'toxml'``;
+        而异常被 ``except Exception: return 0`` 吞掉 ⇒ 返回 0 = 「删了 0 个」，
+        与「一个都没删」看起来一样。**这个函数从来没有删掉过任何对象**，
+        所有调用方都以为清理成功了。实测 2026-12-04 删会议 285 的孤儿音频时
+        才第一次暴露（调用方按返回值 0 正确地判了失败）。
+
+        现在的契约:
+        * 返回值 = 没有报错的个数（服务端逐个报错时逐个计入失败）；
+        * 整体异常**不再吞** —— 调用方必须能区分「删掉了」与「没删掉」；
+        * 想知道真的删掉了没有 ⇒ 用 :meth:`object_exists` 回读，不要信返回值。
         """
         names = [n for n in object_names if n]
         if not names:
             return 0
 
-        def _sync_remove():
-            errors = []
-            # remove_objects 是 generator, 必须迭代才会真正执行
-            for _ in self.client.remove_objects(
-                self.bucket,
-                iter(names),
-                b_prefix=False,
-            ):
-                pass
-            return len(names)
+        def _sync_remove() -> int:
+            # remove_objects 返回 DeleteError 的迭代器，必须迭代才会真正执行；
+            # 迭代出来的每一项都是一个**服务端报告的失败**。
+            failed = sum(
+                1 for _ in self.client.remove_objects(
+                    self.bucket,
+                    [DeleteObject(n) for n in names],
+                )
+            )
+            return len(names) - failed
 
-        try:
-            return await asyncio.to_thread(_sync_remove)
-        except Exception:
-            return 0
+        return await asyncio.to_thread(_sync_remove)
 
     async def object_exists(self, object_name: str) -> bool:
         """检查对象是否存在"""

@@ -1,0 +1,42 @@
+{
+  "nativeViewport": "1440x600",
+  "candidates": [
+    {
+      "source": "0-baseline.html",
+      "baseline": true,
+      "name": "00 现状基线 · 墨绿胶囊",
+      "concept": "2026-09-13 选型②：深绿渐变通栏胶囊（待替换）",
+      "traits": ["通栏横幅感强", "深绿渐变+大阴影"]
+    },
+    {
+      "source": "a-quiet.html",
+      "name": "01 纸面融入",
+      "concept": "播放器消失进文档：无容器的一行，住在元信息卡片里",
+      "traits": ["零横幅感", "最安静", "融入纸面"]
+    },
+    {
+      "source": "b-ink.html",
+      "name": "02 墨色钢笔",
+      "concept": "保留通栏但大幅降噪：去渐变去大阴影，墨色一体的细条",
+      "traits": ["通栏但安静", "墨色一体", "与墨色 TabStrip 同族"]
+    },
+    {
+      "source": "c-waveform.html",
+      "name": "03 纸带波形",
+      "concept": "静止的波形是主角，像一篇音频文章的播放器",
+      "traits": ["波形主角", "信息最丰富"]
+    },
+    {
+      "source": "d-float.html",
+      "name": "04 浮动胶囊",
+      "concept": "白色紧凑胶囊不占整行，墨青播放钮 + 珊瑚进度，像迷你播放器",
+      "traits": ["紧凑不占行", "唯一带珊瑚色的方案"]
+    },
+    {
+      "source": "e-integrated.html",
+      "name": "05 融于卡片",
+      "concept": "播放器消失：控制行住在英雄卡内，进度就是卡片下边缘的 2px 色线",
+      "traits": ["零新增容器", "进度=卡边", "最克制"]
+    }
+  ]
+}

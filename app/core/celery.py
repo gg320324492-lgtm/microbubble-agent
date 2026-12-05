@@ -53,6 +53,10 @@ celery_app.conf.update(
     task_routes={
         "app.services.post_meeting_tasks.*": {"queue": "meeting-processing"},
         "app.services.qa_bench_tasks.*": {"queue": "meeting-processing"},
+        # 2026-12-05: 收割器走默认队列 —— 会议 worker 是 `--pool=solo --concurrency=1`，
+        # 长会议跑着的时候它腾不出手；收割器必须由通用 worker（threads 池）执行。
+        # 它不会把自己判成"该会议还有活任务"：收割器任务的 args 里没有 meeting_id，
+        # 而判据是 `headers.task == post_meeting_process` 才解析 args[0]。
     },
     # 长会议流水线（转写 + 声纹 + 润色 + 纪要）在实测中约需 60 分钟，
     # 300s/600s 这类默认上限会直接掐死它。这里显式放大到 3h 以备将来
@@ -116,6 +120,31 @@ celery_app.conf.update(
         "auto-recover-failed-meetings": {
             "task": "app.services.meeting_auto_recovery.auto_recover_failed_meetings",
             "schedule": 900.0,
+        },
+        # 2026-12-05 卡住 run 的收割器。每 30 分钟一次（阈值是 6h，30 分钟粒度足够；
+        # 比自动恢复慢，避免两套机制在同一场会议上抢着收尾）。
+        # ⚠️ 它**判活**才动手：结果后端 RETRY、broker unacked/队列、会议在排队
+        # 任一命中就跳过；结果后端 STARTED 是「不可判」（键只在开工时写一次、永不更新）
+        # ⇒ unknown，同样不收割；查询失败一律不收割（宁可漏，不可误）。
+        "reap-stale-meeting-runs": {
+            "task": "app.services.meeting_run_reaper.reap_stale_meeting_runs",
+            "schedule": 1800.0,
+        },
+        # 2026-12-05: 补上「缺向量兜底」的调度。recalc_missing_embeddings_task 早就
+        # 注册在 celery imports 里, 却**没有任何 beat 条目** ⇒ 只有手动跑
+        # scripts/reindex_all.py 才会执行 ⇒ 任何一次 embedding 抖动留下的空洞都不会
+        # 自愈（实测 25 条 kb 行无父向量、70 条 drive chunk 无 chunk 向量，躺了一个多月）。
+        "recalc-missing-embeddings-hourly": {
+            "task": "app.services.embedding_recalc.recalc_missing_embeddings_task",
+            "schedule": 3600.0,
+        },
+        # 2026-12-05: 缩略图「漏派发」兜底。上传时只 fire-and-forget 派发一次 ——
+        # Celery 不可达 / 消息丢失 / worker 被杀都会让那一行永远停在 pending，而没有
+        # 任何东西会再看它一眼（与上面 recalc 同型：自动化失败必须有人看见）。
+        # 只派发、不生成；pending 的语义就是「还没有缩略图」，运行中不落别的状态。
+        "sweep-pending-thumbnails": {
+            "task": "thumbnail.sweep_pending",
+            "schedule": 1800.0,
         },
         # 2026-06-30 #043 Phase 7: chat_sessions 软删除 30 天物理清除
         # 对齐 task 垃圾桶 1h 调度频率（CLAUDE.md 2026-06-03 教训：1h 粒度是准点清理的合理上限）
@@ -222,6 +251,10 @@ celery_app.conf.imports = [
     "app.services.task_service",
     "app.services.orphan_meeting_cleanup",
     "app.services.meeting_auto_recovery",  # 2026-12-04 失败会议自动恢复（必须显式注册，否则 worker 静默丢弃）
+    # 2026-12-05 卡住 run 的收割器。⚠️ 类 20.219：本模块定义了 @celery_app.task，
+    # 不同时进本列表 ⇒ beat 派发会被 worker 以 "Received unregistered task" 静默丢弃，
+    # 症状是"功能看着在、其实从未跑过、且不报任何错"（本仓已有 5 例同型）。
+    "app.services.meeting_run_reaper",
     "app.services.agent_trace_tasks",  # 2026-06-12 可观测性
     "app.services.content_formatter_service",  # 2026-06-20 v28 step 18 异步重排
     "app.services.paper_layout_service",  # v28 step 105 vision 看整篇论文

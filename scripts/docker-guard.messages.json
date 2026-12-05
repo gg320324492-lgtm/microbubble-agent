@@ -1,0 +1,4 @@
+{
+  "_why": "docker-guard.ps1 must stay ASCII (PowerShell 5.1 decodes a BOM-less .ps1 as GBK and mangles non-ASCII literals). Chinese alert text lives here and is read with -Encoding UTF8.",
+  "other_distro_hold": "Docker 守护已暂停：检测到其他 WSL 发行版正在运行，为避免中断其中的任务，本次不重启 Docker。请在那些任务结束后再处理 Docker。"
+}

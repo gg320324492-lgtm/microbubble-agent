@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>知识库 — MicroBubble Agent 设计稿</title>
+<link rel="stylesheet" href="assets/css/tokens.css">
+<link rel="stylesheet" href="assets/css/base.css">
+<link rel="stylesheet" href="assets/css/components.css">
+</head>
+<body>
+
+<div class="progress" id="progress" aria-hidden="true"></div>
+<div class="gridlines" id="gridlines" aria-hidden="true">
+  <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+</div>
+
+<div class="draftbar">
+  <span>设计稿 · Design draft v1</span>
+  <span class="right">未发布 · Not published</span>
+  <a class="right" href="index.html">← 设计系统总览</a>
+</div>
+
+<div class="app">
+
+  <!-- ================= RAIL ================= -->
+  <aside class="rail">
+    <div class="rail__brand">
+      <span class="rail__mark"></span>
+      <div>
+        <div class="rail__name">MicroBubble</div>
+        <div class="rail__sub">微纳米气泡课题组</div>
+      </div>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">工作台 Workspace</div>
+      <a class="rail__link" href="dashboard.html"><span class="n">01</span><span>仪表盘</span></a>
+      <a class="rail__link" href="chat.html"><span class="n">02</span><span>Agent 对话</span></a>
+      <a class="rail__link" href="workspace.html"><span class="n">03</span><span>研究项目</span></a>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">知识 Knowledge</div>
+      <a class="rail__link is-active" href="knowledge.html"><span class="n">04</span><span>知识库</span><span class="count">128</span></a>
+      <a class="rail__link" href="meetings.html"><span class="n">05</span><span>会议</span><span class="count">2</span></a>
+      <a class="rail__link" href="drive.html"><span class="n">06</span><span>文件空间</span></a>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">任务 Tasks</div>
+      <a class="rail__link" href="tasks.html"><span class="n">07</span><span>任务</span><span class="count">7</span></a>
+    </div>
+
+    <div class="rail__foot">
+      <div class="row gap-10">
+        <span class="avatar avatar--ink">GA</span>
+        <div class="grow">
+          <div style="font-size:.8125rem;font-weight:500">课题组 · 20 人</div>
+          <div class="xs ink-faint">管理员 Admin</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ================= MAIN ================= -->
+  <div class="main">
+    <div class="topbar">
+      <div class="topbar__crumb">
+        <strong>知识库</strong>
+        <span class="sep">/</span>
+        <span class="ink-muted">自主进化</span>
+      </div>
+      <div class="topbar__tools">
+        <span class="label hide-sm">2026-10-28 周三 19:20</span>
+        <button class="btn btn--ghost btn--sm btn--icon" aria-label="搜索">⌕</button>
+        <span class="avatar avatar--accent">GA</span>
+      </div>
+    </div>
+
+    <div class="page">
+
+      <div class="page__head">
+        <div>
+          <div class="page__eyebrow"><span class="label">KNOWLEDGE · 自主进化</span></div>
+          <h1 class="h1">知识库<span class="accent">.</span></h1>
+          <p class="sm" style="margin-top:6px">128 条目 · 6 类知识 · 分类与标签由 LLM 自动生成，非硬编码。</p>
+        </div>
+        <div class="page__actions">
+          <button class="btn btn--ghost btn--sm">健康检查</button>
+          <button class="btn btn--sm">上传文档</button>
+        </div>
+      </div>
+
+      <!-- 语义检索 -->
+      <div class="card" style="padding:24px 26px" data-rv>
+        <div class="row-between gap-10" style="margin-bottom:16px">
+          <span class="label">语义检索 · pgvector · text2vec-base-chinese</span>
+          <span class="label num">平均耗时 412 MS</span>
+        </div>
+        <div class="searchbar">
+          <input type="text" placeholder="语义检索：输入问题、结论或公式…">
+          <button class="btn btn--accent">提问 Agent</button>
+        </div>
+      </div>
+
+      <!-- 筛选工具条 -->
+      <div class="toolbar" style="margin-top:26px">
+        <select class="select" style="width:132px">
+          <option>全部类型</option>
+          <option>论文</option>
+          <option>会议纪要</option>
+          <option>实验记录</option>
+          <option>公式</option>
+        </select>
+        <div class="row gap-6 wrap">
+          <span class="tag tag--accent">超声空化</span>
+          <span class="tag">粒径分布</span>
+          <span class="tag">ζ 电位</span>
+          <span class="tag">传质</span>
+          <span class="tag">溶解氧</span>
+          <span class="tag">表面张力</span>
+        </div>
+        <select class="select" style="width:132px">
+          <option>按相关度排序</option>
+          <option>按更新时间</option>
+          <option>按关联条目数</option>
+        </select>
+        <div class="row gap-6 right">
+          <button class="btn btn--sm">列表</button>
+          <button class="btn btn--ghost btn--sm">图谱</button>
+        </div>
+      </div>
+
+      <!-- KPI -->
+      <section class="grid" style="row-gap:24px" data-rv>
+        <div class="stat" style="grid-column:span 3"><div class="stat__n num">128</div><div class="label stat__k">知识条目</div></div>
+        <div class="stat stat--muted" style="grid-column:span 3"><div class="stat__n num">6</div><div class="label stat__k">知识分类 · 24 子类</div></div>
+        <div class="stat" style="grid-column:span 3"><div class="stat__n num">94.2<small>%</small></div><div class="label stat__k">RAG 召回率</div></div>
+        <div class="stat stat--accent" style="grid-column:span 3"><div class="stat__n num">3</div><div class="label stat__k">知识空白 · 待研究</div></div>
+      </section>
+
+      <div class="grid" style="margin-top:clamp(26px,3vw,46px);row-gap:26px">
+
+        <!-- ================= LEFT ================= -->
+        <div style="grid-column:span 8">
+
+          <div class="notice notice--accent" data-rv>
+            <span class="dot dot--live" style="margin-top:7px"></span>
+            <div class="grow">
+              <strong>自主研究引擎检测到 3 处知识空白</strong> — 「超声空化 · 消泡效率」「纳米气泡表面活性」「高压气泡成核阈值」缺少跨文档支撑。系统已于 10-28 17:40 自动发起联网检索，预计 35 分钟后产出候选条目。
+              <div class="row gap-10" style="margin-top:10px">
+                <a class="btn btn--sm" href="#">查看 3 处空白</a>
+                <span class="label">下次扫描 21:40 · 检索中 2 / 3</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head">
+              <div class="row gap-14">
+                <span class="panel__title">检索结果</span>
+                <span class="label num">24 条 · 向量维度 768</span>
+              </div>
+              <span class="tag tag--mute">已按相关度排序</span>
+            </div>
+            <div class="panel__body" style="padding:0 18px">
+
+              <div class="list">
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row-between gap-14">
+                      <div class="grow">
+                        <div class="list__title">超声空化时间对微纳米气泡粒径分布的影响</div>
+                        <div class="list__meta">超声强化传质_阶段报告_2026Q3.pdf · 更新 10-26 · 关联条目 12</div>
+                      </div>
+                      <div style="width:96px;flex:0 0 auto">
+                        <div class="row-between"><span class="label">相似度</span><span class="h3 num">0.94</span></div>
+                        <div class="meter meter--accent" style="margin-top:8px"><span style="width:94%"></span></div>
+                      </div>
+                    </div>
+                    <div class="row gap-6 wrap" style="margin-top:10px">
+                      <span class="tag tag--info">论文</span>
+                      <span class="tag">超声空化</span>
+                      <span class="tag">粒径分布</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row-between gap-14">
+                      <div class="grow">
+                        <div class="list__title">ζ 电位绝对值与气泡聚并速率的定量关系</div>
+                        <div class="list__meta">zeta电势与稳定性_公式推导.md · 更新 10-24 · 关联条目 9</div>
+                      </div>
+                      <div style="width:96px;flex:0 0 auto">
+                        <div class="row-between"><span class="label">相似度</span><span class="h3 num">0.91</span></div>
+                        <div class="meter meter--accent" style="margin-top:8px"><span style="width:91%"></span></div>
+                      </div>
+                    </div>
+                    <div class="row gap-6 wrap" style="margin-top:10px">
+                      <span class="tag tag--accent">公式</span>
+                      <span class="tag">ζ 电位</span>
+                      <span class="tag">聚并</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row-between gap-14">
+                      <div class="grow">
+                        <div class="list__title">第 259 次组会纪要：溶解氧饱和点与粒径漂移</div>
+                        <div class="list__meta">第259次组会_纪要.md · 更新 10-19 · 关联条目 6</div>
+                      </div>
+                      <div style="width:96px;flex:0 0 auto">
+                        <div class="row-between"><span class="label">相似度</span><span class="h3 num">0.88</span></div>
+                        <div class="meter meter--accent" style="margin-top:8px"><span style="width:88%"></span></div>
+                      </div>
+                    </div>
+                    <div class="row gap-6 wrap" style="margin-top:10px">
+                      <span class="tag tag--mute">会议纪要</span>
+                      <span class="tag">溶解氧</span>
+                      <span class="tag">粒径分布</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row-between gap-14">
+                      <div class="grow">
+                        <div class="list__title">纳米气泡对水中溶解氧传质速率的影响</div>
+                        <div class="list__meta">MNBS_dissertation_final.pdf · 更新 10-22 · 关联条目 15</div>
+                      </div>
+                      <div style="width:96px;flex:0 0 auto">
+                        <div class="row-between"><span class="label">相似度</span><span class="h3 num">0.86</span></div>
+                        <div class="meter meter--accent" style="margin-top:8px"><span style="width:86%"></span></div>
+                      </div>
+                    </div>
+                    <div class="row gap-6 wrap" style="margin-top:10px">
+                      <span class="tag tag--info">论文</span>
+                      <span class="tag">传质</span>
+                      <span class="tag">溶解氧</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row-between gap-14">
+                      <div class="grow">
+                        <div class="list__title">10 月实验记录：40 kHz 超声空化功率标定</div>
+                        <div class="list__meta">超声功率标定记录.xlsx · 更新 10-27 · 关联条目 4</div>
+                      </div>
+                      <div style="width:96px;flex:0 0 auto">
+                        <div class="row-between"><span class="label">相似度</span><span class="h3 num">0.83</span></div>
+                        <div class="meter meter--accent" style="margin-top:8px"><span style="width:83%"></span></div>
+                      </div>
+                    </div>
+                    <div class="row gap-6 wrap" style="margin-top:10px">
+                      <span class="tag">实验记录</span>
+                      <span class="tag">超声空化</span>
+                      <span class="tag">功率标定</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row-between gap-14">
+                      <div class="grow">
+                        <div class="list__title">自由基（·OH）产率与空化声压的标度关系</div>
+                        <div class="list__meta">cavitation_scaling_notes.md · 更新 10-15 · 关联条目 7</div>
+                      </div>
+                      <div style="width:96px;flex:0 0 auto">
+                        <div class="row-between"><span class="label">相似度</span><span class="h3 num">0.79</span></div>
+                        <div class="meter meter--accent" style="margin-top:8px"><span style="width:79%"></span></div>
+                      </div>
+                    </div>
+                    <div class="row gap-6 wrap" style="margin-top:10px">
+                      <span class="tag tag--accent">公式</span>
+                      <span class="tag">超声空化</span>
+                      <span class="tag">空化阈值</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row-between gap-14">
+                      <div class="grow">
+                        <div class="list__title">气泡粒径对表面张力测量系统误差的影响</div>
+                        <div class="list__meta">表面张力_测量偏差分析.pdf · 更新 10-11 · 关联条目 3</div>
+                      </div>
+                      <div style="width:96px;flex:0 0 auto">
+                        <div class="row-between"><span class="label">相似度</span><span class="h3 num">0.74</span></div>
+                        <div class="meter meter--accent" style="margin-top:8px"><span style="width:74%"></span></div>
+                      </div>
+                    </div>
+                    <div class="row gap-6 wrap" style="margin-top:10px">
+                      <span class="tag tag--info">论文</span>
+                      <span class="tag">表面张力</span>
+                      <span class="tag">测量误差</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row-between gap-14">
+                      <div class="grow">
+                        <div class="list__title">超声空化器结构与消泡效率的组内共识</div>
+                        <div class="list__meta">设备验收评审_纪要.md · 更新 10-15 · 关联条目 5</div>
+                      </div>
+                      <div style="width:96px;flex:0 0 auto">
+                        <div class="row-between"><span class="label">相似度</span><span class="h3 num">0.71</span></div>
+                        <div class="meter meter--accent" style="margin-top:8px"><span style="width:71%"></span></div>
+                      </div>
+                    </div>
+                    <div class="row gap-6 wrap" style="margin-top:10px">
+                      <span class="tag tag--mute">会议纪要</span>
+                      <span class="tag">超声空化</span>
+                      <span class="tag">消泡</span>
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+            <div class="panel__foot row-between gap-10">
+              <span class="sm">已按相关度截断，共 24 条命中 · 下方 8 条</span>
+              <a class="link label" href="#">加载更多 →</a>
+            </div>
+          </div>
+
+          <div class="grid" style="margin-top:22px;row-gap:22px">
+            <div class="panel" style="grid-column:span 6" data-rv>
+              <div class="panel__head">
+                <span class="panel__title">知识健康度</span>
+                <span class="tag tag--success">良好</span>
+              </div>
+              <div class="panel__body">
+                <div class="stack gap-14">
+                  <div>
+                    <div class="row-between"><span class="sm">矛盾条目</span><span class="label num">2</span></div>
+                    <div class="meter meter--warning" style="margin-top:6px"><span style="width:17%"></span></div>
+                  </div>
+                  <div>
+                    <div class="row-between"><span class="sm">重复条目</span><span class="label num">5</span></div>
+                    <div class="meter meter--warning" style="margin-top:6px"><span style="width:42%"></span></div>
+                  </div>
+                  <div>
+                    <div class="row-between"><span class="sm">过期条目 · 超 180 天</span><span class="label num">3</span></div>
+                    <div class="meter meter--danger" style="margin-top:6px"><span style="width:25%"></span></div>
+                  </div>
+                  <div>
+                    <div class="row-between"><span class="sm">已完成实体融合</span><span class="label num">96<small>%</small></span></div>
+                    <div class="meter meter--success" style="margin-top:6px"><span style="width:96%"></span></div>
+                  </div>
+                </div>
+                <div class="sm" style="margin-top:16px">上次巡检 10-28 02:00 · 下一轮 10-29 02:00</div>
+              </div>
+            </div>
+
+            <div class="panel" style="grid-column:span 6" data-rv>
+              <div class="panel__head">
+                <span class="panel__title">入库来源 · 近 7 天</span>
+                <span class="label num">共 34 条</span>
+              </div>
+              <div class="panel__body" style="padding:0 18px">
+                <div class="list">
+                  <div class="list__row">
+                    <div class="grow"><div class="list__title">会议纪要自动抽取</div></div>
+                    <span class="label num">14</span>
+                  </div>
+                  <div class="list__row">
+                    <div class="grow"><div class="list__title">自主研究引擎 · 联网检索</div></div>
+                    <span class="label num">9</span>
+                  </div>
+                  <div class="list__row">
+                    <div class="grow"><div class="list__title">实验记录上传</div></div>
+                    <span class="label num">6</span>
+                  </div>
+                  <div class="list__row">
+                    <div class="grow"><div class="list__title">论文 PDF 解析</div></div>
+                    <span class="label num">5</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- ================= RIGHT ================= -->
+        <div style="grid-column:span 4">
+
+          <!-- 公式库 -->
+          <div class="panel" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">公式库</span>
+              <span class="tag tag--accent">32 式 · LaTeX</span>
+            </div>
+            <div class="panel__body">
+              <div class="label" style="margin-bottom:8px">界面性质 · 电动电位</div>
+              <div class="formula">
+                <span class="cm"># 界面性质 / 电动电位 zeta potential</span><br>
+                <span class="var">ζ</span> = (4 <span class="var">η</span><span class="var">u</span>) / (<span class="var">ε</span> · <span class="var">d</span>)<br>
+                <span class="cm"># η 动力粘度 Pa·s   u 切向速度 m/s</span><br>
+                <span class="cm"># ε 介电常数 F/m    d 等效粒径 μm</span>
+              </div>
+
+              <div class="list" style="margin-top:16px">
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row-between gap-10">
+                      <div class="list__title">界面性质</div>
+                      <span class="label num">8 式</span>
+                    </div>
+                    <div class="xs ink-faint" style="margin-top:3px">ζ 电位 · 表面张力 · 接触角 · 双电层</div>
+                  </div>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row-between gap-10">
+                      <div class="list__title">传质与溶解</div>
+                      <span class="label num">6 式</span>
+                    </div>
+                    <div class="xs ink-faint" style="margin-top:3px">传质系数 · 溶解速率 · 界面面积</div>
+                  </div>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row-between gap-10">
+                      <div class="list__title">稳定性与聚并</div>
+                      <span class="label num">5 式</span>
+                    </div>
+                    <div class="xs ink-faint" style="margin-top:3px">Ostwald 熟化 · 浮力 · 聚并概率</div>
+                  </div>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row-between gap-10">
+                      <div class="list__title">声学与空化</div>
+                      <span class="label num">4 式</span>
+                    </div>
+                    <div class="xs ink-faint" style="margin-top:3px">空化阈值 · 声压 · 自由基产率</div>
+                  </div>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row-between gap-10">
+                      <div class="list__title">粒径统计</div>
+                      <span class="label num">5 式</span>
+                    </div>
+                    <div class="xs ink-faint" style="margin-top:3px">DLS 反演 · 分形维数 · 比表面积</div>
+                  </div>
+                </div>
+                <div class="list__row">
+                  <div class="grow">
+                    <div class="row-between gap-10">
+                      <div class="list__title">动力学与流变</div>
+                      <span class="label num">4 式</span>
+                    </div>
+                    <div class="xs ink-faint" style="margin-top:3px">运动粘度 · 雷诺数 · 流变曲线</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="panel__foot row-between gap-10">
+              <span class="sm">沙箱求值 · 仅白名单公式</span>
+              <button class="btn btn--sm">安全计算</button>
+            </div>
+          </div>
+
+          <!-- 假设引擎 -->
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">假设引擎</span>
+              <span class="label num">2 条活跃</span>
+            </div>
+            <div class="panel__body">
+              <div class="stack gap-14">
+
+                <div class="card card--tight">
+                  <div class="row-between gap-10">
+                    <span class="tag tag--warning">待验证</span>
+                    <span class="label num">H-021</span>
+                  </div>
+                  <div class="h3" style="margin-top:10px">超声空化预处理可提升 ζ 电位绝对值，从而抑制气泡聚并</div>
+                  <div class="sm" style="margin-top:8px">证据 3 / 5 · 缺 10 月重复性数据</div>
+                  <div class="row gap-6 wrap" style="margin-top:11px">
+                    <span class="tag">超声空化</span>
+                    <span class="tag">ζ 电位</span>
+                    <span class="tag tag--mute">聚并系数</span>
+                  </div>
+                </div>
+
+                <div class="card card--tight">
+                  <div class="row-between gap-10">
+                    <span class="tag tag--success">已验证</span>
+                    <span class="label num">H-014</span>
+                  </div>
+                  <div class="h3" style="margin-top:10px">溶解氧饱和后粒径漂移由 Ostwald 熟化主导</div>
+                  <div class="sm" style="margin-top:8px">证据 7 / 7 · 10-20 经王天志复核通过</div>
+                  <div class="row gap-6 wrap" style="margin-top:11px">
+                    <span class="tag">溶解氧</span>
+                    <span class="tag">粒径分布</span>
+                    <span class="tag tag--mute">Ostwald 熟化</span>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+            <div class="panel__foot row-between gap-10">
+              <span class="sm">生命周期 · proposed / validated / rejected</span>
+              <a class="link label" href="#">全部假设 →</a>
+            </div>
+          </div>
+
+          <!-- 知识图谱入口 -->
+          <div class="panel" style="margin-top:22px" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">知识图谱</span>
+              <span class="label num">1,842 实体</span>
+            </div>
+            <div class="panel__body">
+              <div class="sm">跨文档实体融合已完成，共建立 5,376 条关系。以下为高连接度实体，也是当前组内讨论的焦点。</div>
+              <div class="row gap-6 wrap" style="margin-top:13px">
+                <span class="tag tag--accent">超声空化</span>
+                <span class="tag">粒径分布</span>
+                <span class="tag">ζ 电位</span>
+                <span class="tag">溶解氧</span>
+                <span class="tag">表面张力</span>
+                <span class="tag">聚并</span>
+                <span class="tag">空化阈值</span>
+              </div>
+              <div class="list" style="margin-top:14px">
+                <div class="list__row">
+                  <div class="grow"><div class="list__title">超声空化</div></div>
+                  <span class="label num">214 关系</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow"><div class="list__title">粒径分布</div></div>
+                  <span class="label num">186 关系</span>
+                </div>
+                <div class="list__row">
+                  <div class="grow"><div class="list__title">ζ 电位</div></div>
+                  <span class="label num">152 关系</span>
+                </div>
+              </div>
+              <a class="btn btn--ghost btn--sm" style="width:100%;margin-top:14px" href="#">打开图谱 →</a>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+
+    <footer class="foot">
+      <span>MicroBubble Agent · 设计稿 v1 · 知识库</span>
+      <span class="right">© 2026 微纳米气泡课题组</span>
+      <button class="btn btn--ghost btn--sm" id="gridToggle">显示网格 Show grid</button>
+    </footer>
+  </div>
+</div>
+
+<script src="assets/js/showcase.js" defer></script>
+</body>
+</html>

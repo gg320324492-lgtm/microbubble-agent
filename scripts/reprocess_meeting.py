@@ -302,6 +302,10 @@ async def apply_to_db(meeting_id: int, new_speaker: list, backup: bool = True, w
     from app.config import settings
     from app.models.meeting import Meeting, MeetingParticipant
     from app.models.member import Member
+    from app.services.meeting_transcript import (
+        normalize_polished_transcript,
+        normalize_raw_transcript,
+    )
     from datetime import datetime
 
     engine = create_async_engine(
@@ -312,8 +316,12 @@ async def apply_to_db(meeting_id: int, new_speaker: list, backup: bool = True, w
     result = {"backup_file": None, "updated_fields": [], "added_participants": []}
     async with sf() as db:
         m = await db.get(Meeting, meeting_id)
+        # 备份用库内原值（回滚要逐字节还原），写入用归一后的规范形状
         old_transcript = list(m.transcript or [])
         old_polished = list(m.transcript_polished or [])
+        # 2026-12-04: 写方必须产出规范形状（speaker/text/start/end），不再把历史别名键原样写回
+        new_t_source = normalize_raw_transcript(old_transcript)
+        new_p_source = normalize_polished_transcript(old_polished)
 
         # 备份到文件（幂等：含时间戳，不覆盖）
         if backup:
@@ -339,7 +347,7 @@ async def apply_to_db(meeting_id: int, new_speaker: list, backup: bool = True, w
 
         # 1. transcript
         new_t_list = []
-        for i, seg in enumerate(old_transcript):
+        for i, seg in enumerate(new_t_source):
             ns = dict(seg)
             ns["speaker"] = new_speaker[i] if i < len(new_speaker) else "发言人?"
             new_t_list.append(ns)
@@ -348,7 +356,7 @@ async def apply_to_db(meeting_id: int, new_speaker: list, backup: bool = True, w
 
         # 2. transcript_polished
         new_p_list = []
-        for i, pseg in enumerate(old_polished):
+        for i, pseg in enumerate(new_p_source):
             np_ = dict(pseg)
             np_["speaker"] = new_speaker[i] if i < len(new_speaker) else "发言人?"
             new_p_list.append(np_)
@@ -357,7 +365,7 @@ async def apply_to_db(meeting_id: int, new_speaker: list, backup: bool = True, w
 
         # 3. speaker_mapping
         new_mapping = {}
-        for i, seg in enumerate(old_transcript):
+        for i, seg in enumerate(new_t_source):
             old_label = seg.get("speaker_label", f"speaker_{i}")
             new_name = new_speaker[i] if i < len(new_speaker) else "发言人?"
             if new_name and not new_name.startswith("发言人"):
@@ -417,43 +425,23 @@ async def apply_to_db(meeting_id: int, new_speaker: list, backup: bool = True, w
 # ============================================================================
 # Step 8: regen
 # ============================================================================
-def build_transcript_text(transcript: list, max_chars: int = 80000) -> str:
-    lines = []
-    cur_speaker = None
-    cur_texts = []
-    for seg in transcript:
-        sp = seg.get("speaker", "发言人?")
-        text = seg.get("text", "").strip()
-        if not text or len(text) < 2 or text in ("嗯", "啊", "哦", "哎", "好", "的", "了"):
-            continue
-        if sp != cur_speaker:
-            if cur_speaker and cur_texts:
-                lines.append(f"【{cur_speaker}】{''.join(cur_texts)}")
-            cur_speaker = sp
-            cur_texts = [text]
-        else:
-            cur_texts.append(text)
-    if cur_speaker and cur_texts:
-        lines.append(f"【{cur_speaker}】{''.join(cur_texts)}")
-    full = "\n".join(lines)
-    if len(full) > max_chars:
-        half = max_chars // 2
-        full = full[:half] + "\n... [省略] ...\n" + full[-half:]
-    return full
+async def regen_summary(meeting_id: int, real_speakers: list, workdir: str = "/tmp",
+                        *, allow_degraded: bool = False) -> dict:
+    """重新生成 summary / key_points / decisions。
 
-
-async def regen_summary(meeting_id: int, real_speakers: list, workdir: str = "/tmp") -> dict:
-    """重新生成 summary / key_points / decisions（调 LLM）"""
+    2026-12-04 底层重写：原先这里是纪要的**第二个写入方** —— 自己调
+    ``get_anthropic_client`` + ``ANALYSIS_PROMPT``，且**没有任何覆盖守卫**：
+    LLM 失败写空、新纪要实质性退化也照写。纪要只能有一条写入路径，
+    现在与重跑服务完全同源：``MeetingAnalysisService.analyze_transcript``
+    + ``meeting_minutes.apply_minutes``（唯一写入者），四种情况
+    （转录为空 / 正文 0 字 / LLM 失败 / 退化）一律**保留旧纪要并抛错**。
+    """
     from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
     from app.config import settings
     from app.models.meeting import Meeting
-    from app.core.llm import (
-        get_anthropic_client,
-        get_default_model,
-        parse_llm_json,
-        extract_text_from_response,
-    )
-    from app.services.meeting_analysis_service import ANALYSIS_PROMPT
+    from app.services.meeting_analysis_service import MeetingAnalysisService
+    from app.services.meeting_minutes import MinutesRefused, apply_minutes
+    from app.services.meeting_transcript import content_chars, display_entries, format_for_prompt
     from datetime import datetime
 
     engine = create_async_engine(
@@ -463,7 +451,16 @@ async def regen_summary(meeting_id: int, real_speakers: list, workdir: str = "/t
 
     async with sf() as db:
         m = await db.get(Meeting, meeting_id)
-        transcript_text = build_transcript_text(m.transcript or [])
+        # 2026-12-04: 读转录走唯一形状权威（polished 优先、回退 raw；各自按自己语义取正文）
+        entries = display_entries(m)
+        if not entries:
+            raise RuntimeError("转录为空，拒绝重生成纪要（现有纪要保持不变）")
+        chars = content_chars(entries)
+        if chars == 0:
+            raise RuntimeError(
+                f"转录 {len(entries)} 段但正文为 0 字，拒绝重生成纪要（现有纪要保持不变）"
+            )
+        transcript_text = format_for_prompt(entries)
 
         # 备份 summary/key_points/decisions 到文件（不依赖 DB 列）
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -478,24 +475,15 @@ async def regen_summary(meeting_id: int, real_speakers: list, workdir: str = "/t
             }, f, ensure_ascii=False, indent=2)
         logger.info(f"summary/key_points/decisions 备份写入 {backup_path}")
 
-        client = get_anthropic_client()
-        model = get_default_model()
-        user_prompt = ANALYSIS_PROMPT.format(transcript_text=transcript_text)
-        logger.info(f"调 LLM ({model}), transcript {len(transcript_text)} 字符 ...")
-        response = await client.messages.create(
-            model=model,
-            max_tokens=16000,
-            system="你是微纳米气泡课题组的会议纪要生成助手，按要求输出严格 JSON。",
-            messages=[{"role": "user", "content": user_prompt}],
-        )
-        text = extract_text_from_response(response)
-        if not text:
-            raise RuntimeError("LLM 返回空")
-        result = parse_llm_json(text)
-
-        m.summary = (result.get("summary", "") or "").strip()
-        m.key_points = result.get("key_points", [])
-        m.decisions = result.get("decisions", [])
+        logger.info(f"调 LLM 重生成纪要, transcript {len(transcript_text)} 字符 ...")
+        result = await MeetingAnalysisService().analyze_transcript(transcript_text)
+        try:
+            apply_minutes(m, result, allow_degraded=allow_degraded)
+        except MinutesRefused as e:
+            raise RuntimeError(
+                f"{e.reason}；旧纪要保持不变"
+                + ("" if allow_degraded else "（确需接受请传 --allow-degraded）")
+            ) from e
 
         # 2026-06-26 新增: 自动生成会议标题 (覆盖 "正在听会" / "未命名会议" 占位)
         need_title = (
@@ -586,6 +574,8 @@ async def main():
     parser.add_argument("--n-expected", type=int, default=3, help="应到会人数（用于 KMeans K 搜索范围）")
     parser.add_argument("--skip-backup", action="store_true", help="不备份旧字段（用于调试）")
     parser.add_argument("--workdir", type=str, default="/tmp", help="中间结果输出目录")
+    parser.add_argument("--allow-degraded", action="store_true",
+                        help="regen 阶段接受实质性退化的新纪要（默认拒绝并保留旧纪要）")
     parser.add_argument("--learn", action="store_true",
                         help="apply 后自动调 learn_from_verified_segments, 把 verified 段累积到 member.voice_embedding. "
                              "⚠️ 2026-06-27 用户决策: 自动学习永远删除, 默认 False. "
@@ -729,6 +719,7 @@ async def main():
             from app.models.member import Member
             from sqlalchemy import select
             from collections import defaultdict
+            from app.config import settings  # 2026-12-05: 本分支用 settings.DATABASE_URL
             engine_l = create_async_engine(
                 settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://"),
             )
@@ -767,7 +758,10 @@ async def main():
                 logger.error(f"[8/regen] 需要 new_speaker 但 {result_path} 不存在；先跑 extract+assign")
                 return
         real_speakers = list({n for n in new_speaker if n and not n.startswith("发言人")})
-        regen_result = await regen_summary(meeting_id, real_speakers, workdir=str(workdir))
+        regen_result = await regen_summary(
+            meeting_id, real_speakers, workdir=str(workdir),
+            allow_degraded=args.allow_degraded,
+        )
         logger.info(f"[8/regen] 备份: {regen_result['backup_file']}")
         logger.info(f"[8/regen] summary={regen_result['summary_len']} chars, "
                     f"key_points={regen_result['key_points']}, decisions={regen_result['decisions']}")

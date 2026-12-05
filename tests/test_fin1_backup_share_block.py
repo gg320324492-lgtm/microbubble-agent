@@ -22,6 +22,7 @@ from sqlalchemy.pool import NullPool
 
 from app.config import settings
 from app.models.knowledge import Knowledge
+from app.models.folder import Folder  # 2026-12-05: 清理成员时按 owner_id 删 Folder
 from app.models.member import Member
 from app.services.drive_service import DriveService, DriveServiceError
 from tests.conftest import TEST_DB_URL, get_test_database_url

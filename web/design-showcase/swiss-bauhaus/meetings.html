@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>会议 — MicroBubble Agent 设计稿</title>
+<link rel="stylesheet" href="assets/css/tokens.css">
+<link rel="stylesheet" href="assets/css/base.css">
+<link rel="stylesheet" href="assets/css/components.css">
+</head>
+<body>
+
+<div class="progress" id="progress" aria-hidden="true"></div>
+<div class="gridlines" id="gridlines" aria-hidden="true">
+  <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+</div>
+
+<div class="draftbar">
+  <span>设计稿 · Design draft v1</span>
+  <span class="right">未发布 · Not published</span>
+  <a class="right" href="index.html">← 设计系统总览</a>
+</div>
+
+<div class="app">
+
+  <!-- ================= RAIL ================= -->
+  <aside class="rail">
+    <div class="rail__brand">
+      <span class="rail__mark"></span>
+      <div>
+        <div class="rail__name">MicroBubble</div>
+        <div class="rail__sub">微纳米气泡课题组</div>
+      </div>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">工作台 Workspace</div>
+      <a class="rail__link" href="dashboard.html"><span class="n">01</span><span>仪表盘</span></a>
+      <a class="rail__link" href="chat.html"><span class="n">02</span><span>Agent 对话</span></a>
+      <a class="rail__link" href="workspace.html"><span class="n">03</span><span>研究项目</span></a>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">知识 Knowledge</div>
+      <a class="rail__link" href="knowledge.html"><span class="n">04</span><span>知识库</span><span class="count">128</span></a>
+      <a class="rail__link is-active" href="meetings.html"><span class="n">05</span><span>会议</span><span class="count">2</span></a>
+      <a class="rail__link" href="drive.html"><span class="n">06</span><span>文件空间</span></a>
+    </div>
+
+    <div class="rail__group">
+      <div class="rail__label">任务 Tasks</div>
+      <a class="rail__link" href="tasks.html"><span class="n">07</span><span>任务</span><span class="count">7</span></a>
+    </div>
+
+    <div class="rail__foot">
+      <div class="row gap-10">
+        <span class="avatar avatar--ink">GA</span>
+        <div class="grow">
+          <div style="font-size:.8125rem;font-weight:500">课题组 · 20 人</div>
+          <div class="xs ink-faint">管理员 Admin</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ================= MAIN ================= -->
+  <div class="main">
+    <div class="topbar">
+      <div class="topbar__crumb">
+        <strong>会议</strong>
+        <span class="sep">/</span>
+        <span class="ink-muted">实时识别</span>
+      </div>
+      <div class="topbar__tools">
+        <span class="label hide-sm">2026-10-28 周三 19:20</span>
+        <button class="btn btn--ghost btn--sm btn--icon" aria-label="搜索">⌕</button>
+        <span class="avatar avatar--accent">GA</span>
+      </div>
+    </div>
+
+    <div class="page">
+
+      <div class="page__head">
+        <div>
+          <div class="page__eyebrow"><span class="label">2026-10-28 · 第 43 周 · 会议室</span></div>
+          <h1 class="h1">会议<span class="accent">.</span></h1>
+          <p class="sm" style="margin-top:6px">声纹识别 + VAD + faster-whisper 实时转写 · 5 名成员已登记声纹 · 会议结束后 60 秒内生成四段式纪要。</p>
+        </div>
+        <div class="page__actions">
+          <button class="btn btn--ghost btn--sm">上传录音</button>
+          <button class="btn btn--sm">发起新会议</button>
+        </div>
+      </div>
+
+      <!-- ================= BLOCK 1 · 实时会议室 ================= -->
+      <div class="panel" data-rv>
+        <div class="panel__head">
+          <div class="row gap-14">
+            <span class="panel__title">第 260 次组会 · 进行中</span>
+            <span class="tag tag--danger"><span class="dot dot--live"></span>录音中</span>
+          </div>
+          <div class="row gap-14">
+            <span class="label">已运行</span>
+            <span class="num h3">18:42</span>
+            <span class="label">识别延迟 0.42 秒</span>
+          </div>
+        </div>
+
+        <div class="panel__body">
+          <div class="grid" style="row-gap:22px">
+
+            <!-- 左 8 栏 · 波形 + 实时转写 -->
+            <div style="grid-column:span 8">
+              <div class="wave wave--tall">
+                <i style="height:18%"></i><i style="height:34%"></i><i style="height:52%"></i><i style="height:28%"></i>
+                <i style="height:66%" class="on"></i><i style="height:40%"></i><i style="height:24%"></i><i style="height:72%"></i>
+                <i style="height:58%"></i><i style="height:30%"></i><i style="height:46%"></i><i style="height:80%"></i>
+                <i style="height:36%"></i><i style="height:22%"></i><i style="height:64%"></i><i style="height:48%"></i>
+                <i style="height:76%" class="on"></i><i style="height:30%"></i><i style="height:54%"></i><i style="height:42%"></i>
+                <i style="height:68%" class="on"></i><i style="height:26%"></i><i style="height:50%"></i><i style="height:38%"></i>
+                <i style="height:60%"></i><i style="height:30%"></i><i style="height:44%"></i><i style="height:22%"></i>
+              </div>
+              <div class="row-between" style="margin-top:12px">
+                <span class="label">实时波形 · VAD 已切分 214 段</span>
+                <span class="label">已转写 2,486 字</span>
+              </div>
+
+              <div class="row-between" style="margin:22px 0 8px">
+                <span class="label">实时转写</span>
+                <span class="tag tag--mute">自动上屏</span>
+              </div>
+              <div class="list">
+                <div class="list__row">
+                  <span class="xs ink-faint num">19:02</span>
+                  <div class="grow">
+                    <div class="list__title">【王天志】<span class="ink-muted">这次的功率我们用的是探头出厂曲线，没做衰减补偿，跟 10 月那次不是一个口径。</span></div>
+                  </div>
+                </div>
+                <div class="list__row">
+                  <span class="xs ink-faint num">19:04</span>
+                  <div class="grow">
+                    <div class="list__title">【李昀】<span class="ink-muted">溶解氧那天是 7.2 mg/L，比上个月低了将近一个点，表面张力那一条要单独拆出来看。</span></div>
+                  </div>
+                </div>
+                <div class="list__row">
+                  <span class="xs ink-faint num">19:06</span>
+                  <div class="grow">
+                    <div class="list__title">【蒋芦笛】<span class="ink-muted">下一组先按衰减补偿口径标定有效声功率，D<sub>90</sub> 测三次取中位数，取样口固定在出釜口。</span></div>
+                  </div>
+                </div>
+                <div class="list__row">
+                  <span class="xs ink-faint num">19:07</span>
+                  <div class="grow">
+                    <div class="list__title">【陈泽】<span class="ink-muted">声纹置信度低于 0.7 的三段我先标成待归属，等会儿人工对一下。</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 右 4 栏 · 说话人 -->
+            <div style="grid-column:span 4">
+              <div class="row-between" style="margin-bottom:6px">
+                <span class="label">说话人 · 已登记 5 / 5</span>
+                <span class="tag tag--accent">声纹在线</span>
+              </div>
+              <div class="speaker is-speaking">
+                <span class="avatar avatar--accent">ZW</span>
+                <div><div class="speaker__name">王天志</div><div class="speaker__meta">正在发言</div></div>
+                <span class="num xs">6:12</span>
+              </div>
+              <div class="speaker">
+                <span class="avatar avatar--sm">LY</span>
+                <div><div class="speaker__name">李昀</div><div class="speaker__meta">已发言</div></div>
+                <span class="num xs">4:48</span>
+              </div>
+              <div class="speaker">
+                <span class="avatar avatar--sm">JL</span>
+                <div><div class="speaker__name">蒋芦笛</div><div class="speaker__meta">已发言</div></div>
+                <span class="num xs">3:05</span>
+              </div>
+              <div class="speaker">
+                <span class="avatar avatar--sm">CZ</span>
+                <div><div class="speaker__name">陈泽</div><div class="speaker__meta">已发言</div></div>
+                <span class="num xs">2:31</span>
+              </div>
+              <div class="speaker">
+                <span class="avatar avatar--sm">HY</span>
+                <div><div class="speaker__name">韩雨桐</div><div class="speaker__meta">声纹待确认</div></div>
+                <span class="num xs">1:06</span>
+              </div>
+              <div class="xs ink-faint" style="margin-top:12px">右侧为累计说话时长（分：秒）· 声纹匹配阈值 0.7</div>
+            </div>
+
+          </div>
+        </div>
+
+        <div class="panel__foot">
+          <div class="row-between wrap" style="gap:12px">
+            <span class="xs ink-muted">faster-whisper large-v3 · VAD 阈值 0.5 · 声纹 ERes2Net · 3 段语音待人工归属</span>
+            <div class="row gap-10">
+              <button class="btn btn--ghost btn--sm">暂停转写</button>
+              <button class="btn btn--sm">结束并生成纪要</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= BLOCK 2 · 会议列表 + 纪要格式 ================= -->
+      <div class="grid" style="margin-top:22px;row-gap:22px">
+
+        <div style="grid-column:span 8">
+          <div class="panel" data-rv>
+            <div class="panel__head">
+              <div class="row gap-14">
+                <span class="panel__title">会议列表</span>
+                <span class="label">近 30 天 · 6 场</span>
+              </div>
+              <button class="btn btn--ghost btn--sm">上传录音</button>
+            </div>
+            <div class="panel__body" style="padding:0 18px">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th>No.</th><th>会议</th><th>日期</th><th>参与</th><th>状态</th><th class="col-r">纪要</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="col-n">260</td>
+                    <td><div class="tbl__name">第 260 次组会</div><div class="tbl__sub">超声空化 · 粒径口径</div></td>
+                    <td class="num">10-28</td>
+                    <td class="col-y num">9 人</td>
+                    <td><span class="tag tag--danger">录音中</span></td>
+                    <td class="col-r"><span class="ink-faint">结束后生成</span></td>
+                  </tr>
+                  <tr>
+                    <td class="col-n">259</td>
+                    <td><div class="tbl__name">第 259 次组会</div><div class="tbl__sub">课题组例会</div></td>
+                    <td class="num">10-19</td>
+                    <td class="col-y num">14 人</td>
+                    <td><span class="tag tag--mute">已结束</span></td>
+                    <td class="col-r"><a class="link" href="#">已生成</a></td>
+                  </tr>
+                  <tr>
+                    <td class="col-n">258</td>
+                    <td><div class="tbl__name">第 258 次组会</div><div class="tbl__sub">课题组例会</div></td>
+                    <td class="num">10-12</td>
+                    <td class="col-y num">12 人</td>
+                    <td><span class="tag tag--mute">已结束</span></td>
+                    <td class="col-r"><a class="link" href="#">已生成</a></td>
+                  </tr>
+                  <tr>
+                    <td class="col-n">—</td>
+                    <td><div class="tbl__name">超声发生器设备验收评审</div><div class="tbl__sub">设备验收 · 3 人评审组</div></td>
+                    <td class="num">10-15</td>
+                    <td class="col-y num">6 人</td>
+                    <td><span class="tag tag--mute">已结束</span></td>
+                    <td class="col-r"><a class="link" href="#">已生成</a></td>
+                  </tr>
+                  <tr>
+                    <td class="col-n">—</td>
+                    <td><div class="tbl__name">硕士开题预答辩 · 气泡聚并模型</div><div class="tbl__sub">学位论文 · 2027 级</div></td>
+                    <td class="num">10-09</td>
+                    <td class="col-y num">7 人</td>
+                    <td><span class="tag tag--mute">已结束</span></td>
+                    <td class="col-r"><span class="ink-faint">未生成</span></td>
+                  </tr>
+                  <tr>
+                    <td class="col-n">—</td>
+                    <td><div class="tbl__name">外院专家学术报告（录音上传）</div><div class="tbl__sub">外院 · 人工上传音频</div></td>
+                    <td class="num">10-08</td>
+                    <td class="col-y num">11 人</td>
+                    <td><span class="tag tag--info">已上传</span></td>
+                    <td class="col-r"><a class="link" href="#">已生成</a></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div style="grid-column:span 4">
+          <div class="panel" data-rv>
+            <div class="panel__head">
+              <span class="panel__title">纪要标准格式</span>
+              <span class="tag tag--accent">四段式</span>
+            </div>
+            <div class="panel__body">
+              <div class="label">摘要</div>
+              <p class="sm" style="margin-top:6px">本次组会确认超声功率标定口径统一为衰减补偿法，并决定补做 50 nm 粒径分布重复性实验，10-30 前给出结果。</p>
+
+              <div class="label" style="margin-top:18px">讨论要点</div>
+              <div class="stack gap-6" style="margin-top:8px">
+                <div class="body"><strong>【王天志】</strong> <span class="ink-muted">10-19 与 10-28 两次 D<sub>90</sub> 相差 15%，主因是功率标定口径。</span></div>
+                <div class="body"><strong>【李昀】</strong> <span class="ink-muted">溶解氧 7.2 mg/L 对表面张力有影响，但量级仅约 2.5%。</span></div>
+                <div class="body"><strong>【蒋芦笛】</strong> <span class="ink-muted">固定取样口与静置时间，消除取样位置这一变量。</span></div>
+              </div>
+
+              <div class="label" style="margin-top:18px">决议事项</div>
+              <div class="stack gap-6" style="margin-top:8px">
+                <div class="sm num">01 · 统一采用衰减补偿口径，10-30 前更新《超声功率标定规范》至 v2.2</div>
+                <div class="sm num">02 · 补测 50 nm 粒径分布重复性，负责人 蒋芦笛</div>
+                <div class="sm num">03 · 取样规程固定为出釜口 + 静置 30 s，写入实验记录模板</div>
+              </div>
+            </div>
+            <div class="panel__foot">
+              <div class="row-between">
+                <span class="xs ink-faint">原始转录 214 段 / 2,486 字</span>
+                <a class="link label" href="#">展开原始转录 →</a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ================= BLOCK 3 · 最近纪要 ================= -->
+      <div class="panel" style="margin-top:22px" data-rv>
+        <div class="panel__head">
+          <span class="panel__title">最近纪要</span>
+          <a class="link label" href="knowledge.html">知识库中的全部纪要 →</a>
+        </div>
+        <div class="panel__body" style="padding:0 18px">
+          <div class="list">
+            <div class="list__row">
+              <span class="avatar avatar--sm avatar--accent">259</span>
+              <div class="grow">
+                <div class="list__title">第 259 次组会纪要</div>
+                <div class="list__meta">2026-10-19 · 摘要 1 段 · 要点 9 条 · 决议 4 条 · 原始转录 214 段 · 已入库知识库</div>
+              </div>
+              <span class="tag tag--success">已生成</span>
+            </div>
+            <div class="list__row">
+              <span class="avatar avatar--sm">EQ</span>
+              <div class="grow">
+                <div class="list__title">超声发生器设备验收评审纪要</div>
+                <div class="list__meta">2026-10-15 · 摘要 1 段 · 要点 6 条 · 决议 3 条 · 原始转录 96 段 · 已入库知识库</div>
+              </div>
+              <span class="tag tag--success">已生成</span>
+            </div>
+            <div class="list__row">
+              <span class="avatar avatar--sm">258</span>
+              <div class="grow">
+                <div class="list__title">第 258 次组会纪要</div>
+                <div class="list__meta">2026-10-12 · 摘要 1 段 · 要点 11 条 · 决议 5 条 · 原始转录 251 段 · 已入库知识库</div>
+              </div>
+              <span class="tag tag--success">已生成</span>
+            </div>
+            <div class="list__row">
+              <span class="avatar avatar--sm">HY</span>
+              <div class="grow">
+                <div class="list__title">外院专家学术报告纪要</div>
+                <div class="list__meta">2026-10-08 · 上传音频 · 摘要 1 段 · 要点 7 条 · 决议 2 条 · 原始转录 178 段</div>
+              </div>
+              <span class="tag tag--warning">待审核</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <footer class="foot">
+      <span>MicroBubble Agent · 设计稿 v1 · 会议</span>
+      <span class="right">© 2026 微纳米气泡课题组</span>
+      <button class="btn btn--ghost btn--sm" id="gridToggle">显示网格 Show grid</button>
+    </footer>
+  </div>
+</div>
+
+<script src="assets/js/showcase.js" defer></script>
+</body>
+</html>

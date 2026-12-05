@@ -27,7 +27,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from app.services.meeting_analysis_service import MeetingAnalysisService
-from app.services.meeting_minutes import LOSS_RATIO, degraded_reason
+from app.services.meeting_minutes import (
+    LOSS_RATIO,
+    MinutesRefused,
+    apply_minutes,
+    clear_minutes,
+    degraded_reason,
+    rename_in_minutes,
+)
 from app.services.meeting_reprocessing_service import MeetingReprocessingService
 from app.services.meeting_transcript import (
     build_polished_entries,
@@ -431,6 +438,16 @@ _CONSUMERS = [
     "app/services/meeting_analysis_service.py",
     "app/services/post_meeting_tasks.py",
     "app/agent/tools/meeting_tools.py",
+    # 2026-12-04 第二轮：API 层与脚本层的读方也必须走形状权威
+    "app/api/v1/meeting.py",
+    "app/api/v1/voice.py",
+    "app/services/voiceprint_service.py",
+    "scripts/reprocess_meeting.py",
+    "scripts/voiceprint/fill_gap2.py",
+    "scripts/voiceprint/fix_meeting_speakers.py",
+    "scripts/consistency_filter_v2.py",
+    "scripts/prepare_asr_finetune_data_db.py",
+    "scripts/export_meeting_minutes.py",
 ]
 _LEGACY_KEYS = {"text_polished", "ts"}
 
@@ -457,3 +474,164 @@ class TestNoDirectLegacyKeyReads:
         assert mt._LEGACY_KEYS == ("text_polished", "ts")
         assert mt._RAW_TEXT_KEYS[0] == "text"
         assert mt._POLISHED_TEXT_KEYS[0] == "text_polished"
+
+
+# ============================================================================
+# 纪要三字段的唯一写入者（2026-12-04 收拢）
+# ============================================================================
+class TestApplyMinutes:
+    """`apply_minutes` 是 summary/key_points/decisions 的唯一写入者。"""
+
+    def _m(self, **kw):
+        return SimpleNamespace(
+            summary="旧摘要" * 10,
+            key_points=["旧要点一", "旧要点二", "旧要点三"],
+            decisions=["旧决议一", "旧决议二"],
+            **kw,
+        )
+
+    def test_writes_all_three_fields_together(self):
+        m = self._m()
+        new_summary = "新摘要" * 10
+        apply_minutes(m, {"summary": new_summary,
+                         "key_points": ["新要点一", "新要点二", "新要点三"],
+                         "decisions": ["新决议一", "新决议二"]})
+        assert m.summary == new_summary
+        assert m.key_points == ["新要点一", "新要点二", "新要点三"]
+        assert m.decisions == ["新决议一", "新决议二"]
+
+    def test_llm_failure_refuses_and_touches_nothing(self):
+        m = self._m()
+        with pytest.raises(MinutesRefused, match="analysis failure"):
+            apply_minutes(m, {"summary": "", "key_points": [], "decisions": [],
+                              "failure": True, "errors": [{"message": "boom"}]})
+        assert m.summary == "旧摘要" * 10
+        assert m.key_points == ["旧要点一", "旧要点二", "旧要点三"]
+        assert m.decisions == ["旧决议一", "旧决议二"]
+
+    def test_non_dict_analysis_refuses(self):
+        m = self._m()
+        with pytest.raises(MinutesRefused):
+            apply_minutes(m, None)
+        assert m.decisions == ["旧决议一", "旧决议二"]
+
+    def test_degraded_refuses_and_touches_nothing(self):
+        m = self._m()
+        with pytest.raises(MinutesRefused, match="analysis_degraded"):
+            apply_minutes(m, {"summary": "新摘要", "key_points": ["新要点"], "decisions": []})
+        assert m.summary == "旧摘要" * 10
+        assert m.decisions == ["旧决议一", "旧决议二"]
+
+    def test_allow_degraded_writes(self):
+        m = self._m()
+        apply_minutes(m, {"summary": "新摘要", "key_points": ["新要点"], "decisions": []},
+                      allow_degraded=True)
+        assert m.summary == "新摘要" and m.decisions == []
+
+    def test_first_time_meeting_is_never_refused(self):
+        """新会议没有旧纪要 ⇒ 守卫恒不触发（否则原始流水线会被自己拦死）。"""
+        m = SimpleNamespace(summary=None, key_points=None, decisions=None)
+        apply_minutes(m, {"summary": "短", "key_points": [], "decisions": []})
+        assert m.summary == "短" and m.key_points == [] and m.decisions == []
+
+    def test_transform_applied_before_guard(self):
+        """守卫判定必须用纠错**之后**的值 —— 否则写进去的和判定的不是同一份。"""
+        m = self._m()
+        with pytest.raises(MinutesRefused):
+            apply_minutes(
+                m, {"summary": "小七助手主持", "key_points": ["【小七助手】汇报"], "decisions": []},
+                transform=lambda t: t.replace("小七助手", "小气助手"),
+            )
+        # 纠错后要点仍在，但决议归零 ⇒ 仍被拒；且旧纪要一个字没动
+        assert m.key_points == ["旧要点一", "旧要点二", "旧要点三"]
+
+    def test_transform_result_is_what_gets_written(self):
+        m = SimpleNamespace(summary=None, key_points=None, decisions=None)
+        apply_minutes(m, {"summary": "小七助手", "key_points": ["小七助手说"], "decisions": ["小七助手定"]},
+                      transform=lambda t: t.replace("小七助手", "小气助手"))
+        assert m.summary == "小气助手"
+        assert m.key_points == ["小气助手说"]
+        assert m.decisions == ["小气助手定"]
+
+
+class TestClearAndRenameMinutes:
+    def test_clear_writes_none_not_empty(self):
+        """「没有纪要」与「有纪要但没有决议」在库里必须能分开。"""
+        m = SimpleNamespace(summary="旧", key_points=["a"], decisions=["b"])
+        clear_minutes(m)
+        assert m.summary is None and m.key_points is None and m.decisions is None
+
+    def test_rename_replaces_everywhere_and_counts(self):
+        m = SimpleNamespace(
+            summary="蒋芦笛汇报，蒋芦笛补充",
+            key_points=["【蒋芦笛】第一段", "无关"],
+            decisions=["【蒋芦笛】决定"],
+        )
+        changed = rename_in_minutes(m, "蒋芦笛", "刘子煜")
+        assert changed == {"summary": 2, "key_points": 1, "decisions": 1}
+        assert m.summary == "刘子煜汇报，刘子煜补充"
+        assert m.key_points == ["【刘子煜】第一段", "无关"]
+        assert m.decisions == ["【刘子煜】决定"]
+
+    def test_rename_rejects_empty_arguments(self):
+        m = SimpleNamespace(summary="x", key_points=[], decisions=[])
+        with pytest.raises(ValueError):
+            rename_in_minutes(m, "", "新")
+
+
+_MINUTES_OWNER = "app/services/meeting_minutes.py"
+_MINUTES_FIELDS = {"key_points", "decisions"}
+# summary 是通用属性名（知识库 / 论文 / 任务都有），只对会议对象变量名设防
+_SUMMARY_ROOTS = {"meeting", "m", "m2", "meeting_obj"}
+
+
+def _py_files(root: Path):
+    for base in ("app", "scripts"):
+        for path in sorted((root / base).rglob("*.py")):
+            if "__pycache__" in path.parts:
+                continue
+            yield path
+
+
+class TestMinutesSingleWriterAst:
+    def test_only_owner_module_writes_minutes_fields(self):
+        """`app/` + `scripts/` 里除 meeting_minutes 外不得给纪要三字段赋值。
+
+        2026-12-04 实测的越权写入方：`generate-minutes` 端点（LLM 失败也写空）、
+        `post_meeting_tasks`（失败时主动清空已有纪要）、`reprocess_meeting.regen_summary`
+        （自调 LLM、无退化守卫）、`recover_meeting_audio`（重置场景，应走 clear_minutes）。
+        """
+        offenders = []
+        for path in _py_files(REPO_ROOT):
+            rel = path.relative_to(REPO_ROOT).as_posix()
+            if rel == _MINUTES_OWNER:
+                continue
+            try:
+                tree = ast.parse(path.read_text(encoding="utf-8-sig"))
+            except SyntaxError as e:
+                offenders.append(f"{rel}: 解析失败 {e}")
+                continue
+            for node in ast.walk(tree):
+                targets = []
+                if isinstance(node, ast.Assign):
+                    targets = node.targets
+                elif isinstance(node, ast.AnnAssign):
+                    targets = [node.target]
+                for t in targets:
+                    if not isinstance(t, ast.Attribute):
+                        continue
+                    if t.attr in _MINUTES_FIELDS:
+                        offenders.append(f"{rel}:{node.lineno} .{t.attr} = ...")
+                    elif (t.attr == "summary" and isinstance(t.value, ast.Name)
+                          and t.value.id in _SUMMARY_ROOTS):
+                        offenders.append(f"{rel}:{node.lineno} .{t.attr} = ...")
+        assert not offenders, "纪要字段被非所有者写入:\n" + "\n".join(offenders)
+
+    def test_owner_module_still_writes_all_three(self):
+        tree = ast.parse((REPO_ROOT / _MINUTES_OWNER).read_text(encoding="utf-8-sig"))
+        written = {
+            t.attr
+            for node in ast.walk(tree) if isinstance(node, ast.Assign)
+            for t in node.targets if isinstance(t, ast.Attribute)
+        }
+        assert {"summary", "key_points", "decisions"} <= written

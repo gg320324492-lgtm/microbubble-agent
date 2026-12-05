@@ -13,8 +13,8 @@ from app.models.task import Task, TaskStatus, TaskPriority
 from app.core.llm import LLMClient, extract_text_from_response
 from app.services.meeting_analysis_service import meeting_analysis
 from app.services.reminder_scheduler import reminder_scheduler
-# 2026-12-04: 转录条目形状的唯一权威 + 纪要覆盖守卫
-from app.services.meeting_minutes import degraded_reason
+# 2026-12-04: 转录条目形状的唯一权威 + 纪要唯一写入者
+from app.services.meeting_minutes import apply_minutes
 from app.services.meeting_transcript import entry_speaker, entry_text
 
 logger = logging.getLogger("microbubble.meeting_service")
@@ -170,27 +170,10 @@ class MeetingService:
 
         analysis = await meeting_analysis.analyze_transcript(transcript_text)
 
-        # 2026-12-04: 这条路径同样会**覆盖**已有纪要，所以与重跑路径共用同一道守卫：
-        # LLM 失败 ⇒ 直接抛（旧纪要不动）；新纪要实质性退化 ⇒ 直接抛（旧纪要不动）。
+        # 2026-12-04 收拢：纪要三字段只有 meeting_minutes.apply_minutes 一个写入者。
+        # LLM 失败 / 新纪要实质性退化 ⇒ 抛 MinutesRefused（一个字段都不改）。
         # 三个调用方（API / 腾讯会议 webhook / 语音）都把本方法包在 try/except 里。
-        if analysis.get("failure"):
-            first = (analysis.get("errors") or [{}])[0]
-            raise RuntimeError(
-                f"meeting analysis failure: {str(first.get('message', ''))[:300]}"
-            )
-        new_summary = analysis.get("summary") or ""
-        new_key_points = list(analysis.get("key_points") or [])
-        new_decisions = list(analysis.get("decisions") or [])
-        reason = degraded_reason(
-            meeting.summary, meeting.key_points, meeting.decisions,
-            new_summary, new_key_points, new_decisions,
-        )
-        if reason:
-            raise RuntimeError(f"analysis_degraded: {reason}；旧纪要保持不变")
-
-        meeting.summary = new_summary
-        meeting.key_points = new_key_points
-        meeting.decisions = new_decisions
+        apply_minutes(meeting, analysis)
         meeting.status = "completed"
 
         if isinstance(meeting.transcript, list):
@@ -278,10 +261,8 @@ class MeetingService:
         if speaker_mapping:
             meeting.speaker_mapping = speaker_mapping
 
-        # 5. 更新会议记录
-        meeting.summary = analysis.get("summary", "")
-        meeting.key_points = analysis.get("key_points") or None
-        meeting.decisions = analysis.get("decisions") or None
+        # 5. 更新会议记录（纪要三字段走唯一写入者；新建会议无旧纪要 ⇒ 守卫恒不触发）
+        apply_minutes(meeting, analysis)
         meeting.status = "completed"
         await self.db.commit()
 
