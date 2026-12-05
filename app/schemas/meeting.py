@@ -21,6 +21,9 @@ class MeetingBase(BaseModel):
 
 class MeetingCreate(MeetingBase):
     """创建会议"""
+
+    # 2026-12-06: 导入录音时不该要求人填时间 ⇒ 可选，缺省由端点取当前时间。
+    start_time: Optional[datetime] = None
     meeting_url: Optional[str] = None
     meeting_id: Optional[str] = None
     participants: Optional[List[int]] = None
@@ -126,47 +129,6 @@ class MeetingMinutes(BaseModel):
 
 # === 发言者检测与分析 ===
 
-class SpeakerDetectRequest(BaseModel):
-    """发言者检测请求"""
-    transcript_text: str
-
-
-class DetectedSpeaker(BaseModel):
-    """检测到的发言者"""
-    original_label: str
-    suggested_name: Optional[str] = None
-    turn_count: int
-    sample_lines: List[str]
-
-
-class SpeakerDetectResponse(BaseModel):
-    """发言者检测响应"""
-    phase: str = "speaker_detection"
-    detected_speakers: List[DetectedSpeaker]
-    total_turns: int
-    confidence: str  # high / medium / low
-    format_type: str  # marked / plain / mixed
-
-
-class TranscriptAnalyzeRequest(BaseModel):
-    """转录分析请求"""
-    title: Optional[str] = None  # 留空则自动生成
-    start_time: datetime
-    transcript_text: str
-    speaker_mapping: Optional[Dict[str, str]] = None
-    participants: Optional[List[int]] = None
-
-
-class TranscriptAnalyzeResponse(BaseModel):
-    """转录分析响应"""
-    phase: str = "complete"
-    meeting_id: int
-    summary: str
-    key_points: List[str]
-    decisions: List[str]
-    tasks_created: List[Dict[str, Any]]
-    speaker_stats: Optional[Any] = None
-
 
 class SpeakerStatsItem(BaseModel):
     """单个发言者统计
@@ -195,16 +157,3 @@ class MeetingAnalyticsResponse(BaseModel):
     """会议分析统计响应"""
     speaker_stats: List[SpeakerStatsItem]
     meeting_stats: Dict[str, Any]
-
-
-class TranscriptSpeakerRequest(BaseModel):
-    """转录发言人更新请求"""
-    entry_index: int
-    speaker: str
-
-
-class TranscriptSpeakerUpdateRequest(BaseModel):
-    """手动修正单条转录发言人"""
-    entry_index: int
-    speaker: str
-

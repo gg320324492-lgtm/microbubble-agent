@@ -219,10 +219,11 @@ class MeetingQualityEvaluator:
 
         gaps = []
         if has_ts:
-            for i in range(1, segments_count):
-                gap = spans[i][0] - spans[i - 1][1]
-                if gap > 0:
-                    gaps.append(gap)
+            # 「空窗」的唯一实现是 meeting_band.gap_intervals_from_spans（2026-12-05 提取）。
+            # 门禁与会议时间带共用同一套定义，避免「门上判 60s、带上画 40s」的漂移。
+            from app.services.meeting_band import gap_durations
+
+            gaps = gap_durations(spans)
         if gaps:
             max_gap = max(gaps)
             metrics["transcript_max_gap_sec"] = round(max_gap, 2)

@@ -2068,3 +2068,70 @@ body, .aside, .header, .card, .el-card, .el-button, .btn, .el-menu,
 }
 
 
+
+
+/* ======================================================================
+   走纸方向令牌（--p-*）· 2026-12-06 自 assets/paper-foundation.css 移入
+   移入原因：token 孤儿门禁只认可本文件等为全局 token 源；放在别处会被判孤儿。
+   语义与用法见 web/src/assets/paper-foundation.css（顶部注释 §3 是纸面令牌，第 63 行起是状态标记）。
+   ====================================================================== */
+:root {
+  /* ---- 纸（底色）· 实验室记录纸的暖米色，不是纯白 ---- */
+  --p-paper: #f4f2ea;
+  --p-paper-raised: #fbf9f3;
+  --p-paper-sunk: #e8e5d9;
+
+  /* ---- 墨（文字与线）· 蓝黑墨水，与亚甲蓝同色相 ---- */
+  --p-ink: #151e28;        /* 对纸 15.01:1（实测） */
+  --p-ink-2: #4a5563;      /* 6.8:1 */
+  --p-ink-3: #5f6875;      /* 5.03:1 —— 全站最淡的文字，不许更淡 */
+  --p-rule: rgba(21, 30, 40, 0.14);        /* 非交互分隔线 */
+  --p-rule-strong: rgba(21, 30, 40, 0.26); /* 非交互强调分隔（不做交互边界） */
+
+  /* ---- 亚甲蓝（主强调）· 水处理实验室最常用的显色剂 ---- */
+  --p-mblue: #174a9e;        /* 7.5:1 */
+  --p-mblue-dilute: #5e8fd6; /* 2.9:1 ⇒ 仅图形，禁止承载文字 */
+  --p-mblue-wash: #dde7f6;   /* 其上文字一律 --p-ink（13.49:1 实测） */
+
+  /* ---- 唯一红 · 只表示不可逆的损失 ---- */
+  --p-loss: #a8261c;        /* 6.3:1 */
+  --p-loss-wash: #f3dfdc;
+
+  /* ---- 字号（rem，随根字号缩放；正文有绝对下限）---- */
+  --p-fs-display: clamp(1.75rem, 1.4rem + 1.2vw, 2.5rem);
+  --p-fs-h1: clamp(1.375rem, 1.2rem + 0.6vw, 1.75rem);
+  --p-fs-h2: clamp(1.125rem, 1.05rem + 0.3vw, 1.3125rem);
+  --p-fs-body: max(0.9375rem, 13px);
+  --p-fs-sm: max(0.8125rem, 12px);
+  --p-fs-xs: max(0.6875rem, 11px);
+
+  /* ---- 读数（等宽 + 数字位不抖）---- */
+  --p-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, 'DejaVu Sans Mono', monospace;
+  --p-sans: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Noto Sans CJK SC',
+    'Helvetica Neue', Arial, sans-serif;
+
+  /* ---- 间距（8 档，全部 rem）---- */
+  --p-s1: 0.25rem;
+  --p-s2: 0.5rem;
+  --p-s3: 0.75rem;
+  --p-s4: 1rem;
+  --p-s5: 1.5rem;
+  --p-s6: 2rem;
+  --p-s7: 3rem;
+
+  /* ---- 控件语法：1px 描边 + 2px 直角；按下不位移，描边变亮 ---- */
+  --p-radius: 2px;
+  --p-border: 1px solid var(--p-ink-3);
+  --p-hair: 1px solid var(--p-rule);
+
+  /* ---- 标记尺寸（三档，随根字号缩放）---- */
+  --p-mark-s: 0.5rem;
+  --p-mark-m: 0.625rem;
+  --p-mark-l: 0.75rem;
+
+  /* ---- 动效：同一组时长、同一条曲线、零回弹 ---- */
+  --p-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --p-d-fast: 120ms;
+  --p-d-ink: 180ms;   /* 落墨 */
+  --p-d-settle: 320ms;
+}

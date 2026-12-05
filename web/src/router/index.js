@@ -92,6 +92,14 @@ const routes = [
         meta: { title: '会议详情' }
       },
       {
+        // 2026-12-05: 走纸方向的首屏（先做一页，确认后铺开）。
+        // 独立路径、不替换现有详情页 —— 现有功能零影响，确认后再逐屏替换。
+        path: 'meetings/:id/paper',
+        name: 'MeetingPaper',
+        component: () => import('@/views/meeting/MeetingPaperView.vue'),
+        meta: { title: '会议识别结果（走纸）' }
+      },
+      {
         // v78: 合并原 /projects + /members + /voiceprint 3 个独立路由为 1 个 /workspace
         // 顶部 3 tab (项目/成员/声纹), 详情走 dialog 弹层 (与桌面 ProjectView.showDetailDialog 一致)
         // 移动端走 MobileWorkspaceView (顶栏 + 横向 tab + sheet 弹层)

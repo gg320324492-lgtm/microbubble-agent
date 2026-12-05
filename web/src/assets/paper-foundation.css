@@ -1,0 +1,188 @@
+/* ==========================================================================
+   paper-foundation.css — 走纸方向的地基（2026-12-05）
+   --------------------------------------------------------------------------
+   三件事，都先于任何页面：
+
+   1. **单一根单位**：html 根字号随视口连续变化，组件尺寸一律用 rem。
+      根字号 = 应用内缩放 × 视口连续函数。缩放时全部尺寸同比例变化且一起重排
+      ⇒ 缩小后不会错位（`transform: scale` 不触发重排，缩小时必然溢出/错位）。
+
+   2. **应用内缩放丝滑**：`--ui-zoom` 由 `composables/useUiZoom.ts` 用
+      `requestAnimationFrame` **逐帧补间**驱动（180ms，easeOutCubic）。
+      ⚠️ 不要改回 CSS `transition: --ui-zoom` —— 实测 Chromium 虽声明了过渡，
+      但**依赖该自定义属性的 `font-size` 在第 0 帧就已到终值**（逐帧采样验证），
+      画面是跳变不是丝滑。JS 补间跨浏览器确定，且不引入动效库。
+
+   3. **纸面令牌**：纸 / 墨 / 亚甲蓝 / 唯一红，以及「状态用形状不用颜色」的标记尺寸。
+
+   纪律：
+   - 发丝线保持 1px（px 不随根字号缩放，缩小时不会糊成 0.5px）。
+   - 正文有绝对下限 max(0.9375rem, 13px)，缩到最小也读得出。
+   - 交互边界用 --p-ink-3（5.03:1），**不用** --p-rule-strong（1.72:1，低于非文字 3:1）。
+   - 纹理（斜线/点阵）是状态编码，允许；装饰性渐变禁止。
+   ========================================================================== */
+
+@property --ui-zoom {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
+html {
+  /* 480→14px、1280→16px、2200→18px：连续，无断点跳变 */
+  font-size: calc(var(--ui-zoom) * clamp(14px, calc(0.25vw + 12.8px), 18px));
+}
+
+/* 纸面令牌（--p-*）已移入 assets/variables.css —— 那是本仓 token 孤儿门禁认可的
+   全局 token 源；本文件只保留根字号、缩放与 .paper 作用域的组件语法。 */
+
+/* ---- 走纸页面作用域：只有带 .paper 的子树用这套令牌 ---- */
+.paper {
+  background: var(--p-paper);
+  color: var(--p-ink);
+  font-family: var(--p-sans);
+  font-size: var(--p-fs-body);
+  line-height: 1.6;
+  /* 纸面不铺任何装饰渐变；容器本身是它唯一的底 */
+  min-height: 100%;
+}
+
+.paper *,
+.paper *::before,
+.paper *::after {
+  box-sizing: border-box;
+}
+
+/* 读数：等宽 + tabular-nums ⇒ 数字位不抖 */
+.paper .num {
+  font-family: var(--p-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+/* ---- 状态标记：形状承担语义，颜色只做第三重线索 ---- */
+.paper .mark {
+  display: inline-block;
+  width: var(--p-mark-m);
+  height: var(--p-mark-m);
+  border-radius: 50%;
+  flex: none;
+  vertical-align: -0.0625em;
+}
+.paper .mark--s { width: var(--p-mark-s); height: var(--p-mark-s); }
+.paper .mark--l { width: var(--p-mark-l); height: var(--p-mark-l); }
+
+/* ○ 进行中 / 未被确认 */
+.paper .mark--open {
+  border: 1.5px solid var(--p-mblue);
+  background: transparent;
+}
+/* ● 已完成 / 已被人工确认 */
+.paper .mark--solid {
+  border: 1.5px solid var(--p-mblue);
+  background: var(--p-mblue);
+}
+/* ◌ 没有数据 / 还没开始（不是 0，是「不知道」）*/
+.paper .mark--none {
+  border: 1px dashed var(--p-ink-3);
+  background: transparent;
+}
+/* 缺口：轨道断开，无任何标记（由布局留白表达，不画元素）*/
+
+/* 落墨：○ → ● 的那一下（180ms，无位移） */
+.paper .mark--ink {
+  transition: background-color var(--p-d-ink) var(--p-ease),
+    border-color var(--p-d-ink) var(--p-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .paper .mark--ink {
+    transition-duration: var(--p-d-fast);
+  }
+}
+
+/* ---- 控件 ---- */
+.paper .btn {
+  font: inherit;
+  font-size: var(--p-fs-body);
+  color: var(--p-ink);
+  background: var(--p-paper-raised);
+  border: var(--p-border);
+  border-radius: var(--p-radius);
+  padding: var(--p-s2) var(--p-s4);
+  min-height: 2.25rem;
+  cursor: pointer;
+  transition: border-color var(--p-d-fast) var(--p-ease),
+    background-color var(--p-d-fast) var(--p-ease);
+}
+.paper .btn:hover {
+  border-color: var(--p-ink);
+}
+/* 按下：不位移不缩放，描边变亮、底色下沉 */
+.paper .btn:active {
+  border-color: var(--p-mblue);
+  background: var(--p-paper-sunk);
+}
+.paper .btn:focus-visible {
+  outline: 2px solid var(--p-mblue);
+  outline-offset: 1px;
+}
+/* 主动作：全屏唯一允许实心填色的按钮 */
+.paper .btn--primary {
+  background: var(--p-mblue);
+  border-color: var(--p-mblue);
+  color: #fff;
+}
+.paper .btn--primary:hover {
+  background: #123a80;
+  border-color: #123a80;
+}
+.paper .btn--primary:active {
+  background: #0e2f69;
+  border-color: #0e2f69;
+}
+.paper .btn[disabled] {
+  color: var(--p-ink-3);
+  border-color: var(--p-rule-strong);
+  background: var(--p-paper-sunk);
+  cursor: not-allowed;
+}
+
+/* ---- 布局原语：无硬编码宽度 ---- */
+.paper .wrap {
+  width: 100%;
+  max-width: 75rem;      /* 1200px @16px 根字号 */
+  margin-inline: auto;
+  padding-inline: clamp(var(--p-s3), 2vw, var(--p-s6));
+}
+.paper .rule { border: 0; border-top: var(--p-hair); margin: var(--p-s4) 0; }
+.paper .label {
+  font-size: var(--p-fs-xs);
+  letter-spacing: 0.08em;
+  color: var(--p-ink-2);
+  text-transform: uppercase;
+}
+
+/* 斜线纹理（状态编码，非装饰渐变）*/
+.paper .tex-hatch {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--p-ink-3) 0 1px,
+    transparent 1px 4px
+  );
+}
+/* 点阵纹理 */
+.paper .tex-dot {
+  background-image: radial-gradient(var(--p-ink-3) 1px, transparent 1.2px);
+  background-size: 4px 4px;
+}
+
+/* 纸带游标：2px 亚甲蓝竖线，匀速移动（无缓动 —— 缓动会让人怀疑它卡了）*/
+.paper .cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--p-mblue);
+  pointer-events: none;
+}

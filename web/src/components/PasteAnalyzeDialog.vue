@@ -1,356 +1,213 @@
+<!--
+  PasteAnalyzeDialog —— 导入会议录音（2026-12-06 重写）
+
+  用户要求：「粘贴转录」不需要手动选项；直接把会议音频拖进去，后面的流程全部自动化，
+  不需要有人去选「谁在说话、说话的人是谁」。
+
+  因此本组件**不再粘贴转录文本**，也不再有任何手动项（参会人选择 / 说话人映射 /
+  跳过映射）。它现在只做一件事，且全自动：
+
+      拖入音频 → 建会（标题取文件名）→ 上传录音 → 触发整条处理流水线
+
+  没有任何人工改写识别结果的入口。
+-->
 <template>
   <el-dialog
     v-model="visible"
-    :title="dialogTitle"
-    :width="isMobile ? '95vw' : '750px'"
-    top="5vh"
-    :close-on-click-modal="false"
-    @close="reset"
+    title="导入会议录音"
+    :width="isMobile ? '95vw' : '520px'"
+    :close-on-click-modal="!busy"
+    :close-on-press-escape="!busy"
+    :show-close="!busy"
   >
-    <!-- 阶段1：输入表单 -->
-    <div v-if="stage === 1" class="stage-input">
-      <el-form label-width="90px">
-        <el-form-item label="会议标题">
-          <el-input v-model="form.title" name="form-title" placeholder="留空则 AI 自动生成标题" />
-        </el-form-item>
-        <el-form-item label="会议时间" required>
-          <el-date-picker
-            v-model="form.start_time"
-            name="form-start_time"
-            type="datetime"
-            format="YYYY-MM-DD HH:mm"
-            value-format="YYYY-MM-DD HH:mm:ss"
-            placeholder="选择会议时间"
-            style="width: 100%"
-            :clearable="false"
-          />
-        </el-form-item>
-        <el-form-item label="参会人员">
-          <el-select v-model="form.participants" name="form-participants" multiple placeholder="选择参会人员（可选）">
-            <el-option v-for="m in members" :key="m.id" :label="m.name" :value="m.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="转录文字" required>
-          <el-input
-            v-model="form.transcript_text" name="form-transcript_text"
-            type="textarea"
-            :rows="12"
-            placeholder="请粘贴会议转录文字，支持格式：&#10;【张三】发言内容&#10;李四说：发言内容&#10;或纯文本格式"
-          />
-        </el-form-item>
-      </el-form>
+    <div
+      class="drop"
+      :class="{ 'drop--over': over, 'drop--busy': busy }"
+      role="button"
+      tabindex="0"
+      :aria-disabled="busy"
+      aria-label="拖入会议音频，或点击选择文件"
+      @click="pick"
+      @keydown.enter.prevent="pick"
+      @keydown.space.prevent="pick"
+      @dragover.prevent="over = true"
+      @dragleave.prevent="over = false"
+      @drop.prevent="onDrop"
+    >
+      <input
+        ref="fileInput"
+        class="drop__input"
+        type="file"
+        accept="audio/*,.m4a,.mp3,.wav,.webm,.ogg,.flac,.aac"
+        @change="onPick"
+      />
+      <p class="drop__title">
+        {{ busy ? stage : file ? file.name : '把会议音频拖到这里' }}
+      </p>
+      <p class="drop__hint">
+        {{
+          busy
+            ? '请不要关闭'
+            : file
+              ? `已选 ${fmtSize(file.size)} · 再次点击可重选`
+              : '或点击选择文件 · 导入后自动转写、识别说话人、生成纪要'
+        }}
+      </p>
     </div>
 
-    <!-- 阶段2：发言者映射 -->
-    <div v-if="stage === 2" class="stage-mapping">
-      <el-alert
-        v-if="detectionResult"
-        :title="`检测到 ${detectionResult.detected_speakers?.length || 0} 位发言者，共 ${detectionResult.total_turns} 次发言`"
-        type="info"
-        :closable="false"
-        show-icon
-        style="margin-bottom: 16px"
-      />
-
-      <div class="mapping-toolbar">
-        <el-button size="small" @click="addManualSpeaker">+ 手动添加发言人</el-button>
-      </div>
-
-      <SpeakerMappingPanel
-        ref="mappingPanelRef"
-        :speakers="detectionResult?.detected_speakers || []"
-        :confidence="detectionResult?.confidence || 'medium'"
-        :format-type="detectionResult?.format_type || ''"
-        @update:mapping="onMappingUpdate"
-      />
-
-      <div class="mapping-actions">
-        <el-checkbox v-model="skipMapping" name="skipMapping">
-          跳过映射（AI 自动分析所有发言内容）
-        </el-checkbox>
-      </div>
-    </div>
-
-    <!-- 阶段3：结果展示 -->
-    <div v-if="stage === 3" class="stage-result">
-      <div v-if="analyzing" class="analyzing-state">
-        <el-icon class="is-loading" :size="32"><Loading /></el-icon>
-        <p>AI 正在分析会议内容...</p>
-      </div>
-
-      <AnalysisResultPanel
-        v-else
-        ref="resultPanelRef"
-        :summary="result.summary"
-        :key-points="result.key_points"
-        :decisions="result.decisions"
-        :speaker-stats="result.speaker_stats"
-        :tasks-preview="result.tasks_created || []"
-      />
-    </div>
+    <p v-if="error" class="err" role="alert">{{ error }}</p>
 
     <template #footer>
-      <!-- 阶段1 footer -->
-      <div v-if="stage === 1">
-        <el-button @click="visible = false">取消</el-button>
-        <el-button type="primary" @click="goDetect" :loading="detecting">
-          检测发言者
-        </el-button>
-      </div>
-
-      <!-- 阶段2 footer -->
-      <div v-if="stage === 2">
-        <el-button @click="stage = 1">上一步</el-button>
-        <el-button type="primary" @click="goAnalyze" :loading="analyzing">
-          开始 AI 分析
-        </el-button>
-      </div>
-
-      <!-- 阶段3 footer -->
-      <div v-if="stage === 3 && !analyzing">
-        <el-button @click="visible = false">取消</el-button>
-        <el-button @click="stage = 2">上一步</el-button>
-        <el-button type="success" @click="goSave" :loading="saving">
-          保存并创建任务
-        </el-button>
-      </div>
+      <el-button :disabled="busy" @click="visible = false">取消</el-button>
+      <el-button type="primary" :loading="busy" :disabled="!file" @click="start">
+        导入并自动处理
+      </el-button>
     </template>
   </el-dialog>
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
-import { ElMessage } from 'element-plus'
-import { Loading } from '@element-plus/icons-vue'
+import { ref } from 'vue'
 import axios from 'axios'
-import { useMemberStore } from '@/stores/member'
-import SpeakerMappingPanel from '@/components/SpeakerMappingPanel.vue'
-import AnalysisResultPanel from '@/components/AnalysisResultPanel.vue'
+import { ElMessage } from 'element-plus'
+import { useIsMobile } from '@/composables/useIsMobile'
 
 const emit = defineEmits(['saved'])
-
-const memberStore = useMemberStore()
-const members = computed(() => memberStore.members || [])
-
-const isMobile = ref(window.innerWidth <= 768)
+const { isMobile } = useIsMobile()
 
 const visible = ref(false)
-const stage = ref(1)
-const detecting = ref(false)
-const analyzing = ref(false)
-const saving = ref(false)
-const skipMapping = ref(false)
-
-const form = ref({
-  title: '',
-  start_time: '',
-  participants: [],
-  transcript_text: '',
-})
-
-const speakerMapping = ref({})
-const detectionResult = ref(null)
-const result = ref({
-  meeting_id: null,
-  summary: '',
-  key_points: [],
-  decisions: [],
-  tasks_created: [],
-  speaker_stats: [],
-})
-
-const mappingPanelRef = ref(null)
-const resultPanelRef = ref(null)
-
-const dialogTitle = computed(() => {
-  const titles = { 1: '粘贴会议转录', 2: '确认发言者映射', 3: '分析结果' }
-  return titles[stage.value] || '会议分析'
-})
+const file = ref(null)
+const busy = ref(false)
+const over = ref(false)
+const stage = ref('')
+const error = ref('')
+const fileInput = ref(null)
 
 const open = () => {
-  stage.value = 1
-  form.value = { title: '', start_time: '', participants: [], transcript_text: '' }
-  detectionResult.value = null
-  result.value = { meeting_id: null, summary: '', key_points: [], decisions: [], tasks_created: [], speaker_stats: [] }
-  speakerMapping.value = {}
-  skipMapping.value = false
+  file.value = null
+  error.value = ''
+  stage.value = ''
+  busy.value = false
   visible.value = true
 }
 
-const reset = () => {
-  stage.value = 1
-  detecting.value = false
-  analyzing.value = false
-  saving.value = false
+function pick() {
+  if (busy.value) return
+  fileInput.value?.click()
 }
 
-// 阶段1 → 阶段2：检测发言者
-const goDetect = async () => {
-  if (!form.value.start_time) {
-    ElMessage.warning('请选择会议时间')
-    return
-  }
-  if (!form.value.transcript_text.trim()) {
-    ElMessage.warning('请粘贴转录文字')
-    return
-  }
-
-  detecting.value = true
-  try {
-    const res = await axios.post('/api/v1/meetings/detect-speakers', {
-      transcript_text: form.value.transcript_text,
-    })
-    detectionResult.value = res.data
-
-    // 摘要格式：自动填充标题
-    if (res.data.format_type === 'summary' && res.data.extracted_title && !form.value.title.trim()) {
-      form.value.title = res.data.extracted_title
-    }
-
-    if (res.data.detected_speakers?.length <= 1) {
-      // 只有一位或没有发言者，直接进入 AI 分析（用空映射）
-      speakerMapping.value = {}
-      await goAnalyze()
-      return
-    }
-
-    stage.value = 2
-  } catch (e) {
-    ElMessage.error('发言者检测失败：' + (e.response?.data?.detail || e.message))
-  } finally {
-    detecting.value = false
-  }
+function accept(f) {
+  if (!f) return
+  error.value = ''
+  file.value = f
 }
 
-// 阶段2 → 阶段3：AI 分析
-const goAnalyze = async () => {
-  analyzing.value = true
-  stage.value = 3
-
-  try {
-    let mapping = {}
-    if (!skipMapping.value && mappingPanelRef.value) {
-      mapping = mappingPanelRef.value.getMapping()
-    }
-
-    // 2026-09-13 空转录守卫: 空白转录会产生"内容为空"的垃圾分析 (会议 248 案例)
-    if (!form.value.transcript_text || !form.value.transcript_text.trim()) {
-      analyzing.value = false
-      ElMessage.warning('转录内容为空，请先粘贴会议转录文本')
-      stage.value = 2
-      return
-    }
-
-    const payload = {
-      title: form.value.title,
-      start_time: form.value.start_time,
-      transcript_text: form.value.transcript_text,
-      participants: form.value.participants,
-    }
-
-    if (Object.keys(mapping).length > 0) {
-      payload.speaker_mapping = mapping
-    }
-
-    const res = await axios.post('/api/v1/meetings/analyze-text', payload)
-
-    if (res.data.phase === 'speaker_detection') {
-      // 后端返回了检测结果而不是分析结果
-      analyzing.value = false
-      detectionResult.value = res.data.detection
-      stage.value = 2
-      ElMessage.info('请先确认发言者映射')
-      return
-    }
-
-    result.value = {
-      meeting_id: res.data.meeting_id,
-      summary: res.data.summary || '',
-      key_points: res.data.key_points || [],
-      decisions: res.data.decisions || [],
-      tasks_created: res.data.tasks_created || [],
-      speaker_stats: res.data.speaker_stats || [],
-    }
-  } catch (e) {
-    ElMessage.error('分析失败：' + (e.response?.data?.detail || e.message))
-    stage.value = 2
-  } finally {
-    analyzing.value = false
-  }
+function onPick(e) {
+  accept(e.target.files?.[0])
+  e.target.value = ''
 }
 
-// 阶段3：保存编辑后的结果
-const goSave = async () => {
-  saving.value = true
-  try {
-    // 如果有编辑，更新会议记录
-    if (resultPanelRef.value && result.value.meeting_id) {
-      const edited = resultPanelRef.value.getResult()
-      await axios.put(`/api/v1/meetings/${result.value.meeting_id}`, {
-        summary: edited.summary,
-        key_points: edited.key_points,
-        decisions: edited.decisions,
-      })
-    }
+function onDrop(e) {
+  over.value = false
+  if (busy.value) return
+  accept(e.dataTransfer?.files?.[0])
+}
 
-    ElMessage.success(`会议分析完成，已创建 ${result.value.tasks_created?.length || 0} 个任务`)
+function fmtSize(n) {
+  const b = Number(n) || 0
+  if (b < 1024) return `${b} B`
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`
+  return `${(b / 1024 / 1024).toFixed(1)} MB`
+}
+
+async function start() {
+  if (!file.value || busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    const title = file.value.name.replace(/\.[^.]+$/, '') || '导入的会议'
+    stage.value = '正在创建会议…'
+    const created = await axios.post('/api/v1/meetings', { title })
+    const id = created.data?.id ?? created.data?.data?.id
+    if (!id) throw new Error('建会未返回会议 id')
+
+    stage.value = '正在上传录音…'
+    const fd = new FormData()
+    fd.append('file', file.value)
+    await axios.post(`/api/v1/meetings/${id}/upload-audio`, fd)
+
+    stage.value = '正在启动处理…'
+    await axios.post(`/api/v1/meetings/${id}/process`)
+
+    ElMessage.success('已导入，正在自动处理')
     visible.value = false
-    emit('saved')
+    file.value = null
+    emit('saved', id)
   } catch (e) {
-    ElMessage.error('保存失败：' + (e.response?.data?.detail || e.message))
+    const detail = e?.response?.data?.error?.message || e?.response?.data?.detail || e.message
+    error.value = `导入失败：${detail}`
   } finally {
-    saving.value = false
+    busy.value = false
+    stage.value = ''
   }
-}
-
-const onMappingUpdate = (mapping) => {
-  speakerMapping.value = mapping
-}
-
-// 手动添加发言人
-const addManualSpeaker = () => {
-  if (!detectionResult.value) {
-    detectionResult.value = { detected_speakers: [], total_turns: 0, confidence: 'manual', format_type: 'manual' }
-  }
-  const label = `发言人${(detectionResult.value.detected_speakers?.length || 0) + 1}`
-  detectionResult.value.detected_speakers.push({
-    original_label: label,
-    suggested_name: '',
-    turn_count: 0,
-    sample_lines: [],
-  })
 }
 
 defineExpose({ open })
 </script>
 
 <style scoped>
-
-.stage-input,
-.stage-mapping,
-.stage-result {
-  min-height: 300px;
+.drop {
+  position: relative;
+  display: grid;
+  place-items: center;
+  gap: var(--p-s2, 0.5rem);
+  min-height: 11rem;
+  padding: var(--p-s5, 1.5rem);
+  border: 1px dashed var(--p-ink-3, #5f6875);
+  border-radius: var(--p-radius, 2px);
+  background: var(--p-paper-raised, #fbf9f3);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
-.mapping-toolbar {
-  margin-bottom: var(--space-3);
-  display: flex;
-  gap: var(--space-2);
+.drop:hover,
+.drop--over {
+  border-color: var(--p-mblue, #174a9e);
+  background: var(--p-mblue-wash, #dde7f6);
 }
-.mapping-actions {
-  margin-top: var(--space-4);
-  display: flex;
-  justify-content: flex-end;
+.drop:focus-visible {
+  outline: 2px solid var(--p-mblue, #174a9e);
+  outline-offset: 2px;
 }
-.analyzing-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 300px;
-  gap: var(--space-4);
-  color: var(--color-text-secondary);
+.drop--busy {
+  cursor: progress;
+  opacity: 0.75;
 }
-.analyzing-state .el-icon {
-  color: var(--color-primary);
+.drop__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.drop__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--p-ink, #151e28);
+  overflow-wrap: anywhere;
+}
+.drop__hint {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--p-ink-3, #5f6875);
+}
+.err {
+  margin: var(--p-s3, 0.75rem) 0 0;
+  padding: var(--p-s2, 0.5rem) var(--p-s3, 0.75rem);
+  border: 1px solid var(--p-loss, #a8261c);
+  background: var(--p-loss-wash, #f3dfdc);
+  color: var(--p-loss, #a8261c);
+  font-size: 0.8125rem;
 }
 </style>

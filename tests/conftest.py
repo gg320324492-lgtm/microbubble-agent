@@ -136,6 +136,20 @@ if not SKIP_DB_SETUP:
     # "module 'app' has no attribute 'dependency_overrides'" (类 20.182 新)
     import app.models as _app_models  # noqa: E402,F401
 
+    # 2026-12-05（类 20.261）: `import app.models` 只注册 65 张表，逐个导入模块才有 72 张。
+    # 缺的 7 张是**活跃表**（meeting_chunks / meeting_processing_runs /
+    # meeting_processing_stages / member_voice_history / rag_eval_reports /
+    # research_user_profiles / research_workspaces）⇒ 任何碰它们的测试在测试库里
+    # 都会拿到 UndefinedTableError，而那看起来像「代码坏了」而不是「测试库缺表」。
+    # 这里补全导入，让测试库 schema 与生产一致。
+    import importlib as _importlib
+    import os as _os
+
+    _models_dir = _os.path.dirname(_app_models.__file__)
+    for _fname in sorted(_os.listdir(_models_dir)):
+        if _fname.endswith(".py") and _fname != "__init__.py":
+            _importlib.import_module("app.models." + _fname[:-3])
+
     # 2026-09-12: TEST_DB_URL 已提升到模块级 (见文件头部), 这里不再重复定义
     # === W1 T1 conftest 跨 scope 真闭环 (2026-07-20) ===
     # 旧: module-level `engine = create_async_engine(...)` 单例 → cross-loop bind 首次 loop.

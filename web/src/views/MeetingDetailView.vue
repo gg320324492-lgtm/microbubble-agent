@@ -83,7 +83,7 @@
             @play="isPlaying = true"
           />
         </div>
-        <div v-else class="hp-noaudio">无录音 · 本会议来自粘贴转录分析，时间轴浏览模式</div>
+        <div v-else class="hp-noaudio">无录音 · 时间轴浏览模式</div>
       </div>
 
       <!-- 操作按钮 -->
@@ -310,38 +310,7 @@
                   </div>
                   <div class="transcript-body">
                     <div class="transcript-header">
-                      <el-popover
-                        :width="200"
-                        placement="bottom-start"
-                        trigger="click"
-                        :show-arrow="false"
-                        :disabled="isSpeakerSaving(i)"
-                      >
-                        <template #reference>
-                          <button
-                            class="speaker-name-btn"
-                            :class="{ saving: isSpeakerSaving(i) }"
-                            :title="`点击修改发言人（当前：${entry.speaker || '未知'}）`"
-                          >
-                            {{ entry.speaker || '未知' }}
-                          </button>
-                        </template>
-                        <el-select
-                          :model-value="entry.speaker || '未知'"
-                          size="small"
-                          filterable
-                          :loading="isSpeakerSaving(i)"
-                          :disabled="isSpeakerSaving(i)"
-                          @change="(val) => saveTranscriptSpeaker(i, val)"
-                        >
-                          <el-option
-                            v-for="option in speakerOptions"
-                            :key="option"
-                            :label="option"
-                            :value="option"
-                          />
-                        </el-select>
-                      </el-popover>
+                      <span class="speaker-name-readonly">{{ entry.speaker || '未知' }}</span>
                       <el-tag v-if="entry.removed" size="small" type="info" effect="plain">已过滤</el-tag>
                       <el-tag v-else-if="entry.polish_failed" size="small" type="warning" effect="plain">降级</el-tag>
                       <span
@@ -433,7 +402,6 @@ const meeting = ref(null)
 const editing = ref(false)
 const editingMinutes = ref(false)
 const saving = ref(false)
-const savingTranscriptSpeaker = ref(null)
 // 铁律 29: URL ?tab= 同步双向（VALID_TABS 白名单 + watch + replace）
 const VALID_TABS = ['minutes', 'transcript', 'stats']
 // 2026-09-13 方案B 时间轴剧场: 默认进入转录时间轴 (页面主角), 纪要/统计仍可切换
@@ -460,10 +428,6 @@ watch(activeTab, (tab) => {
   router.replace({ query: { ...route.query, tab } })
 })
 
-// 2026-07-08 修复: savingTranscriptSpeaker 变化时同步到非响应式 _currentSavingIdx
-// 让 isSpeakerSaving() 函数每次都返回最新值, 但函数本身**不**建立 reactive 依赖
-// (Vue 模板里调用函数, 不会 track 内部 .value 访问, 只在 watch 触发时更新)
-watch(savingTranscriptSpeaker, (val) => { _currentSavingIdx = val ?? -1 })
 
 // 铁律 29: URL → tab 反向同步（浏览器前进/后退）
 watch(() => route.query.tab, (t) => {
@@ -687,19 +651,6 @@ function getPolishedText(entry, index) {
   return polishedTexts.value[index] || entry.text
 }
 
-// 2026-07-08 修复: 封装 savingTranscriptSpeaker === i 为函数, 避免每个 popover/select 单独的 reactive 依赖
-// 根因: template 直接用 `savingTranscriptSpeaker === i` 时, Vue 把 savingTranscriptSpeaker 设为
-//       50 个 popover 的依赖 → 任何 savingTranscriptSpeaker 变化触发 50 个 popover 全部重 mount → 循环
-// 修法: 用 markRaw 把 ref 包成非响应式, 函数内只读普通变量 (_currentSavingIdx)
-//       这样函数被 50 个 popover 调用, 但**不**建立 reactive 依赖, 不会触发循环
-//       watch 同步更新 _currentSavingIdx (单向数据流, reactive → 缓存变量)
-function isSpeakerSaving(i) {
-  return _currentSavingIdx === i
-}
-
-// _currentSavingIdx 是普通变量 (let), 必须在 setup 顶层声明
-// 由上面的 watch 同步, 不建立 reactive 依赖
-let _currentSavingIdx = -1
 
 // 2026-06-26 新增: 头部头像 fallback — meeting.participants 为空时, 从 transcript[].speaker 去重
 const effectiveParticipants = computed(() => {
@@ -717,17 +668,6 @@ const effectiveParticipants = computed(() => {
   return list
 })
 
-const speakerOptions = computed(() => {
-  const options = new Set()
-  memberStore.members.forEach(m => {
-    if (m.name) options.add(m.name)
-  })
-  ;(transcriptEntries.value || []).forEach(entry => {
-    if (entry?.speaker) options.add(entry.speaker)
-  })
-  ;['发言人A', '发言人B', '发言人C', '发言人D', '未知'].forEach(name => options.add(name))
-  return Array.from(options)
-})
 
 // 解析条目中的发言人（如 "【杜同贺】介绍了..." → "杜同贺"）
 function parseSpeaker(text) {
@@ -940,28 +880,6 @@ const saveMinutes = async () => {
   }
 }
 
-async function saveTranscriptSpeaker(displayIndex, speaker) {
-  if (!meeting.value || !speaker) return
-  savingTranscriptSpeaker.value = displayIndex
-  // 用合并前的原始索引（如果有的话）
-  const entry = transcriptEntries.value[displayIndex]
-  const realIndex = entry?._origIndex ?? displayIndex
-  try {
-    const res = await axios.patch(`/api/v1/meetings/${meeting.value.id}/transcript-speaker`, {
-      entry_index: realIndex,
-      speaker,
-    })
-    meeting.value.transcript = res.data.transcript
-    meeting.value.transcript_polished = res.data.transcript_polished
-    meeting.value.speaker_mapping = res.data.speaker_mapping
-    meeting.value.speaker_stats = res.data.speaker_stats
-    ElMessage.success('发言人已更新')
-  } catch {
-    ElMessage.error('更新发言人失败')
-  } finally {
-    savingTranscriptSpeaker.value = null
-  }
-}
 
 // ===== 删除 =====
 
@@ -1445,33 +1363,6 @@ onMounted(async () => {
 .point-item:hover {
   background: var(--color-bg-page, #f5f7fa);
 }
-.inline-speaker-select {
-  width: 84px;
-}
-.transcript-speaker-select {
-  width: 90px;
-}
-.speaker-name-btn {
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  padding: 2px 8px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-text-primary, #303133);
-  cursor: pointer;
-  transition: var(--transition-all-fast) ease;
-  min-width: 64px;
-  text-align: left;
-}
-.speaker-name-btn:hover {
-  background: var(--color-bg-page, #f5f7fa);
-  border-color: var(--color-border-light, #ebeef5);
-}
-.speaker-name-btn.saving {
-  opacity: 0.5;
-  cursor: wait;
-}
 .point-text {
   flex: 1;
 }
@@ -1592,11 +1483,6 @@ onMounted(async () => {
   gap: 8px;
   margin-bottom: 4px;
 }
-.transcript-speaker {
-  font-weight: 600;
-  font-size: 14px;
-  color: var(--color-primary, #FF7A5C);
-}
 .transcript-ts {
   font-size: 12px;
   color: var(--color-text-secondary, #909399);
@@ -1706,6 +1592,13 @@ onMounted(async () => {
 .hp-note { display: none; }
 .hero-progress { display: none; }
 .detail-main { background: transparent; border: 0; border-radius: 0; }
+
+/* 2026-12-06: 手动改发言人功能移除后，这里只读展示识别结果 */
+.speaker-name-readonly {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
 </style>
 
 <style>

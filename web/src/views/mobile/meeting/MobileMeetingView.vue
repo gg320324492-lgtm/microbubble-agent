@@ -121,12 +121,12 @@
               type="button"
               name="meeting-paste-analyze"
               class="action-item"
-              aria-label="粘贴转录分析"
-              title="粘贴转录分析"
+              aria-label="导入录音"
+              title="导入录音"
               @click="handlePasteAnalyze"
             >
               <span class="action-icon" style="background: var(--color-success)">📋</span>
-              <span>粘贴转录分析</span>
+              <span>导入录音</span>
             </button>
             <button type="button" class="action-item" @click="handleStartLive">
               <span class="action-icon" style="background: var(--color-warning)">🎤</span>
@@ -206,7 +206,7 @@
       @success="onEnrollSuccess"
     />
 
-    <!-- 粘贴转录分析（复用桌面端 el-dialog 组件，isMobile 模式自动 95vw 适配） -->
+    <!-- 导入录音（复用桌面端 el-dialog 组件，isMobile 模式自动 95vw 适配） -->
     <PasteAnalyzeDialog ref="pasteAnalyzeDialogRef" @saved="onMeetingSaved" />
   </div>
 </template>

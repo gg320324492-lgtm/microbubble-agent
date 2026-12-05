@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from typing import Optional
+from typing import Any, Dict, Optional
 from datetime import datetime, timedelta
 import logging
 
@@ -16,16 +16,30 @@ from app.models.task import Task
 logger = logging.getLogger("microbubble.meeting_api")
 from app.schemas.meeting import (
     MeetingCreate, MeetingUpdate, MeetingResponse, MeetingList, MeetingMinutes,
-    SpeakerDetectRequest, SpeakerDetectResponse,
-    TranscriptAnalyzeRequest, TranscriptAnalyzeResponse,
-    MeetingAnalyticsResponse, TranscriptSpeakerRequest, TranscriptSpeakerUpdateRequest,
+    MeetingAnalyticsResponse,
 )
 from app.services.meeting_service import MeetingService
 from app.core.member_identity import avatar_public_url
 from app.services.meeting_analysis_service import is_placeholder_meeting_title, meeting_analysis
 # 2026-12-04: 纪要唯一写入者 + 转录形状唯一权威
 from app.services.meeting_minutes import MinutesRefused, apply_minutes
-from app.services.meeting_transcript import content_chars, format_for_prompt, normalize_raw_transcript
+from app.services.meeting_transcript import (
+    content_chars,
+    entry_end,
+    entry_speaker,
+    entry_start,
+    format_for_prompt,
+    normalize_raw_transcript,
+)
+from app.services.meeting_band import (
+    DEFAULT_BINS,
+    MAX_BINS,
+    MIN_BINS,
+    build_band,
+    resolve_duration,
+    segments_in_window,
+    stage_lanes,
+)
 from app.services.progress_service import init_progress
 from app.services.post_meeting_tasks import post_meeting_process
 
@@ -42,12 +56,16 @@ async def create_meeting(
     meeting = Meeting(
         title=meeting_data.title,
         description=meeting_data.description,
-        start_time=meeting_data.start_time,
+        start_time=meeting_data.start_time or datetime.utcnow(),
         end_time=meeting_data.end_time,
         location=meeting_data.location,
         agenda=meeting_data.agenda,  # Wave 3b
         meeting_url=meeting_data.meeting_url,
         meeting_id=meeting_data.meeting_id,
+        # 2026-12-06: 记录创建人 —— upload-audio 的归属守卫要求
+        # `created_by == 当前用户`，不写会让「拖入音频 → 上传」直接 403，
+        # 全自动链路断在第二步（实测守卫：meeting.created_by != current_user.id → 403）。
+        created_by=current_user.id,
         status="scheduled"
     )
 
@@ -157,65 +175,8 @@ async def list_meetings(
 
 # === 粘贴转录 + AI 分析（固定路径必须在参数化路由之前） ===
 
-@router.post("/meetings/detect-speakers", response_model=SpeakerDetectResponse)
-async def detect_speakers(
-    request: SpeakerDetectRequest,
-    current_user: Member = Depends(get_current_user),
-):
-    """检测转录文本中的发言者（阶段1：不创建会议）"""
-    try:
-        result = await meeting_analysis.detect_speakers(request.transcript_text)
-        return result
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"发言者检测失败: {str(e)}")
 
 
-@router.post("/meetings/analyze-text")
-async def analyze_transcript_text(
-    request: TranscriptAnalyzeRequest,
-    current_user: Member = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """粘贴转录文本并全量分析（阶段2：创建会议 + AI 分析 + 创建任务）
-
-    支持两种模式：
-    - 不带 speaker_mapping：先返回发言者检测结果让用户确认
-    - 带 speaker_mapping：直接执行完整分析
-    """
-    meeting_service = MeetingService(db)
-
-    # 2026-09-13 空转录守卫: 空白转录会产生"内容为空"的垃圾分析 (会议 248 案例)
-    if not (request.transcript_text or "").strip():
-        raise HTTPException(status_code=400, detail="转录内容为空，无法分析。请先粘贴会议转录文本")
-
-    if request.speaker_mapping is None:
-        # 阶段1：只检测发言者，不创建会议
-        detection = await meeting_analysis.detect_speakers(request.transcript_text)
-        return {
-            "phase": "speaker_detection",
-            "detection": detection,
-            "message": "请确认发言者映射后再次提交",
-        }
-
-    # 阶段2：完整分析
-    try:
-        # 2026-09-13 标题覆盖: 占位标题 (正在听会（ID N）等) 也触发 AI 生成,
-        # 与直播后处理同口径 (is_placeholder_meeting_title)
-        title = request.title or ""
-        if not title.strip() or is_placeholder_meeting_title(title):
-            title = await meeting_analysis.generate_title(request.transcript_text)
-        result = await meeting_service.process_pasted_transcript(
-            title=title,
-            start_time=request.start_time,
-            transcript_text=request.transcript_text,
-            speaker_mapping=request.speaker_mapping,
-            participant_ids=request.participants,
-            created_by=current_user.id,
-        )
-        result["phase"] = "complete"
-        return result
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"转录分析失败: {str(e)}")
 
 
 @router.get("/meetings/{meeting_id}", response_model=MeetingResponse)
@@ -504,31 +465,162 @@ async def polish_text_batch(
     return {"polished": polished_list}
 
 
-@router.patch("/meetings/{meeting_id}/transcript-speaker")
-async def update_transcript_speaker(
+async def _load_meeting_or_404(db: AsyncSession, meeting_id: int) -> Meeting:
+    result = await db.execute(select(Meeting).where(Meeting.id == meeting_id))
+    meeting = result.scalar_one_or_none()
+    if not meeting:
+        raise NotFoundException("会议")
+    return meeting
+
+
+async def _stage_lanes_of(db: AsyncSession, meeting_id: int) -> Dict[str, Any]:
+    """最近一次 run 的三条处理阶段泳道（转写 / 声纹 / 纪要）。
+
+    取**最近一次 run**，不是「任何一次成功过」—— 状态要反映当前这次处理，
+    否则重跑失败时带上还显示上次成功的绿色（类 20.220）。
+    """
+    from app.models.meeting_processing import MeetingProcessingRun, MeetingProcessingStage
+
+    run = (
+        await db.execute(
+            select(MeetingProcessingRun)
+            .where(MeetingProcessingRun.meeting_id == meeting_id)
+            .order_by(MeetingProcessingRun.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if run is None:
+        return {"run_id": None, "run_status": None, "stages": stage_lanes([])}
+
+    rows = list(
+        (
+            await db.execute(
+                select(MeetingProcessingStage)
+                .where(MeetingProcessingStage.run_id == run.id)
+                .order_by(MeetingProcessingStage.id.asc())
+            )
+        ).scalars().all()
+    )
+    return {
+        "run_id": run.id,
+        "run_status": run.overall_status,
+        "stages": stage_lanes(rows),
+    }
+
+
+def _band_of(meeting: Meeting, entries: list, bins: int) -> dict:
+    """把「会议 + 已归一条目」交给纯函数聚合成带。"""
+    duration = resolve_duration(
+        entries,
+        media_duration_seconds=meeting.media_duration_seconds,
+        audio_duration=meeting.audio_duration,
+    )
+    return build_band(
+        entries,
+        duration_seconds=duration,
+        bins=bins,
+        has_audio=bool(meeting.audio_url),
+        total_chunks=meeting.total_chunks,
+        last_chunk_index=meeting.last_chunk_index,
+        upload_status=meeting.upload_status,
+    )
+
+
+@router.get("/meetings/{meeting_id}/band")
+async def get_meeting_band(
     meeting_id: int,
-    request: TranscriptSpeakerUpdateRequest,
+    bins: int = Query(DEFAULT_BINS, ge=MIN_BINS, le=MAX_BINS),
     current_user: Member = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """手动修正某条转录记录的发言人，不重新生成纪要。"""
-    meeting_service = MeetingService(db)
-    try:
-        result = await meeting_service.update_transcript_speaker(
-            meeting_id=meeting_id,
-            entry_index=request.entry_index,
-            speaker=request.speaker,
-        )
-    except IndexError:
-        raise ValidationException("转录条目不存在")
-    except ValueError as e:
-        raise ValidationException(str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"更新发言人失败: {str(e)}")
+    """把一场会议压成一条「时间带」（说话人泳道 / 密度 / 缺口 / 分片 / 处理阶段）。
 
-    if result.get("error"):
-        raise NotFoundException("会议")
-    return {"message": "转录发言人已更新", **result}
+    2026-12-05 新增。**不返回转录正文** —— 一场大会 2963 段，整包发给前端
+    既是浪费也让首屏渲染卡顿；正文按需走 ``/band/segments``。
+
+    只呈现识别结果：**没有任何人工确认/改判语义**（2026-12-06 用户要求）。
+    """
+    meeting = await _load_meeting_or_404(db, meeting_id)
+    entries = normalize_raw_transcript(meeting.transcript)
+    band = _band_of(meeting, entries, bins)
+    return {
+        "meeting_id": meeting.id,
+        "title": meeting.title,
+        "start_time": meeting.start_time,
+        "status": meeting.status,
+        **band,
+        **(await _stage_lanes_of(db, meeting_id)),
+    }
+
+
+@router.get("/meetings/{meeting_id}/band/segments")
+async def get_meeting_band_segments(
+    meeting_id: int,
+    start: float = Query(0.0, ge=0.0),
+    end: float = Query(..., gt=0.0),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    current_user: Member = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """取时间窗内的转录段（点带上一格 → 看这一格）。
+
+    段的归属按**段中点**落在 ``[start, end)`` 判定，避免「带上显示 3 段、
+    点进去是 5 段」。返回的 ``speaker`` 就是识别结果，原样给出。
+    """
+    if end <= start:
+        raise ValidationException("end 必须大于 start")
+    meeting = await _load_meeting_or_404(db, meeting_id)
+    entries = normalize_raw_transcript(meeting.transcript)
+    return segments_in_window(
+        entries,
+        start=start,
+        end=end,
+        limit=limit,
+        offset=offset,
+    )
+
+
+
+
+@router.post("/meetings/{meeting_id}/process")
+async def process_imported_meeting(
+    meeting_id: int,
+    current_user: Member = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """启动「导入录音」的处理流水线（2026-12-06）。
+
+    这**不是**恢复动作（那是 ``/reprocess``，只服务 error 会议），所以**不改**
+    ``evaluate_recovery`` 的契约 —— scheduled 会议在恢复语义里仍然「不可恢复」
+    （既有测试 test_non_error_non_recording_closed 守着这条）。
+
+    守卫：仅创建者可调用；必须已上传录音（``audio_url`` 非空）；
+    原子认领 ``scheduled → processing``，抢不到即 409（防并发重复派发）。
+    """
+    from sqlalchemy import update as sa_update
+
+    from app.services.post_meeting_tasks import post_meeting_process
+
+    meeting = await _load_meeting_or_404(db, meeting_id)
+    if meeting.created_by != current_user.id:
+        raise ForbiddenException("仅创建者可启动处理")
+    if not meeting.audio_url:
+        raise ValidationException("会议还没有录音（audio_url 为空），无法启动处理")
+
+    claim = await db.execute(
+        sa_update(Meeting)
+        .where(Meeting.id == meeting_id, Meeting.status == "scheduled")
+        .values(status="processing")
+    )
+    if getattr(claim, "rowcount", 1) == 0:
+        raise ConflictException(
+            f"会议当前状态是 {meeting.status}，只有刚导入（scheduled）的会议能启动处理",
+            resource="meeting",
+        )
+    await db.commit()
+    post_meeting_process.delay(meeting_id)
+    return {"message": "处理已启动", "meeting_id": meeting_id, "status": "processing"}
 
 
 @router.get("/meetings/{meeting_id}/analytics", response_model=MeetingAnalyticsResponse)

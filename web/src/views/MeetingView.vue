@@ -61,7 +61,7 @@
               <el-icon><Plus /></el-icon> 手动创建
             </el-button>
             <el-button type="success" @click="pasteAnalyzeDialogRef?.open()">
-              <el-icon><Document /></el-icon> 粘贴转录分析
+              <el-icon><Document /></el-icon> 导入录音
             </el-button>
             <el-button type="warning" @click="handleStartLiveCall">
               <el-icon><Microphone /></el-icon> 开始听会
@@ -205,7 +205,7 @@
       :is-mobile="isMobile"
     />
 
-    <!-- 粘贴转录分析对话框 -->
+    <!-- 导入录音对话框 -->
     <PasteAnalyzeDialog ref="pasteAnalyzeDialogRef" @saved="fetchMeetings" />
 
     <!-- 声纹测试对话框 -->

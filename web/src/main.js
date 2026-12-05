@@ -58,6 +58,9 @@ import * as Sentry from '@sentry/vue'
 // 3. mobile-base.css 移动端通用基础（PR #1 新增）
 // 4. nutui-theme.scss NutUI 4 主题变量（PR #2 新增）
 import './assets/variables.css'
+// 2026-12-05: 走纸方向地基（根字号随视口连续缩放 + 应用内丝滑缩放 + 纸面令牌）。
+// 必须排在 variables.css 之后：它要覆盖 html 根字号。
+import './assets/paper-foundation.css'
 import './assets/element-plus-overrides.css'
 import './assets/glass.css'  // v77 P2: 玻璃态工具类 (6 主题自适应 + dark mode 适配)
 import './assets/pet-animations.css'  // v77 P2: DashboardPet 9 个 pet-* keyframes 抽离
