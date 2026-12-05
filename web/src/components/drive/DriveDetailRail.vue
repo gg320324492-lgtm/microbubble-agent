@@ -729,10 +729,8 @@ const extOf = computed(() => {
 })
 const typeAbbr = computed(() => (extOf.value || 'FILE').toUpperCase().slice(0, 4))
 const typeColor = computed(() => TYPE_COLOR[extOf.value] || 'var(--color-text-placeholder)')
-// 2026-12-05: 后端从来没有写过 'processing'（类 20.220：状态字段在说谎），所以这句
-// 提示此前**永远显示「无预览图」**。现契约：pending = 还没有缩略图（待派发 / 生成中）。
-const thumbnailHint = computed(() =>
-  props.file?.thumbnail_status === 'pending' ? '缩略图生成中…' : '无预览图')
+// 2026-12-05: 后端从来没写过 'processing'（类 20.220：状态字段在说谎），此前永远显示「无预览图」；现契约 pending = 还没有缩略图
+const thumbnailHint = computed(() => props.file?.thumbnail_status === 'pending' ? '缩略图生成中…' : '无预览图')
 
 /* ---- 封面 (复用 /thumbnail 签名 URL, 与 FileCard 同源; 图片类直接 inline download) ---- */
 const coverUrl = ref(null)
