@@ -1,0 +1,328 @@
+
+.strip[data-v-1033d9a2] {
+  container-type: inline-size;
+  background: var(--p-paper-raised);
+  border-top: var(--p-hair);
+  border-bottom: var(--p-hair);
+  padding: var(--p-s3) 0;
+}
+.strip__read[data-v-1033d9a2] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--p-s2) var(--p-s4);
+  align-items: center;
+  font-size: var(--p-fs-sm);
+  color: var(--p-ink-2);
+  margin-bottom: var(--p-s3);
+}
+.read[data-v-1033d9a2] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--p-s1);
+  white-space: nowrap;
+}
+.read--strong[data-v-1033d9a2] { color: var(--p-ink); font-weight: 600;
+}
+.read--loss[data-v-1033d9a2] { color: var(--p-loss);
+}
+
+/* 红色只表示不可逆损失：丢分片 / 处理失败 / 裁决与转录不一致 */
+.mark--loss[data-v-1033d9a2] {
+  border: 1.5px solid var(--p-loss);
+  background: var(--p-loss);
+}
+.strip__body[data-v-1033d9a2] {
+  --name-w: 5.5rem;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+  outline: none;
+}
+.strip__body[data-v-1033d9a2]:focus-visible {
+  outline: 2px solid var(--p-mblue);
+  outline-offset: 2px;
+}
+.lane[data-v-1033d9a2] {
+  display: grid;
+  grid-template-columns: var(--name-w) 1fr;
+  align-items: center;
+  gap: var(--p-s2);
+}
+.lane__name[data-v-1033d9a2] {
+  font-size: var(--p-fs-xs);
+  color: var(--p-ink-2);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lane__track[data-v-1033d9a2] {
+  position: relative;
+  height: 0.875rem;
+  background: var(--p-paper-sunk);
+}
+.lane--density .lane__track[data-v-1033d9a2] { height: 0.625rem; background: transparent;
+}
+.lane--gap .lane__track[data-v-1033d9a2] { height: 0.5rem; background: var(--p-paper-sunk);
+}
+.lane__track--more[data-v-1033d9a2] {
+  background-image: repeating-linear-gradient(135deg, var(--p-ink-3) 0 1px, transparent 1px 4px);
+  opacity: 0.5;
+}
+
+/* 格：横条用 left/width，竖条用 top/height（容器查询切换） */
+.cell[data-v-1033d9a2],
+.bar[data-v-1033d9a2],
+.gap[data-v-1033d9a2] {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--t0) * 100%);
+  width: calc((var(--t1) - var(--t0)) * 100%);
+}
+.cell--solid[data-v-1033d9a2] { background: var(--p-mblue);
+}
+.cell[data-v-1033d9a2] {
+  transition: background-color var(--p-d-ink) var(--p-ease);
+}
+.bar[data-v-1033d9a2] {
+  top: auto;
+  height: calc(var(--h) * 100%);
+  background: var(--p-mblue-dilute);
+}
+
+/* 缺口 = 纸上的断口：中性斜线纹理 + 最小 2px 宽。
+   **不用红色** —— 红色只表示不可逆的损失（丢分片 / 处理失败 / 裁决冲突）；
+   「有音频但没转录」是可补的，不是损失。 */
+.gap[data-v-1033d9a2] {
+  background-color: var(--p-paper);
+  background-image: repeating-linear-gradient(135deg, var(--p-ink-3) 0 1px, transparent 1px 3px);
+  min-width: 2px;
+}
+
+/* 游标：必须对齐**轨道**而不是整个容器 —— 轨道右侧才是时间轴，
+   左侧是姓名列。位置按轨道左缘 + 比例算（与 binFromEvent 同一口径）。 */
+.cursor[data-v-1033d9a2] {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--name-w) + var(--p-s2) + var(--t0) * (100% - var(--name-w) - var(--p-s2)));
+  width: 2px;
+  margin-left: -1px;
+  background: var(--p-ink);
+  pointer-events: none;
+}
+.strip__ticks[data-v-1033d9a2] {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--p-s2);
+  padding-left: calc(5.5rem + var(--p-s2));
+  font-size: var(--p-fs-xs);
+  color: var(--p-ink-3);
+}
+
+/* ---- 容器窄：换竖条（时间自上而下）---- */
+@container (max-width: 34rem) {
+.strip__body[data-v-1033d9a2] {
+    flex-direction: row;
+    align-items: stretch;
+    height: min(60vh, 28rem);
+    gap: 3px;
+}
+.lane[data-v-1033d9a2] {
+    display: flex;
+    flex-direction: column;
+    grid-template-columns: none;
+    flex: 1 1 0;
+    min-width: 0;
+    gap: var(--p-s1);
+}
+.lane__name[data-v-1033d9a2] {
+    text-align: center;
+    font-size: var(--p-fs-xs);
+}
+.lane__track[data-v-1033d9a2] {
+    flex: 1 1 auto;
+    width: 100%;
+    height: auto;
+}
+.cell[data-v-1033d9a2],
+  .bar[data-v-1033d9a2],
+  .gap[data-v-1033d9a2] {
+    left: 0;
+    right: 0;
+    width: auto;
+    top: calc(var(--t0) * 100%);
+    height: calc((var(--t1) - var(--t0)) * 100%);
+    bottom: auto;
+}
+  /* 竖条：时间是纵向 ⇒ 密度用**宽度**表达（横条时用高度）。
+     原先这里写 `top:auto; bottom:0; height:calc(var(--h)*100%)`，与上面的纵向定位
+     冲突 ⇒ 69 根柱子全锚在底部互相重叠，糊成一整块蓝（实测截图）。 */
+.bar[data-v-1033d9a2] {
+    right: auto;
+    width: calc(var(--h) * 100%);
+    top: calc(var(--t0) * 100%);
+    height: calc((var(--t1) - var(--t0)) * 100%);
+    bottom: auto;
+}
+.gap[data-v-1033d9a2] { min-width: 0; min-height: 2px;
+}
+.cursor[data-v-1033d9a2] {
+    left: 0;
+    right: 0;
+    width: auto;
+    height: 2px;
+    margin-left: 0;
+    top: calc(var(--t0) * 100%);
+    bottom: auto;
+}
+.strip__ticks[data-v-1033d9a2] {
+    display: none;
+}
+}
+
+.page[data-v-a17f0fc3] {
+  /* 页面自身是容器：三栏的堆叠判据是**这个容器**的宽度，不是屏幕宽度 ——
+     缩放 / 分屏 / 侧栏折叠时两者会脱钩（评审第 9 条的同类问题）。
+     没有这一行，下面的 @container 永远不匹配 ⇒ 窄屏下三栏不堆叠，
+     而溢出被外层壳裁掉，scrollWidth 看不出来（实测 21 格「确认按钮越界」）。 */
+  container-type: inline-size;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.page__head[data-v-a17f0fc3] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--p-s3);
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: var(--p-s4) clamp(var(--p-s3), 2vw, var(--p-s6)) var(--p-s3);
+}
+.head__h1[data-v-a17f0fc3] {
+  font-size: var(--p-fs-h1);
+  font-weight: 600;
+  line-height: 1.2;
+  margin: var(--p-s1) 0 0;
+}
+.head__zoom[data-v-a17f0fc3] {
+  display: inline-flex;
+  gap: var(--p-s1);
+}
+.btn--icon[data-v-a17f0fc3] {
+  padding: var(--p-s1) var(--p-s3);
+  min-height: 2rem;
+  min-width: 2.75rem;
+}
+
+/* 纸带随滚动钉在顶部 */
+.page__strip[data-v-a17f0fc3] {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-inline: clamp(var(--p-s3), 2vw, var(--p-s6));
+  background: var(--p-paper);
+}
+.notice[data-v-a17f0fc3] {
+  margin: 0 clamp(var(--p-s3), 2vw, var(--p-s6)) var(--p-s3);
+  padding: var(--p-s2) var(--p-s3);
+  border: var(--p-border);
+  font-size: var(--p-fs-sm);
+}
+.notice--loss[data-v-a17f0fc3] {
+  border-color: var(--p-loss);
+  background: var(--p-loss-wash);
+  color: var(--p-loss);
+}
+
+/* 三栏：无硬编码宽度 —— 窄容器自动堆叠。
+   最小宽度之和 = 18+26+15rem（列）+ 2×1.5rem（间距）+ 2×2rem（内边距）= 66rem，
+   所以堆叠阈值必须 ≥ 66rem。写 60rem 时，1024@0.8 与 1920@1.5 两格容器正好落在
+   60–66rem 之间 ⇒ 不堆叠又放不下 ⇒ 右侧按钮越界（实测）。
+   列用 minmax(0, …) 而非 minmax(min(100%, Nrem), …)：后者在临界宽度上会算出
+   「每列 100%」⇒ 三列 = 300% 宽，而溢出被外层壳裁掉、scrollWidth 看不出来。 */
+.cols[data-v-a17f0fc3] {
+  display: grid;
+  grid-template-columns: minmax(0, 20rem) minmax(0, 1fr) minmax(0, 16rem);
+  gap: var(--p-s5);
+  padding: var(--p-s5) clamp(var(--p-s3), 2vw, var(--p-s6)) var(--p-s7);
+  align-items: start;
+}
+@container (max-width: 66rem) {
+.cols[data-v-a17f0fc3] { grid-template-columns: minmax(0, 1fr);
+}
+}
+.col__h2[data-v-a17f0fc3] {
+  font-size: var(--p-fs-h2);
+  font-weight: 600;
+  margin: 0 0 var(--p-s3);
+}
+.col__h3[data-v-a17f0fc3] {
+  font-size: var(--p-fs-sm);
+  font-weight: 600;
+  color: var(--p-ink-2);
+  margin: var(--p-s4) 0 var(--p-s2);
+}
+.muted[data-v-a17f0fc3] { color: var(--p-ink-3); font-size: var(--p-fs-sm);
+}
+.minutes__summary[data-v-a17f0fc3] { margin: 0 0 var(--p-s3);
+}
+.minutes__list[data-v-a17f0fc3] { margin: 0; padding-left: 1.1em;
+}
+.minutes__list li[data-v-a17f0fc3] { margin-bottom: var(--p-s2);
+}
+/* 纪要栏与列表同高、各自滚动：保持「一屏」结构，不让长纪要把页面撑到几屏 */
+.col--minutes[data-v-a17f0fc3] {
+  max-height: min(62vh, 40rem);
+  overflow-y: auto;
+  padding-right: var(--p-s2);
+}
+.list__head[data-v-a17f0fc3] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--p-s2);
+  align-items: baseline;
+  justify-content: space-between;
+}
+.list[data-v-a17f0fc3] {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: var(--p-hair);
+  max-height: min(62vh, 40rem);
+  overflow-y: auto;
+}
+.row[data-v-a17f0fc3] {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+  gap: var(--p-s3);
+  align-items: start;
+  padding: var(--p-s3) var(--p-s2);
+  border-bottom: var(--p-hair);
+  cursor: pointer;
+}
+.row[data-v-a17f0fc3]:hover { background: var(--p-mblue-wash);
+}
+.row--active[data-v-a17f0fc3] { background: var(--p-mblue-wash);
+}
+.row[data-v-a17f0fc3]:focus-visible { outline: 2px solid var(--p-mblue); outline-offset: -2px;
+}
+.row__tc[data-v-a17f0fc3] { font-size: var(--p-fs-xs); color: var(--p-ink-3); padding-top: 0.15em;
+}
+.row__text[data-v-a17f0fc3] { line-height: 1.7; overflow-wrap: anywhere;
+}
+.row__spk[data-v-a17f0fc3] { display: inline-flex; align-items: center; gap: var(--p-s1); white-space: nowrap;
+}
+.row__name[data-v-a17f0fc3] { font-size: var(--p-fs-sm); color: var(--p-ink-2);
+}
+.list__more[data-v-a17f0fc3] { margin-top: var(--p-s3); width: 100%;
+}
+.ev[data-v-a17f0fc3] { margin: var(--p-s3) 0; display: grid; grid-template-columns: auto 1fr; gap: var(--p-s1) var(--p-s3);
+}
+.ev dt[data-v-a17f0fc3] { color: var(--p-ink-3); font-size: var(--p-fs-sm);
+}
+.ev dd[data-v-a17f0fc3] { margin: 0;
+}
