@@ -37,12 +37,60 @@ async def test_create_from_auto_expansion_inserts_row():
         assert k.source_type == "auto_expansion"
         assert k.source == "qa-bench:TEST-INSERT-AE001"
         assert k.created_by is None
-        assert k.analysis_status == "done"
+        # 2026-12-05 契约变更：入口只声明 pending，入库五步交给唯一管线
+        # （rag_auto_ingest_service）。原先这里直接写 done ⇒ 这些行永远没有 chunk
+        # （生产实测 179 条 auto_expansion 里 96 条零 chunk）。
+        assert k.analysis_status == "pending"
+        # 管线选行谓词是 `analysis_status='pending' AND storage_mode='kb'`
+        # （_ingestable_rows_clause）。storage_mode 靠 server_default='kb' 落值，
+        # 入口不显式写它 ⇒ 必须验它真的是 kb，否则这行会永远停在 pending 没人认领。
+        assert k.storage_mode == "kb"
+        # quality_score 来自 qa-bench 评分（score/5），与管线算的「分析完整度」语义不同
+        # ⇒ 标记来源，管线见 external 不许覆盖（见 _apply_analysis）。
+        assert k.meta.get("quality_score_source") == "external"
         assert k.quality_score == 1.0
         assert "自动拓展" in k.tags
         assert k.meta.get("qa_id") == "TEST-INSERT-AE001"
         assert k.meta.get("tool_calls")[0]["name"] == "search_knowledge"
         assert k.category == "理论基础"
+        # 清理
+        await db.delete(k)
+        await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_create_from_auto_expansion_is_claimable_by_pipeline():
+    """交接真的成立：新建的行**认领得到**（不是只停在 pending 没人管）。
+
+    类 20.220 的形态是「状态字段看着对、副作用没发生」—— 只断言
+    ``analysis_status == 'pending'`` 无法区分「已交给管线」与「永远卡在 pending」。
+    判据 = 走管线自己的认领语句（``claim_for_ingest``）拿 ``rowcount=1``，
+    且认领后状态推进到 ``ingesting``、重试计数 +1。
+    """
+    from app.services.rag_auto_ingest_service import claim_for_ingest
+
+    async with async_session() as db:
+        svc = KnowledgeService(db)
+        k = await svc.create_from_auto_expansion(
+            qa_id="TEST-CLAIM-AE001",
+            question="臭氧杀菌的机理是什么?",
+            content="臭氧通过氧化细胞膜上的不饱和脂肪酸破坏微生物结构..." * 5,
+            scope="core", score=4, intent="explain_concept",
+        )
+        kid = k.id
+        assert kid is not None
+
+        assert await claim_for_ingest(db, kid) is True, (
+            "新建的 auto_expansion 行认领不到 —— 管线选行谓词与入口写出的字段对不上，"
+            "这行会永远停在 pending（类 20.274 的跑步机）"
+        )
+        await db.refresh(k)
+        assert k.analysis_status == "ingesting"
+        assert (k.meta or {}).get("ingest_attempts") == 1
+
+        # 第二次认领必须失败（认领是单条 UPDATE ... WHERE，数据库保证只有一个赢家）
+        assert await claim_for_ingest(db, kid) is False
+
         # 清理
         await db.delete(k)
         await db.commit()

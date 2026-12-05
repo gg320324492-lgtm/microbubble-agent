@@ -185,11 +185,26 @@ EXPECTED_RENDER_EVIDENCE = {
     #   但**直接在 WenQuanYi 容器里实测 dotW=3.22 (反而更宽)**, 故"字体变宽挤掉
     #   圆点"这个直觉被自己的实测否定; 字体行高/滚动条占位等仍是候选。
     #   已证实的是**元素身份与塌陷机制**, 不是触发它的具体环境因子。
-    "01-chat": "468:223",
-    "02-drive": "476:239",
-    "03-mobile-chat": "468:223",
-    "04-task-trash": "232:103",
-    "05-file-comments": "299:137",
+    # 2026-12-05 同步（commit 316b13358 重录基线时本表漏改，见下方「同一事实两处登记」）
+    #
+    # 【差值】10 张桌面基线（5 页面 × 2 桌面 project）**逐张恒定 −26 字符 / −7 可见元素**，
+    #   移动 3 个 project 不受影响（仍 121:86 / 88:74 等）。实测 10/10 一致，无一例外。
+    #
+    # 【少的什么 —— 已有 git 物证，不是登录页/空白页】
+    #   commit 88071d837「删除『项目动态』死代码（用户确认不再使用）」从 MainLayout.vue
+    #   删掉侧栏底部的「项目动态档案印章卡」（.stamp 块 + 配套 CSS）。
+    #   侧栏在**每个页面**都在 ⇒ 5 个页面同时受影响；窄视口走 MobileLayout 不受影响
+    #   ⇒ 与「桌面全变、窄屏全不变」的实测形状完全吻合。
+    #
+    # 【为什么当时没暴露】
+    #   server-tests-baseline 的 push.paths 只含 app/** tests/** requirements.txt 与
+    #   本 workflow 自身，**不含 web/tests/** ⇒ 316b13358 单独提交时本守卫根本没跑
+    #   （类 20.227 ③：CI 因为「没跑」而显示绿）。要等下一次改 tests/** 或 app/** 才引爆。
+    "01-chat": "442:216",
+    "02-drive": "442:233",
+    "03-mobile-chat": "442:216",
+    "04-task-trash": "206:96",
+    "05-file-comments": "273:130",
     # 窄视口 (mobile-iphone14 390 / mobile-comments 390 / harmonyos-arkweb 720)
     #
     # 2026-12-03 重标定 129:108 → 121:86（commit 1ecc3ed49 同步了基线文件，本表当时漏改）
@@ -217,9 +232,11 @@ EXPECTED_RENDER_EVIDENCE = {
 NARROW_PROJECTS = {"mobile-iphone14", "mobile-comments", "harmonyos-arkweb"}
 
 # 唯一需要按 project 区分的页面 (实测 3 轮稳定, 非抖动)
+# 2026-12-05 同步 316b13358 的重录值（两个 project 同步 −26/−7，差 1 的 DPR/滚动条
+# 差异保持不变 ⇒ 仍是「按 project 分列」而不是抖动）
 PER_PROJECT_EVIDENCE = {
-    ("02-drive", "desktop-chrome"): "468:240",
-    ("02-drive", "desktop-comments"): "468:241",
+    ("02-drive", "desktop-chrome"): "442:233",
+    ("02-drive", "desktop-comments"): "442:234",
 }
 
 
