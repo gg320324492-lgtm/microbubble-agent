@@ -381,6 +381,94 @@ async def test_reprocess_accepts_imported_scheduled_meeting(client, auth_headers
     assert m.status == "processing"
 
 
+def _fake_storage(monkeypatch, *, duration=12.0):
+    """拦掉 MinIO 与 ffprobe：导入端点测试只验守卫与接线。"""
+    import app.services.meeting_audio as ma
+
+    async def fake_upload(file_data, filename, content_type, prefix):
+        return {"object_name": f"recordings/{filename}"}
+
+    async def fake_apply(db, meeting, object_name, *, fallback_bytes=None, caller=""):
+        meeting.audio_url = object_name
+        meeting.media_duration_seconds = int(duration)
+        return duration
+
+    monkeypatch.setattr(ma.file_service, "upload_file", fake_upload)
+    monkeypatch.setattr(ma, "apply_audio_ready", fake_apply)
+
+
+@pytest.mark.asyncio
+async def test_import_audio_accepts_fresh_scheduled_meeting(client, auth_headers, db, test_member, monkeypatch):
+    """导入录音：刚创建、还没有录音的会议可以上传（这是正常业务路径）。"""
+    _fake_storage(monkeypatch)
+    created = await client.post("/api/v1/meetings", json={"title": "导入音频测试"}, headers=auth_headers)
+    assert created.status_code == 201, created.text
+    mid = created.json()["id"]
+
+    res = await client.post(
+        f"/api/v1/meetings/{mid}/import-audio",
+        files={"file": ("01_basics.wav", b"RIFF....WAVEfmt ", "audio/wav")},
+        headers=auth_headers,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["audio_url"], "apply_audio_ready 应写入 audio_url"
+    assert body["size"] == 16
+
+    from sqlalchemy import select
+
+    from app.models.meeting import Meeting
+    m = (await db.execute(select(Meeting).where(Meeting.id == mid))).scalar_one()
+    assert m.total_chunks == 1 and m.last_chunk_index == 0
+
+
+@pytest.mark.asyncio
+async def test_import_audio_rejects_other_members_meeting(client, auth_headers, db, monkeypatch):
+    _fake_storage(monkeypatch)
+    m = await _make_meeting(db, transcript=_entries(("甲", "a", 0.0, 10.0)), audio_url=None,
+                            total_chunks=None, last_chunk_index=None)
+    m.created_by = 999999
+    await db.commit()
+
+    res = await client.post(
+        f"/api/v1/meetings/{m.id}/import-audio",
+        files={"file": ("x.wav", b"RIFF", "audio/wav")},
+        headers=auth_headers,
+    )
+    assert res.status_code == 403, res.text
+
+
+@pytest.mark.asyncio
+async def test_import_audio_rejects_meeting_that_already_has_audio(client, auth_headers, db, monkeypatch):
+    _fake_storage(monkeypatch)
+    m = await _make_meeting(db, transcript=_entries(("甲", "a", 0.0, 10.0)))
+    m.created_by = 1
+    await db.commit()
+
+    res = await client.post(
+        f"/api/v1/meetings/{m.id}/import-audio",
+        files={"file": ("x.wav", b"RIFF", "audio/wav")},
+        headers=auth_headers,
+    )
+    assert res.status_code == 400, res.text
+
+
+@pytest.mark.asyncio
+async def test_upload_audio_still_refuses_scheduled(client, auth_headers, db, monkeypatch):
+    """恢复契约不变：``upload-audio`` 仍拒绝 scheduled（导入走 /import-audio）。"""
+    _fake_storage(monkeypatch)
+    created = await client.post("/api/v1/meetings", json={"title": "上传契约测试"}, headers=auth_headers)
+    assert created.status_code == 201, created.text
+    mid = created.json()["id"]
+
+    res = await client.post(
+        f"/api/v1/meetings/{mid}/upload-audio",
+        files={"file": ("x.wav", b"RIFF", "audio/wav")},
+        headers=auth_headers,
+    )
+    assert res.status_code == 400, res.text
+
+
 @pytest.mark.asyncio
 async def test_reprocess_still_refuses_scheduled(client, auth_headers, db):
     """恢复契约不变：``/reprocess`` 只服务 error 会议，scheduled 一律拒绝。

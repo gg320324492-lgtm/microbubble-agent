@@ -30,7 +30,11 @@
 改为读 ``recording_started_at`` / ``recording_ended_at`` 自己算。
 """
 import logging
+from datetime import datetime, timezone
 from typing import Optional
+
+from app.config import settings
+from app.services.chunked_upload_service import chunked_upload_service
 
 from app.services.audio_metadata import ffprobe_duration_async
 from app.services.faststart import run_faststart
@@ -280,3 +284,78 @@ def clear_audio_state(meeting) -> None:
     meeting.audio_duration = None
     meeting.last_chunk_index = -1
     meeting.total_chunks = 0
+
+
+#: 一次性上传被拒（端点负责转成 HTTPException；服务层不抛 HTTP 异常）。
+class AudioUploadRejected(Exception):
+    def __init__(self, status_code: int, detail: str):
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+async def store_oneshot_upload(
+    db,
+    meeting,
+    *,
+    file_data: bytes,
+    content_type: Optional[str],
+    caller: str,
+) -> dict:
+    """一次性上传的**唯一实现** —— ``upload-audio`` 与 ``import-audio`` 共用。
+
+    为什么抽出来（2026-12-09）：导入录音需要「把音频放进刚创建、还没有录音的会议」，
+    而 ``upload-audio`` 的守卫走恢复矩阵（scheduled ⇒ can_upload=False）。正确做法是
+    给导入流程一个自己的入口，同时**不复制**上传逻辑 —— 否则会出现第二套
+    体积守卫 / 容器嗅探 / 时长探测，迟早漂移（类 20.264）。
+    """
+    if not file_data:
+        raise AudioUploadRejected(400, "文件为空")
+
+    size_mb = len(file_data) / (1024 * 1024)
+    if len(file_data) > settings.MAX_ONESHOT_UPLOAD_BYTES:
+        logger.warning(
+            f"一次性上传体积超限 (会议 {meeting.id}, {caller}): {size_mb:.1f}MB > "
+            f"{settings.MAX_ONESHOT_UPLOAD_BYTES / (1024 * 1024):.0f}MB, 拒绝并要求走分片"
+        )
+        raise AudioUploadRejected(
+            413,
+            f"录音体积 {size_mb:.0f}MB 超过一次性上传上限 "
+            f"{settings.MAX_ONESHOT_UPLOAD_BYTES // (1024 * 1024)}MB。"
+            "请改用分片上传（前端会自动切换），或缩短单次录音时长。",
+        )
+
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    container_ext, container_mime = chunked_upload_service.sniff_audio_container(file_data)
+    filename = f"recording_{meeting.id}_{timestamp}.{container_ext}"
+    upload_result = await file_service.upload_file(
+        file_data=file_data,
+        filename=filename,
+        content_type=content_type or container_mime,
+        prefix="recordings",
+    )
+
+    mark_oneshot_uploaded(meeting)
+    media_dur = await apply_audio_ready(
+        db, meeting, upload_result.get("object_name"),
+        fallback_bytes=file_data, caller=caller,
+    )
+    if media_dur is None or media_dur <= 0:
+        # 拒绝时必须删掉刚写进 MinIO 的对象，否则成了没人认领的孤儿。
+        orphan = upload_result.get("object_name")
+        try:
+            removed = await file_service.delete_objects_async([orphan])
+        except Exception as cleanup_err:  # noqa: BLE001 — 清理失败不改变对用户的答复
+            removed = 0
+            logger.warning(f"一次性上传被拒后清理对象异常 (会议 {meeting.id}): {cleanup_err}")
+        if removed != 1:
+            logger.warning(
+                f"一次性上传被拒但对象未能删除 (会议 {meeting.id}): object={orphan}, "
+                f"removed={removed} —— 需要人工清理"
+            )
+        raise AudioUploadRejected(
+            400, f"录音文件无法解析有效时长 (duration={media_dur})，请换完整录音文件重试"
+        )
+
+    await db.commit()
+    return {"audio_url": meeting.audio_url, "size": len(file_data)}

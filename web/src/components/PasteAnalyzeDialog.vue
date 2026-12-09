@@ -134,7 +134,7 @@ async function start() {
     stage.value = '正在上传录音…'
     const fd = new FormData()
     fd.append('file', file.value)
-    await axios.post(`/api/v1/meetings/${id}/upload-audio`, fd)
+    await axios.post(`/api/v1/meetings/${id}/import-audio`, fd)
 
     stage.value = '正在启动处理…'
     await axios.post(`/api/v1/meetings/${id}/process`)

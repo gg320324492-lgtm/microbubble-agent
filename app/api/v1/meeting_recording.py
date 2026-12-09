@@ -27,6 +27,8 @@ from app.services.meeting_audio import (
     mark_oneshot_uploaded,
     mark_upload_failed,
     probe_duration_after_remux,
+    AudioUploadRejected,
+    store_oneshot_upload,
 )
 
 from app.services.chunked_upload_service import chunked_upload_service
@@ -120,81 +122,55 @@ async def upload_audio(
         )
 
     file_data = await file.read()
-    if len(file_data) == 0:
-        raise HTTPException(status_code=400, detail="文件为空")
-
-    # 2026-09-15 P0 (听会 09-14 事故): 一次性上传的体积守卫。
-    # 事故现场: nginx client_max_body_size=50m 直接 RST 掉 162MB 的请求体,
-    # 浏览器 axios 只抛 "Network Error" —— 用户完全不知道发生了什么, 也不知道该怎么自救。
-    # 现在后端主动给一个 **带明确文案的 413**，前端拿到 detail 就能提示
-    # "录音过大, 正在改用分片上传" 或引导用户重试。
-    size_mb = len(file_data) / (1024 * 1024)
-    if len(file_data) > settings.MAX_ONESHOT_UPLOAD_BYTES:
-        logger.warning(
-            f"一次性上传体积超限 (会议 {meeting_id}): {size_mb:.1f}MB > "
-            f"{settings.MAX_ONESHOT_UPLOAD_BYTES / (1024 * 1024):.0f}MB, 拒绝并要求走分片"
+    try:
+        return await store_oneshot_upload(
+            db, meeting,
+            file_data=file_data,
+            content_type=file.content_type,
+            caller="upload-audio",
         )
+    except AudioUploadRejected as rejected:
+        raise HTTPException(status_code=rejected.status_code, detail=rejected.detail)
+
+
+@router.post("/meetings/{meeting_id}/import-audio")
+async def import_audio(
+    meeting_id: int,
+    file: UploadFile = File(...),
+    current_user: Member = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """导入录音：把音频放进**刚创建、还没有录音**的会议（2026-12-09）。
+
+    与 ``upload-audio`` 的区别只在**守卫**：那里走恢复矩阵（scheduled ⇒ 不允许上传），
+    这里服务的是「导入录音」这条正常业务路径。上传本身走同一个实现
+    ``meeting_audio.store_oneshot_upload``，不复制体积守卫 / 容器嗅探 / 时长探测。
+    """
+    result = await db.execute(select(Meeting).where(Meeting.id == meeting_id))
+    meeting = result.scalar_one_or_none()
+    if not meeting:
+        raise HTTPException(status_code=404, detail="会议不存在")
+    if meeting.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="仅创建者可导入录音")
+    if meeting.status != "scheduled" or meeting.audio_url:
         raise HTTPException(
-            status_code=413,
+            status_code=400,
             detail=(
-                f"录音体积 {size_mb:.0f}MB 超过一次性上传上限 "
-                f"{settings.MAX_ONESHOT_UPLOAD_BYTES // (1024 * 1024)}MB。"
-                "请改用分片上传（前端会自动切换），或缩短单次录音时长。"
+                f"只有刚创建、还没有录音的会议可以导入录音"
+                f"（当前 status={meeting.status}，已有录音={bool(meeting.audio_url)}）"
             ),
         )
 
-    # 上传到 MinIO
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    # 2026-09-15 P0: 按真实容器定扩展名/MIME。原来硬编码 .webm + audio/webm，
-    # 而 iOS Safari 的 MediaRecorder 只会产出 audio/mp4 —— 存成 webm 会让
-    # 会议详情页的 <audio> 在 iOS 上无法回放。
-    container_ext, container_mime = chunked_upload_service.sniff_audio_container(file_data)
-    filename = f"recording_{meeting_id}_{timestamp}.{container_ext}"
-    upload_result = await file_service.upload_file(
-        file_data=file_data,
-        filename=filename,
-        content_type=file.content_type or container_mime,
-        prefix="recordings"
-    )
-
-    # 2026-08-04 P0: 一次性上传视为"整段上传完成 1 块", 避免 completed + last_chunk_index=-1/total_chunks=NULL 的矛盾状态
-    # 2026-12-04 收拢：分片计数器由 meeting_audio 统一写
-    mark_oneshot_uploaded(meeting)
-    # 2026-12-04 底层重写：四字段（audio_url / upload_status /
-    # media_duration_seconds / audio_duration）写入收敛到 apply_audio_ready ——
-    # 端点不再直接碰这些字段。探测顺序（remux → 下载 → ffprobe）与失败策略
-    # 只在 meeting_audio.py 一处实现，不会再现「三处各写各的子集」的漂移。
-    media_dur = await apply_audio_ready(
-        db, meeting, upload_result.get("object_name"),
-        fallback_bytes=file_data, caller="upload-audio",
-    )
-    if media_dur is None or media_dur <= 0:
-        # 2026-12-04: 拒绝时必须把刚写进 MinIO 的对象删掉。
-        # 时长校验只能在对象上传之后做（探测顺序是 remux → 下载 → ffprobe，
-        # 见 meeting_audio.probe_duration_after_remux），所以 400 发生时对象已经落盘；
-        # 不删它就成了没人认领的孤儿。实测 `recordings/90fd805a…webm`（16MB / 998s）
-        # 就是 2026-11-29 会议 285 的一次 upload-audio 被 400 拒绝后留下的，
-        # 会议随后被删除，对象至今无人清理。
-        orphan = upload_result.get("object_name")
-        # 删除失败必须只影响「日志与告警」，不能把给用户的 400 变成 500：
-        # 用户该看到的仍是「这个文件无法解析时长」，清理是服务端自己的事。
-        try:
-            removed = await file_service.delete_objects_async([orphan])
-        except Exception as cleanup_err:  # noqa: BLE001 — 清理失败不改变对用户的答复
-            removed = 0
-            logger.warning(f"一次性上传被拒后清理对象异常 (会议 {meeting_id}): {cleanup_err}")
-        if removed != 1:
-            logger.warning(
-                f"一次性上传被拒但对象未能删除 (会议 {meeting_id}): object={orphan}, "
-                f"removed={removed} —— 需要人工清理"
-            )
-        raise HTTPException(
-            status_code=400,
-            detail=f"录音文件无法解析有效时长 (duration={media_dur})，请换完整录音文件重试",
+    file_data = await file.read()
+    try:
+        return await store_oneshot_upload(
+            db, meeting,
+            file_data=file_data,
+            content_type=file.content_type,
+            caller="import-audio",
         )
-    await db.commit()
-
-    return {"audio_url": meeting.audio_url, "size": len(file_data)}
+    except AudioUploadRejected as rejected:
+        raise HTTPException(status_code=rejected.status_code, detail=rejected.detail)
 
 
 @router.put("/meetings/{meeting_id}/audio-chunk")
