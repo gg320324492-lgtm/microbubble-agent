@@ -384,6 +384,28 @@ async def delete_meeting(
         MeetingSpeakerAdjudication.meeting_id == meeting_id))
     await db.execute(sa_delete(MeetingClusterAdjudication).where(
         MeetingClusterAdjudication.meeting_id == meeting_id))
+    # 2026-12-09: 派生数据必须一起删。实测删掉会议 313 后，
+    # meeting_processing_runs(1) / stages(7) / meeting_chunks(1) 仍留在库里 ——
+    # 这些表的外键在生产的 data-only 恢复里丢过（类 20.256），不能指望 DB 级联；
+    # 不显式删就是永远没人认领的孤儿。
+    from app.models.meeting_chunk import MeetingChunk
+    from app.models.meeting_processing import MeetingProcessingRun, MeetingProcessingStage
+    from app.models.reminder import Reminder
+    from app.models.voiceprint_history import VoiceprintHistory
+
+    run_ids = select(MeetingProcessingRun.id).where(
+        MeetingProcessingRun.meeting_id == meeting_id)
+    await db.execute(sa_delete(MeetingProcessingStage).where(
+        MeetingProcessingStage.run_id.in_(run_ids)))
+    await db.execute(sa_delete(MeetingProcessingRun).where(
+        MeetingProcessingRun.meeting_id == meeting_id))
+    await db.execute(sa_delete(MeetingChunk).where(
+        MeetingChunk.meeting_id == meeting_id))
+    await db.execute(sa_delete(VoiceprintHistory).where(
+        VoiceprintHistory.meeting_id == meeting_id))
+    # 提醒不删，只解除关联（它属于用户，不属于会议）
+    await db.execute(sa_update(Reminder).where(
+        Reminder.meeting_id == meeting_id).values(meeting_id=None))
     await db.delete(meeting)
     await db.commit()
     return {"message": "会议已删除"}

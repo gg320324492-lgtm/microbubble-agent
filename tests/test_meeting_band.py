@@ -494,6 +494,42 @@ async def test_reprocess_still_refuses_scheduled(client, auth_headers, db):
 
 
 @pytest.mark.asyncio
+async def test_delete_meeting_also_removes_derived_rows(client, auth_headers, db):
+    """删会议必须连带删派生数据（runs / stages / chunks）—— 否则留下永久孤儿。
+
+    2026-12-09 实测：删掉测试会议 313 后，`meeting_processing_runs(1)` /
+    `meeting_processing_stages(7)` / `meeting_chunks(1)` 仍留在库里。原因不是端点漏写，
+    而是这些表的外键在生产 data-only 恢复里丢过（类 20.256），DB 级联不可指望。
+    """
+    from datetime import datetime
+
+    from sqlalchemy import select
+
+    from app.models.meeting_chunk import MeetingChunk
+    from app.models.meeting_processing import MeetingProcessingRun, MeetingProcessingStage
+
+    m = await _make_meeting(db, transcript=_entries(("甲", "a", 0.0, 10.0)))
+    run = MeetingProcessingRun(meeting_id=m.id, trigger="initial", overall_status="success",
+                               started_at=datetime(2026, 12, 9, 10, 0))
+    db.add(run)
+    await db.flush()
+    db.add(MeetingProcessingStage(run_id=run.id, stage="transcribing", attempt=1,
+                                  status="success", started_at=datetime(2026, 12, 9, 10, 0)))
+    db.add(MeetingChunk(meeting_id=m.id, chunk_index=0, content="x"))
+    await db.commit()
+
+    res = await client.delete(f"/api/v1/meetings/{m.id}", headers=auth_headers)
+    assert res.status_code == 200, res.text
+
+    assert (await db.execute(select(MeetingProcessingRun).where(
+        MeetingProcessingRun.meeting_id == m.id))).scalars().all() == []
+    assert (await db.execute(select(MeetingProcessingStage).where(
+        MeetingProcessingStage.run_id == run.id))).scalars().all() == []
+    assert (await db.execute(select(MeetingChunk).where(
+        MeetingChunk.meeting_id == m.id))).scalars().all() == []
+
+
+@pytest.mark.asyncio
 async def test_removed_paste_endpoints_are_gone(client, auth_headers):
     """旧粘贴转录流程的两个端点（零调用方）已删除。"""
     for path in ("/api/v1/meetings/detect-speakers", "/api/v1/meetings/analyze-text"):
