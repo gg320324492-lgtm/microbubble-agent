@@ -461,3 +461,156 @@ body {
 .dashboard .dbtn--solid:hover {
   color: #fff !important;
 }
+
+/* ==========================================================================
+   铺开第三批：会议列表（桌面 + 移动）
+   ========================================================================== */
+
+:root:not([data-theme="dark"]) {
+  --el-color-success: #2f6b4f;
+  --el-color-warning: #8a5a1f;
+  --el-color-danger: #a8261c;
+  --el-color-info: #4a5563;
+}
+.el-button--success {
+  background: #2f6b4f !important;
+  border-color: #2f6b4f !important;
+}
+.el-button--warning {
+  background: #8a5a1f !important;
+  border-color: #8a5a1f !important;
+}
+.el-button--danger {
+  background: #a8261c !important;
+  border-color: #a8261c !important;
+}
+
+/* 桌面会议列表 */
+.meeting-view .meeting-list-card,
+.meeting-view .filter-card {
+  background: var(--color-bg-card) !important;
+  border: 1px solid var(--color-border-light) !important;
+  border-radius: var(--radius-md) !important;
+  box-shadow: none !important;
+}
+.meeting-view .meeting-item {
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-lighter);
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.meeting-view .meeting-item:hover {
+  background: var(--color-primary-bg);
+  border-color: var(--color-primary-border);
+}
+.meeting-view .meet-title,
+.meeting-view .meeting-title {
+  font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+.meeting-view .meet-eyebrow,
+.meeting-view .meeting-meta,
+.meeting-view .meeting-summary {
+  color: var(--color-text-secondary);
+}
+.meeting-view .time-day,
+.meeting-view .time-hour,
+.meeting-view .time-month {
+  font-family: var(--font-family-mono);
+  color: var(--color-text-primary);
+}
+.meeting-view .pagination,
+.meeting-view .tab-panel {
+  border-radius: var(--radius-sm);
+}
+
+/* 移动端会议列表 */
+.meeting-card {
+  border-radius: var(--radius-md) !important;
+  border: 1px solid var(--color-border-light) !important;
+  background: var(--color-bg-card) !important;
+  box-shadow: none !important;
+}
+.meeting-card .card-title {
+  font-weight: 600;
+}
+.card-time-block {
+  font-family: var(--font-family-mono);
+  color: var(--color-primary) !important;
+}
+.filter-chip {
+  border-radius: var(--radius-sm) !important;
+  border: 1px solid var(--color-border-light) !important;
+  background: var(--color-bg-card) !important;
+  box-shadow: none !important;
+}
+.filter-chip.active {
+  background: var(--color-primary) !important;
+  border-color: var(--color-primary) !important;
+  color: #fff !important;
+}
+.btn-primary {
+  background: var(--color-primary) !important;
+  border-color: var(--color-primary) !important;
+  color: #fff !important;
+}
+.btn-secondary {
+  background: var(--color-bg-card) !important;
+  border-color: var(--color-border-base) !important;
+  color: var(--color-text-primary) !important;
+}
+
+/* 旧覆盖层用 `:root .el-button--primary:not(...)` 高优先级压青绿 ⇒ 这里用同构选择器反压 */
+html .el-button--primary:not(.is-text):not(.is-link):not(.is-plain) {
+  background-color: #174a9e !important;
+  border-color: #174a9e !important;
+  color: #fff !important;
+}
+html .el-button--primary:not(.is-text):not(.is-link):not(.is-plain):hover {
+  background-color: #123a80 !important;
+  border-color: #123a80 !important;
+}
+html .el-button--success:not(.is-text):not(.is-link):not(.is-plain) {
+  background-color: #2f6b4f !important;
+  border-color: #2f6b4f !important;
+  color: #fff !important;
+}
+html .el-button--success:not(.is-text):not(.is-link):not(.is-plain):hover {
+  background-color: #24553e !important;
+  border-color: #24553e !important;
+}
+html .el-button--warning:not(.is-text):not(.is-link):not(.is-plain) {
+  background-color: #8a5a1f !important;
+  border-color: #8a5a1f !important;
+  color: #fff !important;
+}
+html .el-button--warning:not(.is-text):not(.is-link):not(.is-plain):hover {
+  background-color: #6f4817 !important;
+  border-color: #6f4817 !important;
+}
+
+/* plain 变体：透明底 + 同色描边与文字（原先被实心规则误伤，红底红字不可读） */
+html .el-button.is-plain {
+  background: transparent !important;
+}
+html .el-button--primary.is-plain {
+  color: #174a9e !important;
+  border-color: rgba(23, 74, 158, 0.4) !important;
+}
+html .el-button--success.is-plain {
+  color: #2f6b4f !important;
+  border-color: rgba(47, 107, 79, 0.4) !important;
+}
+html .el-button--warning.is-plain {
+  color: #8a5a1f !important;
+  border-color: rgba(138, 90, 31, 0.4) !important;
+}
+html .el-button--danger.is-plain {
+  color: #a8261c !important;
+  border-color: rgba(168, 38, 28, 0.4) !important;
+}
+html .el-button.is-plain:hover {
+  background: rgba(21, 30, 40, 0.04) !important;
+}
