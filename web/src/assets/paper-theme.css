@@ -614,3 +614,88 @@ html .el-button--danger.is-plain {
 html .el-button.is-plain:hover {
   background: rgba(21, 30, 40, 0.04) !important;
 }
+
+/* ==========================================================================
+   铺开第四批：知识库（列表 / 卡片 / 页签）
+   ========================================================================== */
+
+/* 分段药丸页签：青绿 → 亚甲蓝，等宽编号 */
+.tab-strip {
+  --ts-ink: #151e28 !important;
+  --ts-steel: #4a5563 !important;
+  --ts-fog: #5f6875 !important;
+  --ts-hair: rgba(21, 30, 40, 0.16) !important;
+  --ts-teal: #174a9e !important;
+  --ts-coral: #a8261c !important;
+  --ts-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace !important;
+}
+
+/* 分类 chip / 标签：胶囊 → 2px 直角纸片 */
+.category-chip,
+.tag-chip,
+.category-badge {
+  border-radius: var(--radius-sm) !important;
+  border: 1px solid var(--color-border-light);
+  background: var(--color-bg-secondary) !important;
+  color: var(--color-text-secondary) !important;
+  box-shadow: none !important;
+}
+.category-chip:hover {
+  background: var(--color-primary-bg) !important;
+  color: var(--color-primary) !important;
+  border-color: var(--color-primary-border) !important;
+}
+.category-chip.active,
+.category-chip.is-active {
+  background: var(--color-primary) !important;
+  border-color: var(--color-primary) !important;
+  color: #fff !important;
+}
+
+/* 知识卡片：2px 直角、发丝线、悬停只变边框 */
+.knowledge-card {
+  border-radius: var(--radius-sm) !important;
+  border: 1px solid var(--color-border-light) !important;
+  box-shadow: none !important;
+  background: var(--color-bg-card) !important;
+}
+.knowledge-card:hover,
+.knowledge-card.card-top-result,
+.knowledge-card.card-top-result:hover {
+  border-color: var(--color-primary-border) !important;
+  box-shadow: none !important;
+}
+.card-title {
+  font-weight: 600;
+}
+.card-summary {
+  color: var(--color-text-secondary);
+}
+
+/* 知识库页签容器：胶囊 → 2px 直角；选中项亚甲蓝 */
+.tab-strip,
+.tab-strip .tab-seg,
+.tab-strip [class*="seg"] {
+  border-radius: var(--radius-sm) !important;
+}
+.category-chip.category-active,
+.category-chip.category-active:hover {
+  background: var(--color-primary) !important;
+  border-color: var(--color-primary) !important;
+  color: #fff !important;
+}
+.category-chip.category-active .category-count {
+  color: rgba(255, 255, 255, 0.86) !important;
+}
+/* 分类 chip 的语义底色统一收成纸面，避免一屏多色 */
+.category-chip.category-chip--theory,
+.category-chip.category-chip--method,
+.category-chip.category-chip--standard,
+.category-chip.category-chip--review,
+.category-chip.category-chip--case,
+.category-chip.category-chip--faq,
+.category-chip.category-chip--note,
+.category-chip.category-chip--manual {
+  background: var(--color-bg-secondary) !important;
+  color: var(--color-text-secondary) !important;
+}
