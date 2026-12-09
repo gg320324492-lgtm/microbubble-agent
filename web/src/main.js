@@ -69,6 +69,8 @@ import './assets/mobile-base.css'
 import './assets/mobile-glass.css'  // 2026-08-31 移动端「液态毛玻璃」设计系统 (mg-* tokens + 极光 + 玻璃卡片 + 胶囊 TabBar)
 import './assets/mobile-dark-overrides.css'  // W68 路线 C: 移动端暗色模式精修（<=1023px + [data-theme=dark]）
 import './assets/nutui-theme.scss'
+// 2026-12-09: 走纸皮肤（必须最后加载，覆盖 Element Plus / NutUI / 外壳 token）
+import './assets/paper-theme.css'
 // v28 step 35: MathJax CHTML 样式通过 index.html <link> 引入（CDN），
 // mathjax-full 没自带 dist css 文件
 // ElMessage / ElMessageBox 是 JS 服务调用，unplugin-vue-components 无法检测模板中的使用，需手动导入 CSS

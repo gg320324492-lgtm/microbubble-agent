@@ -1,0 +1,463 @@
+/* ==========================================================================
+   paper-theme.css — 走纸方向的全站皮肤（2026-12-09 铺开第一步）
+   --------------------------------------------------------------------------
+   做法：**改令牌层，不逐页打补丁**。把现役「珊瑚橙 + 圆角卡片 + 阴影」的全局
+   token 整体重映射到走纸语言（纸 / 蓝黑墨 / 亚甲蓝 / 2px 直角 / 发丝线 /
+   等宽数字），Element Plus、NutUI、以及外壳（MainLayout）的 --dg-* 一并对齐。
+   页面级细化在后续迭代里逐屏做；这一层保证**所有页面先统一**。
+
+   纪律：
+   - 只改视觉令牌与通用组件外观，不改任何布局与交互。
+   - 发丝线仍用 1px；圆角 2px（面板 3px）。
+   - 唯一红 #A8261C 只表示不可逆损失（由页面自行使用，这里只映射 danger）。
+   - 本文件必须**最后加载**（main.js 里排在 nutui-theme.scss 之后），
+     否则会被 element-plus-overrides.css 的 !important 与既有主题覆盖。
+   ========================================================================== */
+
+:root:not([data-theme="dark"]) {
+  /* ---- 主色：亚甲蓝（水处理实验室显色剂）---- */
+  --color-primary: #174a9e;
+  --color-primary-light: #5e8fd6;
+  --color-primary-dark: #123a80;
+  --color-primary-bg: #dde7f6;
+  --color-primary-border: rgba(23, 74, 158, 0.22);
+  --color-primary-alpha-10: rgba(23, 74, 158, 0.1);
+  --color-primary-alpha-20: rgba(23, 74, 158, 0.2);
+  --color-primary-alpha-30: rgba(23, 74, 158, 0.3);
+  --color-primary-rgb: 23, 74, 158;
+  --color-primary-light-rgb: 94, 143, 214;
+
+  /* ---- 纸（底色）与墨（文字）---- */
+  --color-bg-page: #f4f2ea;
+  --color-bg-card: #fbf9f3;
+  --color-bg-elevated: #fbf9f3;
+  --color-bg-light: #f1efe6;
+  --color-bg-secondary: #e8e5d9;
+  --color-bg-hover: #eeece2;
+  --color-bg-sidebar: #efece3;
+  --color-bg-tag: #e8e5d9;
+  --color-bg-warm: #f1efe6;
+  --color-bg-card-rgb: 251, 249, 243;
+
+  --color-text-primary: #151e28;
+  --color-text-regular: #333d49;
+  --color-text-secondary: #4a5563;
+  --color-text-secondary-rgb: 74, 85, 99;
+  --color-text-placeholder: #5f6875;
+  --color-text-disabled: #8a919b;
+
+  --color-border-base: rgba(21, 30, 40, 0.16);
+  --color-border-light: rgba(21, 30, 40, 0.1);
+  --color-border-lighter: rgba(21, 30, 40, 0.06);
+  --color-border-dark: rgba(21, 30, 40, 0.26);
+
+  /* ---- 形状：读数不是物件，一律小圆角；不用投影 ---- */
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 3px;
+  --radius-xl: 3px;
+  --radius-full: 9999px;
+
+  --shadow-xs: 0 1px 0 rgba(21, 30, 40, 0.04);
+  --shadow-sm: 0 1px 2px rgba(21, 30, 40, 0.06);
+  --shadow-md: 0 2px 6px rgba(21, 30, 40, 0.08);
+  --shadow-lg: 0 6px 18px rgba(21, 30, 40, 0.1);
+  --shadow-primary: 0 2px 8px rgba(23, 74, 158, 0.18);
+  --shadow-glow: 0 2px 10px rgba(23, 74, 158, 0.14);
+  --shadow-sidebar: none;
+
+  /* ---- 字体：中文系统栈；数字等宽由 .num / 表格承担 ---- */
+  --font-family-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas,
+    'DejaVu Sans Mono', monospace;
+
+  /* ---- Element Plus 对齐 ---- */
+  --el-color-primary: #174a9e;
+  --el-color-primary-light-3: #5e8fd6;
+  --el-color-primary-light-5: #8fb0e2;
+  --el-color-primary-light-7: #bfd2ef;
+  --el-color-primary-light-8: #d7e2f6;
+  --el-color-primary-light-9: #eaf0fa;
+  --el-color-primary-dark-2: #123a80;
+  --el-bg-color: #fbf9f3;
+  --el-bg-color-page: #f4f2ea;
+  --el-bg-color-overlay: #fbf9f3;
+  --el-text-color-primary: #151e28;
+  --el-text-color-regular: #333d49;
+  --el-text-color-secondary: #4a5563;
+  --el-text-color-placeholder: #5f6875;
+  --el-text-color-disabled: #8a919b;
+  --el-border-color: rgba(21, 30, 40, 0.16);
+  --el-border-color-light: rgba(21, 30, 40, 0.1);
+  --el-border-color-lighter: rgba(21, 30, 40, 0.06);
+  --el-border-color-extra-light: rgba(21, 30, 40, 0.04);
+  --el-border-color-dark: rgba(21, 30, 40, 0.26);
+  --el-border-radius-base: 2px;
+  --el-border-radius-small: 2px;
+  --el-border-radius-round: 2px;
+  --el-box-shadow-light: 0 1px 2px rgba(21, 30, 40, 0.06);
+  --el-fill-color-blank: #fbf9f3;
+  --el-fill-color-light: #efede4;
+  --el-fill-color-lighter: #f4f2ea;
+  --el-disabled-bg-color: #e8e5d9;
+
+  /* ---- NutUI 对齐（移动端）---- */
+  --nut-primary-color: #174a9e;
+  --nut-primary-color-end: #5e8fd6;
+  --nut-primary-color-pressed: #123a80;
+  --nut-primary-disabled-color: #8fb0e2;
+  --nut-title-color: #151e28;
+  --nut-title-color2: #333d49;
+  --nut-content-color: #4a5563;
+  --nut-sub-color: #5f6875;
+  --nut-disable-color: #8a919b;
+  --nut-background-color: #f4f2ea;
+  --nut-background-color2: #efede4;
+  --nut-background-color3: #fbf9f3;
+  --nut-border-color: rgba(21, 30, 40, 0.16);
+}
+
+/* ---- 外壳（MainLayout）的 --dg-* 皮肤 → 走纸 ---- */
+.aside,
+.header,
+.mobile-drawer-root {
+  --dg-chrome: #efece3;
+  --dg-card: #fbf9f3;
+  --dg-ink: #151e28;
+  --dg-steel: #4a5563;
+  --dg-fog: #5f6875;
+  --dg-hair: rgba(21, 30, 40, 0.16);
+  --dg-teal: #174a9e;
+  --dg-teal-soft: #dde7f6;
+  --dg-coral: #a8261c;
+  --dg-coral-soft: #f3dfdc;
+  --dg-shadow: rgba(21, 30, 40, 0.12);
+  --dg-hover: rgba(23, 74, 158, 0.07);
+  --dg-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
+}
+
+/* ---- 页面底色与字体 ---- */
+body {
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+  font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI',
+    'Noto Sans CJK SC', 'Helvetica Neue', Arial, sans-serif;
+}
+
+/* ---- 通用组件：去掉胶囊感与投影，用发丝线 ---- */
+.el-card {
+  border-radius: var(--radius-md) !important;
+  border: 1px solid var(--color-border-light) !important;
+  box-shadow: none !important;
+  background: var(--color-bg-card);
+}
+.el-button {
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+}
+.el-button--primary {
+  background: var(--color-primary) !important;
+  border-color: var(--color-primary) !important;
+}
+.el-button--primary:hover {
+  background: var(--color-primary-dark) !important;
+  border-color: var(--color-primary-dark) !important;
+}
+.el-input__wrapper,
+.el-textarea__inner,
+.el-select__wrapper {
+  border-radius: var(--radius-sm) !important;
+  box-shadow: 0 0 0 1px var(--color-border-base) inset !important;
+  background: var(--color-bg-card) !important;
+}
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 2px var(--color-primary-alpha-30) inset !important;
+}
+.el-dialog,
+.el-message-box,
+.el-drawer {
+  border-radius: var(--radius-lg) !important;
+  border: 1px solid var(--color-border-light);
+}
+.el-table th.el-table__cell {
+  background: var(--color-bg-secondary);
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+.el-table td.el-table__cell,
+.el-table th.el-table__cell {
+  border-bottom-color: var(--color-border-lighter);
+}
+.el-tag {
+  border-radius: var(--radius-sm);
+}
+.el-pagination button,
+.el-pager li {
+  border-radius: var(--radius-sm);
+}
+.el-tabs__item {
+  font-weight: 500;
+}
+
+/* 玻璃态在纸面上会糊掉发丝线与文字，统一改为实底 */
+.glass,
+.glass-sm,
+.glass-lg {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: var(--color-bg-card) !important;
+  border: 1px solid var(--color-border-light);
+}
+
+/* 移动端：纸张底色压掉旧的渐变/毛玻璃 */
+.mobile-main,
+.mobile-drawer-body {
+  background: var(--color-bg-page);
+}
+
+/* ---- 暗色主题：深墨纸（保持可用，不与浅色冲突）---- */
+[data-theme="dark"] {
+  --color-primary: #6f9de0;
+  --color-primary-light: #8fb0e2;
+  --color-primary-dark: #4a7cc4;
+  --color-primary-bg: #1c2740;
+  --color-primary-border: rgba(111, 157, 224, 0.28);
+  --color-primary-alpha-10: rgba(111, 157, 224, 0.12);
+  --color-primary-alpha-20: rgba(111, 157, 224, 0.22);
+  --color-primary-alpha-30: rgba(111, 157, 224, 0.32);
+  --color-primary-rgb: 111, 157, 224;
+  --color-bg-page: #10151b;
+  --color-bg-card: #171d25;
+  --color-bg-elevated: #171d25;
+  --color-bg-light: #1c232c;
+  --color-bg-secondary: #222a34;
+  --color-bg-hover: #1f2731;
+  --color-bg-sidebar: #131920;
+  --color-bg-tag: #222a34;
+  --color-bg-warm: #1c232c;
+  --color-bg-card-rgb: 23, 29, 37;
+  --color-text-primary: #e9edf2;
+  --color-text-regular: #cfd6de;
+  --color-text-secondary: #a4aeba;
+  --color-text-secondary-rgb: 164, 174, 186;
+  --color-text-placeholder: #8a95a3;
+  --color-text-disabled: #5f6875;
+  --color-border-base: rgba(233, 237, 242, 0.18);
+  --color-border-light: rgba(233, 237, 242, 0.12);
+  --color-border-lighter: rgba(233, 237, 242, 0.07);
+  --color-border-dark: rgba(233, 237, 242, 0.3);
+  --el-bg-color: #171d25;
+  --el-bg-color-page: #10151b;
+  --el-bg-color-overlay: #171d25;
+  --el-text-color-primary: #e9edf2;
+  --el-text-color-regular: #cfd6de;
+  --el-text-color-secondary: #a4aeba;
+  --el-border-color: rgba(233, 237, 242, 0.18);
+  --el-border-color-light: rgba(233, 237, 242, 0.12);
+  --el-border-color-lighter: rgba(233, 237, 242, 0.07);
+  --nut-background-color: #10151b;
+  --nut-background-color2: #171d25;
+  --nut-background-color3: #1c232c;
+  --nut-title-color: #e9edf2;
+  --nut-content-color: #cfd6de;
+  --nut-sub-color: #a4aeba;
+}
+
+/* ==========================================================================
+   铺开第二批：移动端 --mg-* 令牌 + 仪表盘局部硬编码
+   --------------------------------------------------------------------------
+   移动端原先整套是「紫→粉渐变 + 毛玻璃」，令牌在 mobile-glass.css 里；
+   仪表盘（桌面/移动）另有局部硬编码的青色数字、绿色草地、宠物位。
+   这些不经过全局 token，必须在这里显式覆盖。
+   ========================================================================== */
+
+:root:not([data-theme="dark"]) {
+  --mg-primary: #174a9e;
+  --mg-primary-2: #5e8fd6;
+  --mg-primary-3: #5e8fd6;
+  --mg-gradient: #174a9e;
+  --mg-gradient-btn: #174a9e;
+  --mg-gradient-bubble: #174a9e;
+  --mg-gradient-soft: #dde7f6;
+  --mg-on-primary: #ffffff;
+  --mg-primary-shadow: none;
+  --mg-glass-bg: #fbf9f3;
+  --mg-glass-bg-strong: #fbf9f3;
+  --mg-glass-border: rgba(21, 30, 40, 0.12);
+  --mg-glass-blur: 0px;
+  --mg-shadow: none;
+  --mg-shadow-sm: none;
+  --mg-shadow-lg: none;
+  --mg-text-faint: #5f6875;
+  --mg-success: #2f6b4f;
+  --mg-success-soft: #e7efe9;
+  --mg-warning: #8a5a1f;
+  --mg-warning-soft: #f3ead9;
+  --mg-danger: #a8261c;
+  --mg-danger-soft: #f3dfdc;
+  --mg-info: #174a9e;
+  --mg-info-soft: #dde7f6;
+  --mg-tint: rgba(23, 74, 158, 0.1);
+  --mg-aurora-1: transparent;
+  --mg-aurora-2: transparent;
+  --mg-aurora-3: transparent;
+}
+
+/* 移动端：去掉极光与毛玻璃，回到纸面 */
+.mg-page {
+  background: var(--color-bg-page) !important;
+}
+.mg-glass,
+.mg-glass-strong,
+.mg-btn-glass,
+.mg-input,
+.mg-page-header,
+.mobile-tabbar,
+.mg-tabbar {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: var(--color-bg-card) !important;
+  border: 1px solid var(--color-border-light) !important;
+  box-shadow: none !important;
+}
+
+/* 移动端仪表盘：欢迎卡由品牌渐变改为纸面题头 */
+.welcome-card {
+  background: var(--color-bg-card) !important;
+  color: var(--color-text-primary) !important;
+  border: 1px solid var(--color-border-light) !important;
+  border-radius: var(--radius-md) !important;
+  box-shadow: none !important;
+}
+.welcome-card .greeting {
+  font-weight: 600;
+}
+.welcome-icon {
+  color: var(--color-primary) !important;
+  opacity: 0.85;
+}
+.quick-grid {
+  background: var(--color-bg-card) !important;
+  border: 1px solid var(--color-border-light) !important;
+  box-shadow: none !important;
+  border-radius: var(--radius-md) !important;
+}
+.quick-item:active {
+  transform: none;
+  background: var(--color-bg-hover);
+}
+.quick-icon {
+  background: var(--color-bg-secondary) !important;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-sm) !important;
+}
+.quick-icon .s,
+.quick-icon--chat svg,
+.quick-icon--task svg,
+.quick-icon--meeting svg,
+.quick-icon--knowledge svg,
+.quick-icon--me svg {
+  color: var(--color-primary) !important;
+}
+.stat-card {
+  background: var(--color-bg-card) !important;
+  border: 1px solid var(--color-border-light) !important;
+  box-shadow: none !important;
+  border-radius: var(--radius-md) !important;
+}
+.stat-num {
+  font-family: var(--font-family-mono) !important;
+  color: var(--color-text-primary) !important;
+}
+.stat-success .stat-num,
+.stat-warning .stat-num,
+.stat-danger .stat-num {
+  color: var(--color-text-primary) !important;
+}
+.section-title {
+  color: var(--color-text-primary);
+}
+.recent-section .task-item,
+.recent-list > * {
+  border-radius: var(--radius-sm) !important;
+  box-shadow: none !important;
+}
+
+/* 桌面仪表盘：hero 由「草地 + 宠物」改为纸面题头；数字走等宽与亚甲蓝 */
+.dashboard .hero {
+  background: var(--color-bg-card) !important;
+  border: 1px solid var(--color-border-light) !important;
+  border-radius: var(--radius-md) !important;
+  box-shadow: none !important;
+}
+.dashboard .hero-ground,
+.dashboard .hero-pets {
+  display: none !important;
+}
+.dashboard .hero-greeting {
+  font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI',
+    'Noto Sans CJK SC', 'Helvetica Neue', Arial, sans-serif !important;
+  font-weight: 600 !important;
+  color: var(--color-text-primary) !important;
+}
+.dashboard .card {
+  background: var(--color-bg-card) !important;
+  border-color: var(--color-border-light) !important;
+  box-shadow: none !important;
+}
+.dashboard .card-title {
+  font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif !important;
+  font-weight: 600 !important;
+}
+.dashboard .kpi-big,
+.dashboard .kpi-ring .n,
+.dashboard .card-count {
+  font-family: var(--font-family-mono) !important;
+  color: var(--color-primary) !important;
+}
+.dashboard .kpi-ring .n.hot {
+  color: var(--color-text-primary) !important;
+}
+.dashboard .dbtn--solid {
+  background: var(--color-primary) !important;
+  border-color: var(--color-primary) !important;
+  border-radius: var(--radius-sm) !important;
+}
+/* 外壳 --dg-* 覆盖必须压过组件内声明 */
+.aside,
+.header,
+.mobile-drawer-root {
+  --dg-teal: #174a9e !important;
+  --dg-teal-soft: #dde7f6 !important;
+  --dg-coral: #a8261c !important;
+  --dg-hair: rgba(21, 30, 40, 0.16) !important;
+  --dg-chrome: #efece3 !important;
+  --dg-card: #fbf9f3 !important;
+  --dg-ink: #151e28 !important;
+  --dg-fog: #5f6875 !important;
+}
+
+/* 底部 TabBar：NutUI 的 .nut-tabbar 自身是 position:fixed + top:0/bottom:0，
+   会被撑成整屏（实测 390×844），文字因此落在页面中间。钉回浮动容器内部。 */
+.mg-tabbar .nut-tabbar {
+  position: absolute !important;
+  inset: 0 !important;
+  height: 100% !important;
+}
+
+/* 仪表盘局部变量（组件内自建的一套 --teal/--paper/--ink）→ 走纸语言 */
+.dashboard {
+  --paper: #fbf9f3;
+  --ink: #151e28;
+  --teal: #174a9e;
+  --teal-soft: #5e8fd6;
+  --line: rgba(21, 30, 40, 0.16);
+  --line-dash: rgba(21, 30, 40, 0.14);
+  --muted: #5f6875;
+}
+.dashboard .dbtn--solid {
+  color: #fff !important;
+}
+.dashboard .dbtn--solid:hover {
+  color: #fff !important;
+}
