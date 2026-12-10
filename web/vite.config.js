@@ -1,13 +1,13 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { resolve } from 'path'
-import { execSync } from 'child_process'
+import { execSync, execFileSync } from 'child_process'
 import Components from 'unplugin-vue-components/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import NutUIResolver from '@nutui/nutui/dist/resolver'
 // SOURCE_INPUTS 清单 + BUILD_ID sha256 算法的单一真源 (与 pre-commit 两段式校验共用,
 // 严禁再写第二份) — 见 web/scripts/build-id.mjs 顶部说明。
-import { SOURCE_INPUTS, deriveSourceTreeHash } from './scripts/build-id.mjs'
+import { SOURCE_INPUTS, TIMESTAMP_PATHSPEC_EXCLUDES, deriveSourceTreeHash } from './scripts/build-id.mjs'
 
 // ============================================================
 // 2026-10-07 [DEPLOY-DETERM / R-5] BUILD_TIMESTAMP / BUILD_ID 派生根治 (类 20.133)
@@ -77,6 +77,25 @@ const WEB_ROOT = __dirname
 // 提取原因: pre-commit 钩子必须按**同一份**清单与算法从暂存区重算 BUILD_ID 与
 // dist 内嵌 id 比对 (stale dist 硬校验) —— 两处各写一份 = 漂移 = 校验形同虚设。
 // 本文件只 import 消费; 改清单/算法一律改 build-id.mjs。
+
+// git 调用 (argv 数组版): pathspec 里含 `*`，**绝不能过 shell**（会被展开成实际路径）。
+function gitArgvOrDie(args) {
+  try {
+    return execFileSync('git', args, {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      encoding: 'utf-8',
+      cwd: WEB_ROOT,
+    }).trim()
+  } catch (err) {
+    throw new Error(
+      `[vite] 构建标识派生失败: \`git ${args.join(' ')}\` 执行失败 (${String(err.message).split('\n')[0]})。\n` +
+      '[vite] 按类 20.133 (W100 构建确定性纪律) fail-loud: 无 .git / 非 git 检出 / ' +
+      'PATH 缺 git / 浅克隆缺源路径历史时, 构建必须显式失败, ' +
+      '禁止静默退回随机或进程态标识产出 dist。' +
+      '修复: 在完整 git 仓库内运行 npm run build。'
+    )
+  }
+}
 
 // git 调用: 任何失败 → throw (fail-loud)。禁止在这里加兜底值。
 function gitOrDie(cmd) {
@@ -163,7 +182,13 @@ if (HAS_ENV_BUILD_TIMESTAMP) {
   )
   BUILD_TIMESTAMP = 'no-git-dev'
 } else {
-  BUILD_TIMESTAMP = gitOrDie(`git log -1 --format=%cI -- ${SOURCE_INPUTS.join(' ')}`)
+  // exclude pathspec 必须与 BUILD_ID 的 isNonBuildInput 判据一致 —— 否则「只改测试」
+  // 的提交也会推进 path-log 时间 → banner 变 → 全 dist 级联重命名（2026-12-11 修复）。
+  BUILD_TIMESTAMP = gitArgvOrDie([
+    'log', '-1', '--format=%cI', '--',
+    ...SOURCE_INPUTS,
+    ...TIMESTAMP_PATHSPEC_EXCLUDES,
+  ])
   if (!BUILD_TIMESTAMP) {
     // 源输入路径在可见历史里无提交 —— 典型场景: actions/checkout 默认 depth=1 浅克隆,
     // tip 是 dist-only / docs-only / workflow-only 提交 (这些都不在 SOURCE_INPUTS 里)。

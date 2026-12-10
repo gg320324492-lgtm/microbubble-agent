@@ -60,6 +60,26 @@ export function isNonBuildInput(relPath) {
   return false
 }
 
+// BUILD_TIMESTAMP 的 git path-log 排除项 —— **必须与 isNonBuildInput 的判据一一对应**。
+//
+// 为什么需要 (2026-12-10 W100 缺口, 318 补测试实战):
+//   BUILD_ID 走 collectSourceFiles, 测试文件被 isNonBuildInput 过滤, 内容不变 → BUILD_ID 不变;
+//   但 BUILD_TIMESTAMP 走 `git log -1 --format=%cI -- src ...` 的 **path-log**,
+//   `src` 是目录 pathspec, 只改 __tests__/*.test.js 的提交同样命中 ⇒ 时间被推进
+//   ⇒ banner 变 ⇒ 全 dist 级联重命名 (实测 198 个文件)。
+//   即「内容哈希过滤了测试, 时间 path-log 没过滤」—— 同一份判据必须同时作用于两条派生。
+//
+// 用法: `git log -1 --format=%cI -- <SOURCE_INPUTS> <TIMESTAMP_PATHSPEC_EXCLUDES>`
+//   调用方用 argv 数组 + execFileSync (不过 shell), 避免 `*` 被 shell 展开成别的路径。
+export const TIMESTAMP_PATHSPEC_EXCLUDES = [
+  ':(exclude)**/__tests__/**',
+  ':(exclude)**/*.test.*',
+  ':(exclude)**/*.spec.*',
+  ':(exclude)**/.DS_Store',
+  ':(exclude)**/Thumbs.db',
+  ':(exclude)**/desktop.ini',
+]
+
 function collectSourceFiles(absDir, relBase, out) {
   // readdirSync(...).sort(): 默认 UTF-16 码元序, 与 locale 无关 → 跨机器顺序稳定
   for (const name of readdirSync(absDir).sort()) {
