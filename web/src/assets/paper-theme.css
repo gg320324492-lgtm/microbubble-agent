@@ -700,6 +700,445 @@ html .el-button.is-plain:hover {
   color: var(--color-text-secondary) !important;
 }
 
+/* ==========================================================================
+   铺开第五批：智能对话（桌面 + 移动）
+   --------------------------------------------------------------------------
+   对话页自带一套「研究档案」配色（墨青 #0e766e + 珊瑚 #ef7256 + 冷纸
+   #f4f6f4/#fdfefc），由三层组成：组件里直接写 var(--raw-*) 的引用、
+   chatview-global.css 里带 !important 的字面量、以及 .chat-immersive 上的
+   --dossier-* 局部变量。最底层的改法是**在对话页根节点作用域内重映射
+   这批原始令牌**（CSS 自定义属性按子树级联，所有 var() 引用一次性换色），
+   再对不走变量的字面量做少量覆盖；不逐组件、不逐规则打补丁。
+   令牌去向：墨青→亚甲蓝；珊瑚→亚甲蓝（唯一红只留给不可逆损失）；
+   冷纸→走纸纸面；18/20/999px 胶囊→2px 直角；硬投影→无。
+   ========================================================================== */
+
+/* ---- 1. 亮色：对话子树内重映射原始令牌 ---- */
+html:not([data-theme="dark"]) .chat-immersive,
+html:not([data-theme="dark"]) .mobile-chat-root {
+  --dossier-line: rgba(21, 30, 40, 0.16);
+  --dossier-card: #fbf9f3;
+  --dossier-paper: #f4f2ea;
+
+  --raw-0e766e: #174a9e;   /* 墨青（主强调）→ 亚甲蓝 */
+  --raw-12968b: #123a80;
+  --raw-198e83: #174a9e;
+  --raw-17a897: #5e8fd6;
+  --raw-35c2a4: #5e8fd6;   /* 亮青（暗色强调）→ 亮亚甲蓝 */
+  --raw-43d4b6: #8fb0e2;
+  --raw-ef7256: #174a9e;   /* 珊瑚 → 亚甲蓝（保留红给损失语义） */
+  --raw-ff8a6b: #5e8fd6;
+
+  --raw-16232a: #151e28;   /* 墨 */
+  --raw-172126: #151e28;
+  --raw-eef4f2: #fbf9f3;   /* 墨底上的字 → 纸色 */
+
+  --raw-fdfefc: #fbf9f3;   /* 冷白卡 → 纸卡 */
+  --raw-fbfcfb: #fbf9f3;
+  --raw-f4f6f4: #f4f2ea;   /* 冷纸 → 纸 */
+  --raw-f8f6f3: #eeece2;   /* hover 纸 */
+  --raw-fff5f2: #dde7f6;   /* 珊瑚 tint → 主色 tint */
+  --raw-c0c4cc: #8a919b;
+
+  /* 语义色收进走纸色系（组件用 var(--color-danger) 等，一次换掉） */
+  --color-danger: #a8261c;
+  --color-danger-bg: #f3dfdc;
+  --color-success: #2f6b4f;
+  --color-success-bg: #e7efe9;
+  --color-warning: #8a5a1f;
+  --color-warning-bg: #f3ead9;
+}
+
+/* ---- 2. 暗色：只重映射青绿/珊瑚系，其余保持深墨纸 ---- */
+html[data-theme="dark"] .chat-immersive,
+html[data-theme="dark"] .mobile-chat-root {
+  --dossier-line: rgba(233, 237, 242, 0.18);
+  --dossier-card: #171d25;
+  --dossier-paper: #10151b;
+
+  --raw-0e766e: #4a7cc4;
+  --raw-12968b: #4a7cc4;
+  --raw-198e83: #6f9de0;
+  --raw-17a897: #6f9de0;
+  --raw-35c2a4: #8fb0e2;
+  --raw-43d4b6: #8fb0e2;
+  --raw-ef7256: #8fb0e2;
+  --raw-ff8a6b: #8fb0e2;
+
+  --color-danger: #d97a6f;
+  --color-danger-bg: rgba(168, 38, 28, 0.22);
+  --color-success: #7fb79a;
+  --color-success-bg: rgba(47, 107, 79, 0.22);
+  --color-warning: #d4a76a;
+  --color-warning-bg: rgba(138, 90, 31, 0.22);
+}
+
+/* ---- 3. 桌面外壳：冷纸 → 纸，18px → 3px，去投影 ---- */
+html .chat-immersive {
+  background: var(--color-bg-page) !important;
+  border-radius: var(--radius-lg) !important;
+  box-shadow: none !important;
+}
+html[data-theme="dark"] .chat-immersive {
+  background: var(--color-bg-page) !important;
+}
+html .chat-immersive .chat-header {
+  background: var(--color-bg-card) !important;
+  border: none !important;
+  border-bottom: 1px solid var(--color-border-light) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html .chat-immersive .cites-head {
+  border-bottom: 1px solid var(--dossier-line) !important;
+}
+
+/* ---- 4. 输入区：24px 胶囊 + 1.5px 墨框 → 2px 直角 + 发丝线 ---- */
+html .chat-immersive .input-core {
+  background: var(--color-bg-card) !important;
+  border: 1px solid var(--color-border-base) !important;
+  border-radius: var(--radius-md) !important;
+  box-shadow: none !important;
+}
+html .chat-immersive .input-core:focus-within {
+  border-color: var(--color-primary) !important;
+  box-shadow: 0 0 0 2px var(--color-primary-alpha-10) !important;
+}
+html .chat-immersive .input-attachment-preview .iap-image,
+html .chat-immersive .input-attachment-preview .iap-file {
+  border: 1px solid var(--color-border-light) !important;
+  border-radius: var(--radius-sm) !important;
+}
+html .chat-immersive .chat-attached-docs-block {
+  background: var(--color-bg-warm) !important;
+  border: 1px solid var(--color-border-light) !important;
+  border-radius: var(--radius-md) !important;
+}
+
+/* ---- 5. 发送/停止/工具按钮：珊瑚渐变 → 主色实底，胶囊 → 直角 ---- */
+html .chat-immersive .send-btn,
+html .chat-immersive .send-btn-pill {
+  background: var(--color-primary) !important;
+  background-image: none !important;
+  border-radius: var(--radius-sm) !important;
+  box-shadow: none !important;
+  color: #fff !important;
+}
+html .chat-immersive .send-btn-pill:hover:not(:disabled) {
+  background: var(--color-primary-dark) !important;
+  box-shadow: none !important;
+}
+html .chat-immersive .stop-btn-pill {
+  border-radius: var(--radius-sm) !important;
+  box-shadow: none !important;
+}
+html .chat-immersive .plus-trigger,
+html .chat-immersive .voice-trigger {
+  border-radius: var(--radius-sm) !important;
+}
+html .chat-immersive .plus-trigger {
+  background: var(--color-bg-secondary) !important;
+  border: 1px solid var(--color-border-light) !important;
+}
+html .chat-immersive .jump-to-top,
+html .chat-immersive .jump-to-bottom {
+  border-radius: var(--radius-sm) !important;
+  box-shadow: none !important;
+}
+html .chat-immersive .quick-btn {
+  border-radius: var(--radius-sm) !important;
+}
+
+/* ---- 6. 思考模式切换：青绿渐变实心 → 亚甲蓝实心，药丸 → 直角 ---- */
+html .chat-immersive .thinking-mode-switch,
+html .chat-immersive .mode-option {
+  border-radius: var(--radius-sm) !important;
+}
+html .chat-immersive .thinking-mode-switch .mode-option.active,
+html .chat-immersive .mode-option.active {
+  background: var(--color-primary) !important;
+  background-image: none !important;
+  border-radius: var(--radius-sm) !important;
+  box-shadow: none !important;
+  color: #fff !important;
+}
+html .chat-immersive .mode-badge {
+  border-radius: var(--radius-sm) !important;
+}
+html .chat-immersive .mode-badge.mode-deep {
+  border-color: var(--color-border-dark) !important;
+  color: var(--color-text-primary) !important;
+}
+
+/* ---- 7. 头部搜索与侧栏开关：描边胶囊 → 2px，青绿 hover → 亚甲蓝 ---- */
+html .chat-immersive .header-search-pill {
+  border-radius: var(--radius-sm) !important;
+}
+html .chat-immersive .header-search-pill:focus-within {
+  border-color: var(--color-primary) !important;
+}
+html .chat-immersive .header-search-pill .hsp-nav,
+html .chat-immersive .header-search-pill .hsp-kbd {
+  border-radius: var(--radius-sm) !important;
+}
+html .chat-immersive .header-search-pill .hsp-nav:hover {
+  border-color: var(--color-primary) !important;
+  color: var(--color-primary) !important;
+}
+html .chat-immersive #chat-header-search-toggle,
+html .chat-immersive .rail-toggle-btn {
+  border-radius: var(--radius-sm) !important;
+}
+html .chat-immersive #chat-header-search-toggle:hover,
+html .chat-immersive #chat-header-search-toggle:focus-visible,
+html .chat-immersive .rail-toggle-btn:hover,
+html .chat-immersive .rail-toggle-btn:focus-visible {
+  border-color: var(--color-primary) !important;
+  color: var(--color-primary) !important;
+  background: var(--color-primary-alpha-10) !important;
+}
+html .chat-immersive .websearch-flag {
+  border: 1px dashed var(--color-primary-border) !important;
+  border-radius: var(--radius-sm) !important;
+  background: var(--color-primary-alpha-10) !important;
+}
+
+/* ---- 8. 会话侧栏：条目 10px → 2px；选中 = 纸卡 + 主色左线 ---- */
+html .chat-immersive .session-sidebar {
+  border-right: 1px solid var(--color-border-light) !important;
+}
+html .chat-immersive .session-sidebar .session-item {
+  border-radius: var(--radius-sm) !important;
+}
+html .chat-immersive .session-sidebar .session-item:hover {
+  background: var(--color-bg-hover) !important;
+}
+html .chat-immersive .session-sidebar .session-item.active,
+html .chat-immersive .session-sidebar .session-item.selected {
+  background: var(--color-bg-card) !important;
+  border: 1px solid var(--color-border-base) !important;
+  border-left: 2px solid var(--color-primary) !important;
+}
+html .chat-immersive .session-sidebar .sidebar-search .el-input__wrapper,
+html .chat-immersive .session-sidebar .sidebar-search input {
+  border-bottom: 1px solid var(--color-border-base) !important;
+}
+html .chat-immersive .session-sidebar .sidebar-search .el-input__wrapper.is-focus {
+  border-bottom-color: var(--color-primary) !important;
+}
+html .chat-immersive .session-sidebar .batch-action-btn {
+  border: 1px dashed var(--color-border-base) !important;
+  border-radius: var(--radius-sm) !important;
+}
+html .chat-immersive .session-sidebar .batch-action-btn:hover {
+  border-color: var(--color-primary) !important;
+  color: var(--color-primary) !important;
+}
+
+/* ---- 9. 消息气泡：18px 圆角 → 2px；墨实底保字色纸；去悬停投影 ---- */
+html .chat-immersive .bubble {
+  border-radius: var(--radius-md) !important;
+}
+html .chat-immersive .user-bubble {
+  border-radius: var(--radius-md) !important;
+}
+html .chat-immersive .bot-bubble:hover {
+  box-shadow: none !important;
+  transform: none !important;
+}
+html .chat-immersive .bot-avatar,
+html .chat-immersive .bot-msg-avatar,
+html .chat-immersive .hero-avatar {
+  border-radius: var(--radius-sm) !important;
+  box-shadow: none !important;
+}
+html .chat-immersive .dossier-entry-head {
+  border-bottom: 1px solid var(--color-border-light);
+}
+
+/* ---- 10. 工具面板 / 引用面板 / 追问 / 反馈 / 事件徽章 ---- */
+html .chat-immersive .input-tool-panel {
+  border: 1px solid var(--color-border-base) !important;
+  border-radius: var(--radius-md) !important;
+  box-shadow: none !important;
+}
+html .chat-immersive .input-tool-panel::before {
+  color: var(--color-primary) !important;
+}
+html .chat-immersive .itp-icon {
+  border: 1px dashed var(--color-primary-border) !important;
+  border-radius: var(--radius-sm) !important;
+  color: var(--color-primary) !important;
+}
+html .chat-immersive .itp-action {
+  border: 1px solid var(--color-primary-border) !important;
+  border-radius: var(--radius-sm) !important;
+  color: var(--color-primary) !important;
+}
+html .chat-immersive .itp-header {
+  border-bottom: 1px dashed var(--color-border-light) !important;
+}
+html .chat-immersive .cp-knowledge-item.clickable:hover {
+  background: var(--color-primary-alpha-10) !important;
+}
+html .chat-immersive .cp-summary {
+  background: var(--color-bg-warm) !important;
+}
+html .chat-immersive .followup-chips .chip {
+  background: var(--color-bg-secondary) !important;
+  border: 1px solid var(--color-border-light) !important;
+  border-radius: var(--radius-sm) !important;
+}
+html .chat-immersive .followup-chips .chip:hover {
+  background: var(--color-primary-alpha-10) !important;
+  border-color: var(--color-primary-border) !important;
+}
+html .chat-immersive .fb-btn:hover:not(:disabled) {
+  background: var(--color-primary-alpha-10) !important;
+}
+html .chat-immersive .fb-btn.active {
+  background: var(--color-primary-alpha-20) !important;
+  color: var(--color-primary) !important;
+}
+html .chat-immersive .event-badge {
+  border-radius: var(--radius-sm) !important;
+}
+html .chat-immersive .event-badge-synthesis,
+html .chat-immersive .event-badge-retry,
+html .chat-immersive .event-badge-critique,
+html .chat-immersive .event-badge-compressed {
+  background: var(--color-bg-secondary) !important;
+  border-color: var(--color-border-light) !important;
+  color: var(--color-text-secondary) !important;
+}
+html .chat-immersive .thinking-capsule {
+  border-radius: var(--radius-sm) !important;
+}
+html .chat-immersive .trace-pill {
+  border-radius: var(--radius-sm) !important;
+}
+
+/* ---- 11. 外壳导航轨（对话壳同款）---- */
+html .nav-rail {
+  box-shadow: none !important;
+}
+html .nav-rail .brand-icon {
+  border-radius: var(--radius-md) !important;
+  box-shadow: none !important;
+}
+
+/* ---- 12. 移动端对话 ---- */
+html .mobile-chat-header {
+  background: var(--color-bg-card) !important;
+  border-bottom: 1px solid var(--color-border-light) !important;
+}
+html .mobile-input-bar {
+  background: var(--color-bg-card) !important;
+  border: 1px solid var(--color-border-light) !important;
+  border-radius: var(--radius-md) !important;
+  box-shadow: none !important;
+}
+html .mobile-input-bar.is-expanded {
+  border-radius: var(--radius-lg) !important;
+}
+html .mobile-input-bar .plus-panel {
+  background: var(--color-bg-card) !important;
+  border: 1px solid var(--color-border-light) !important;
+  border-radius: var(--radius-md) !important;
+}
+html .mobile-chat-root .bubble {
+  border-radius: var(--radius-md) !important;
+}
+html .mobile-chat-root .bubble-user {
+  border-radius: var(--radius-md) !important;
+  box-shadow: none !important;
+}
+html .mobile-chat-root .bubble-assistant {
+  border-radius: var(--radius-md) !important;
+  border: 1px solid var(--color-border-light) !important;
+  box-shadow: none !important;
+}
+html .mobile-chat-root .bubble-avatar {
+  border-radius: var(--radius-sm) !important;
+  box-shadow: none !important;
+}
+html .mobile-chat-root .tts-btn {
+  border-radius: var(--radius-sm) !important;
+}
+html .mobile-chat-root .status-dot {
+  background: var(--color-success) !important;
+}
+/* 欢迎区：胶囊快捷按钮与圆形头像 → 纸卡 + 2px/3px 直角 */
+html .mobile-chat-root .quick-btn {
+  border-radius: var(--radius-sm) !important;
+  border: 1px solid var(--color-border-light) !important;
+  background: var(--color-bg-card) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html .mobile-chat-root .hero-avatar {
+  border-radius: var(--radius-md) !important;
+  border: 1px solid var(--color-border-light) !important;
+  box-shadow: none !important;
+}
+/* 输入区内件：圆形 + / 发送 / 停止 → 2px；输入框胶囊 → 2px */
+html .mobile-chat-root .plus-btn,
+html .mobile-chat-root .send-btn,
+html .mobile-chat-root .stop-btn {
+  border-radius: var(--radius-sm) !important;
+}
+html .mobile-chat-root .input-textarea {
+  border-radius: var(--radius-sm) !important;
+  border: 1px solid var(--color-border-light) !important;
+  background: var(--color-bg-card) !important;
+}
+html .mobile-chat-root .plus-panel,
+html .mobile-chat-root .attachment-tag,
+html .mobile-chat-root .plus-item {
+  border-radius: var(--radius-sm) !important;
+}
+html .action-sheet-panel {
+  background: var(--color-bg-card) !important;
+  border: 1px solid var(--color-border-light) !important;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0 !important;
+}
+html .action-sheet-panel .action-item {
+  border-radius: var(--radius-sm) !important;
+}
+
+/* 移动端会话抽屉：深紫玻璃 → 纸侧栏（局部 --mgsd-* 令牌一并换） */
+html .session-drawer-root .session-drawer-body {
+  --mgsd-fg: #151e28;
+  --mgsd-fg-soft: #4a5563;
+  --mgsd-fg-faint: #5f6875;
+  --mgsd-border: rgba(21, 30, 40, 0.16);
+  --mgsd-item-active: rgba(23, 74, 158, 0.1);
+  background: #efece3 !important;
+  color: #151e28 !important;
+  border-right: 1px solid rgba(21, 30, 40, 0.16) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html .session-drawer-root .session-drawer-body .archive-tab {
+  border-radius: var(--radius-sm) !important;
+}
+html .session-drawer-root .session-drawer-body .session-item {
+  border-radius: var(--radius-sm) !important;
+}
+html[data-theme="dark"] .session-drawer-root .session-drawer-body {
+  --mgsd-fg: #e9edf2;
+  --mgsd-fg-soft: #cfd6de;
+  --mgsd-fg-faint: #a4aeba;
+  --mgsd-border: rgba(233, 237, 242, 0.18);
+  --mgsd-item-active: rgba(111, 157, 224, 0.12);
+  background: #131920 !important;
+  color: #e9edf2 !important;
+  border-right-color: rgba(233, 237, 242, 0.18) !important;
+}
+
 /* danger 实心按钮：补白字与悬停/禁用态（此前只有底色，文字仍是红色 ⇒ 红底红字不可读） */
 html .el-button--danger:not(.is-text):not(.is-link):not(.is-plain) {
   background-color: #a8261c !important;
