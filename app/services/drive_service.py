@@ -1155,45 +1155,6 @@ class DriveService:
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
-    # ==========================================================================
-    # 存储统计 (PR2.5 用)
-    # ==========================================================================
-
-    async def storage_stats(self, current_user_id: int) -> dict:
-        """当前用户的 drive 存储统计
-
-        PR2.1 仅返 file_count + 按 visibility 分组 (Knowledge 表无 file_size 列,
-        总占用需 PR2.5 引入 file_size 列 + 异步遍历 MinIO).
-        """
-        stmt = select(
-            func.count(Knowledge.id).label("file_count"),
-        ).where(
-            Knowledge.storage_mode == "drive",
-            Knowledge.created_by == current_user_id,
-            Knowledge.deleted_at.is_(None),
-        )
-
-        # PG 没有 file_size 列在 Knowledge (只有 file_type, file_name, file_path)
-        # 实际计算文件大小需遍历 MinIO list_objects, PR2.5 引入 metric 列 (count only for now)
-        row = (await self.db.execute(stmt)).first()
-
-        # 按 visibility 分组
-        by_visibility = await self.db.execute(
-            select(Knowledge.visibility, func.count(Knowledge.id))
-            .where(
-                Knowledge.storage_mode == "drive",
-                Knowledge.created_by == current_user_id,
-                Knowledge.deleted_at.is_(None),
-            )
-            .group_by(Knowledge.visibility)
-        )
-        vis_counts = {row[0]: row[1] for row in by_visibility}
-
-        return {
-            "file_count": row.file_count if row else 0,
-            "by_visibility": vis_counts,
-            "active": True,
-        }
 
     # ==========================================================================
     # PR2.7 分享链接 + 下载计数
@@ -2536,4 +2497,3 @@ class DriveService:
             "is_over_quota": used > quota,
             "updated_at": user.drive_quota_updated_at.isoformat() if user.drive_quota_updated_at else None,
         }
-

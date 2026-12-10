@@ -400,37 +400,3 @@ async def test_non_owner_update_file_returns_none(alice_bob_folders):
         )
         assert result is not None
         assert result.title == "alice_renamed_ok"
-
-
-@pytest.mark.asyncio
-async def test_storage_stats_basic(alice_bob_folders):
-    """storage_stats 返回 file_count + by_visibility 分布
-
-    2026-09 单一团队空间: 'private' 入参在 create_file 收口点被强制改写 team,
-    本 test 的 3 个文件全部落 team, private 分组应为 0 (新数据不再产生 private)。
-    """
-    factory = alice_bob_folders["factory"]
-    alice = alice_bob_folders["alice"]
-
-    async with factory() as session:
-        svc = DriveService(session)
-        # alice 创建 3 个 (1 名义 private → 强制 team + 2 team)
-        await svc.create_file(
-            title="drive_test_stat_p",
-            file_path="d/p.txt", file_name="p.txt", file_type=".txt", file_size=10,
-            owner_id=alice.id, visibility="private",
-        )
-        for i in range(2):
-            await svc.create_file(
-                title=f"drive_test_stat_t_{i}",
-                file_path=f"d/t{i}.txt", file_name=f"t{i}.txt", file_type=".txt",
-                file_size=20 + i, owner_id=alice.id, visibility="team",
-            )
-        await session.commit()
-
-    async with factory() as session:
-        svc = DriveService(session)
-        stats = await svc.storage_stats(current_user_id=alice.id)
-        assert stats["file_count"] >= 3
-        assert stats["by_visibility"].get("private", 0) == 0
-        assert stats["by_visibility"].get("team", 0) >= 3

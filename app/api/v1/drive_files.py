@@ -8,7 +8,6 @@
   DELETE /api/v1/drive/files/{id}     → 软删
   POST   /api/v1/drive/files/{id}/restore → 恢复 (3 天保留期内)
   POST   /api/v1/drive/files/{id}/extract-to-kb → 升级到公共知识库
-  GET    /api/v1/drive/storage-stats  → 容量统计 (per member)
   GET    /api/v1/drive/files/{id}/preview → 预览元信息 (image/pdf/text, 60s Redis 缓存) [v2 PR8e]
   GET    /api/v1/drive/files/{id}/thumbnail → 缩略图 URL
 
@@ -135,12 +134,6 @@ class DriveFileUpdate(BaseModel):
 
 class ExtractToKBRequest(BaseModel):
     target_visibility: str = "team"  # team | public (不能 private)
-
-
-class StorageStatsResponse(BaseModel):
-    file_count: int
-    by_visibility: dict
-    active: bool = True
 
 
 # === v2 PR5 Schemas: 配额 + 分片 + 缩略图 ===
@@ -1136,17 +1129,6 @@ async def batch_update_files_visibility(
 
 
 # === 容量统计 ===
-
-@router.get("/storage-stats", response_model=StorageStatsResponse)
-async def get_storage_stats(
-    db: AsyncSession = Depends(get_db),
-    current_user: Member = Depends(get_current_user),
-):
-    """当前用户的 drive 存储统计 (file_count + by_visibility)"""
-    svc = DriveService(db)
-    stats = await svc.storage_stats(current_user_id=current_user.id)
-    return StorageStatsResponse(**stats)
-
 
 # ==========================================================================
 # 下载 (PR2.6)
