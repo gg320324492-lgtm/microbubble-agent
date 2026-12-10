@@ -8,8 +8,9 @@ W77 第 1 批 B-2 + W78 B-1 派工产物 (W83 B-2 P1-1 统一):
 
 范畴:
 - 统一 iOS / Android 双端 TTS 缓存 store (W77 B-2 tts_cache.py + W78 B-1 ios_tts_cache.py 合并)
-- 复用 app/services/android_tts_mainplay.py (B+D 渐进式主拍接入)
-- 复用 app/services/web_speech_fallback.py (Web Speech API 降级)
+- 注: 2026-12-10 已删除 android_tts_* / ios_tts_* / tts_mainplay_pipeline /
+  web_speech_fallback（生产零接线，均被本模块 + app/voice/tts.py 取代）；
+  TTSCacheStore 是现役唯一 API
 - 不动老路径 (audio_processor.py / tts.py)
 - 缓存命中率监控 + AudioFocusRequest.PAUSE 实战
 - W83 B-2 P1-1: 删除 ios_tts_cache.py, 全部归入本模块, TTSCacheStore 为跨平台统一 API
@@ -259,8 +260,8 @@ class TTSCacheStore:
 class TTSCache(TTSCacheStore):
     """W77 B-2 (Android) 兼容别名 — 已 deprecated, 但保留避免破坏 import.
 
-    W83 B-2 P1-1 派工依据: android_tts_mainplay.py 第 45 行 import 已迁移到 TTSCacheStore,
-    本别名仅防御性保留. 后续 W84 batch 清理.
+    W83 B-2 P1-1 派工依据: 原 android_tts_mainplay.py 的 import 已迁移到 TTSCacheStore;
+    该模块已于 2026-12-10 删除，本别名仅为历史 import 兼容保留（当前无调用方）。
     """
 
     def __init__(self) -> None:

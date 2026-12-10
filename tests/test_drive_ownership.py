@@ -5,7 +5,6 @@
    knowledge_versions/drive_file_versions/file_requests/agent_traces/chat_sessions)
 2. 转移后行的归属列真变成 anchor
 3. ValueError 守卫: member==anchor / member 不存在 / anchor 不存在
-4. member_cleanup.list_member_referencing_rows 只读普查 + blocking_refs 过滤
 
 DB: 走 conftest 测试库 (2026-09-12 迁移, 原误走生产库), 与 test_folder_service.py 同款
 fixture (UUID 唯一化 + replica role 清理)。
@@ -27,7 +26,6 @@ from app.models.drive_file_version import DriveFileVersion
 from app.models.agent_trace import AgentTrace
 from app.models.chat_history import ChatSession
 from app.services.drive_ownership import reassign_member_rows
-from app.services.member_cleanup import list_member_referencing_rows, blocking_refs
 
 
 def _mk_member(username: str) -> Member:
@@ -174,21 +172,3 @@ async def test_reassign_guard_nonexistent_anchor(ghost_anchor):
             await reassign_member_rows(
                 session, member_id=ghost.id, anchor_id=999_999_999,
             )
-
-
-@pytest.mark.asyncio
-async def test_census_and_blocking_refs(ghost_anchor):
-    """普查: ghost 名下各表行数正确, blocking_refs 含 RESTRICT 的 folders"""
-    factory = ghost_anchor["factory"]
-    ghost = ghost_anchor["ghost"]
-    async with factory() as session:
-        census = await list_member_referencing_rows(session, ghost.id)
-        assert census["folders.owner_id"] >= 1
-        assert census["knowledge.created_by"] >= 1
-        assert census["agent_traces.user_id"] >= 1
-        blockers = blocking_refs(census)
-        assert "folders.owner_id" in blockers, "folders RESTRICT 必须算阻塞"
-        assert "knowledge.created_by" in blockers, "knowledge NO ACTION 必须算阻塞"
-        # CASCADE 表 (chat_sessions) 不阻塞, 不应出现在 blockers
-        assert "chat_sessions.user_id" not in blockers
-        assert "activity_events.actor_id" not in blockers  # SET NULL 不阻塞

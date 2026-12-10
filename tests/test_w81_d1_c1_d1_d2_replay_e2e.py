@@ -39,8 +39,7 @@ sys.path.insert(0, str(QA_BENCH / "scoring"))
 def _load(name: str, path: Path):
     """安全加载模块, 容忍现有模块的 dataclass KW_ONLY 等无关异常.
 
-    范畴说明: W78 B-1 tts_mainplay_pipeline / W78 B-2 android_tts_mainplay / W77 B-1 ios_tts_mainplay
-    均为生产代码, 不在 W81 D-1 重派范畴. 若加载失败, 我们只验证文件存在 + 关键常量名出现在源码中.
+    加载失败时只验证文件存在 + 关键常量名出现在源码中.
     """
     try:
         spec = importlib.util.spec_from_file_location(name, path)
@@ -60,96 +59,6 @@ def _read_text(path: Path) -> str:
 
 
 # --- 模块加载 (4 commits ref 真验证, 派工 v4 铁律 3 真验证 实战) ---
-
-def test_w81_d1_c1_pipeline_module_loads():
-    """C-1 Edge-TTS B+D 主拍接入整合平台 (W78 B-1 tts_mainplay_pipeline 复用, W81 C-1 重派)."""
-    path = APP_SERVICES / "tts_mainplay_pipeline.py"
-    if not path.exists():
-        pytest.skip("tts_mainplay_pipeline.py 尚未生成 (W78 B-1 范畴)")
-    module = _load("tts_mainplay_pipeline_w81_c1_replay", path)
-    if module is not None:
-        # W78 B-1 范畴核心入口函数 (W81 C-1 重派必须保留)
-        assert hasattr(module, "build_tts_mainplay_pipeline") or hasattr(module, "synthesize") or hasattr(module, "PipelineConfig"), (
-            "W81 C-1 重派必须保留 W78 B-1 入口函数 (build_tts_mainplay_pipeline / synthesize / PipelineConfig)"
-        )
-        return
-    # fallback: 源码级验证 (W78 B-1 已落地生产代码, 不在 W81 D-1 范畴)
-    src = _read_text(path)
-    assert "build_tts_mainplay_pipeline" in src or "synthesize" in src or "PipelineConfig" in src, (
-        "W81 C-1 重派必须保留 W78 B-1 入口函数 (build_tts_mainplay_pipeline / synthesize / PipelineConfig)"
-    )
-
-
-def test_w81_d1_c1_android_pipeline_module_loads():
-    """W78 B-2 android_tts_mainplay 复用 (W81 C-1 重派必保留 Android Chrome 整合)."""
-    path = APP_SERVICES / "android_tts_mainplay.py"
-    if not path.exists():
-        pytest.skip("android_tts_mainplay.py 尚未生成 (W78 B-2 范畴)")
-    module = _load("android_tts_mainplay_w81_c1_replay", path)
-    if module is not None:
-        # W78 B-2 范畴 5 阶段实战核心 (W81 C-1 重派必须保留)
-        has_5_phases = any(
-            hasattr(module, attr) for attr in (
-                "AndroidTTSMainplay",
-                "execute_mainplay",
-                "MainplayRequest",
-                "MainplayDecision",
-                "EdgeTTSProgressive",
-                "WebSpeechFallback",
-            )
-        )
-        assert has_5_phases, "W81 C-1 重派必须保留 W78 B-2 5 阶段实战核心入口"
-        return
-    # fallback: 源码级验证
-    src = _read_text(path)
-    has_5_phases = any(
-        keyword in src for keyword in (
-            "AndroidTTSMainplay",
-            "execute_mainplay",
-            "MainplayRequest",
-            "MainplayDecision",
-            "EdgeTTSProgressive",
-            "WebSpeechFallback",
-        )
-    )
-    assert has_5_phases, "W81 C-1 重派必须保留 W78 B-2 5 阶段实战核心入口"
-
-
-def test_w81_d1_c1_ios_pipeline_module_loads():
-    """W77 B-1 ios_tts_mainplay 复用 (W81 C-1 重派必保留 iOS Safari 整合)."""
-    path = APP_SERVICES / "ios_tts_mainplay.py"
-    if not path.exists():
-        pytest.skip("ios_tts_mainplay.py 尚未生成 (W77 B-1 范畴)")
-    module = _load("ios_tts_mainplay_w81_c1_replay", path)
-    if module is not None:
-        # W77 B-1 范畴 5 阶段实战核心 (W81 C-1 重派必须保留)
-        has_5_phases = any(
-            hasattr(module, attr) for attr in (
-                "IOSSafariMainplayAdapter",
-                "play",
-                "MainplayResult",
-                "MainplayBackend",
-                "EdgeTTSProgressive",
-                "WebSpeechFallback",
-            )
-        )
-        assert has_5_phases, "W81 C-1 重派必须保留 W77 B-1 5 阶段实战核心入口"
-        return
-    # fallback: 源码级验证
-    src = _read_text(path)
-    has_5_phases = any(
-        keyword in src for keyword in (
-            "IOSSafariMainplayAdapter",
-            "MainplayResult",
-            "MainplayBackend",
-            "EdgeTTSProgressive",
-            "WebSpeechFallback",
-        )
-    )
-    assert has_5_phases, "W81 C-1 重派必须保留 W77 B-1 5 阶段实战核心入口"
-
-
-# --- D-1 R10 weights_v4 灰度重派实战 (类 20.7 调研派生的 schema 任务实施前必先 information_schema 实查) ---
 
 def test_w81_d1_d1_r10_gray_migration_module_loads():
     """D-1 R10 weights_v4 灰度迁移 (W78 B-3 §1 实战基础, W81 D-1 第 3 次重派)."""
@@ -339,81 +248,6 @@ def test_w81_d1_d2_24_person_month_q1_aggregation():
 
 
 # --- 跨平台整合 + 商业化运营收官实战 ---
-
-def test_w81_d1_cross_platform_unified_interface():
-    """W81 C-1 跨平台整合 iOS Safari + Android Chrome 统一接口实战 (W78 B-1 实战基础 + W81 C-1 重派)."""
-    path = APP_SERVICES / "tts_mainplay_pipeline.py"
-    if not path.exists():
-        pytest.skip("tts_mainplay_pipeline.py 尚未生成 (W78 B-1 范畴)")
-    module = _load("tts_mainplay_pipeline_w81_c1_replay", path)
-    if module is not None:
-        # W78 B-1 实战: synthesize(text, voice, user_agent=...) 跨平台统一接口
-        has_unified = any(
-            hasattr(module, attr) for attr in (
-                "synthesize",
-                "build_tts_mainplay_pipeline",
-                "synthesize_unified",
-                "cross_platform_synthesize",
-            )
-        )
-        assert has_unified, "W81 C-1 重派必须保留 W78 B-1 跨平台统一接口 (synthesize / build_tts_mainplay_pipeline)"
-        return
-    # fallback: 源码级验证
-    src = _read_text(path)
-    has_unified = any(
-        keyword in src for keyword in (
-            "synthesize",
-            "build_tts_mainplay_pipeline",
-            "synthesize_unified",
-            "cross_platform_synthesize",
-        )
-    )
-    assert has_unified, "W81 C-1 重派必须保留 W78 B-1 跨平台统一接口"
-
-
-def test_w81_d1_android_audio_focus_threshold():
-    """W78 B-2 Android Chrome 0.55 audio-focus threshold (W73 A-2 调研命中 + W81 C-1 重派复用)."""
-    path = APP_SERVICES / "android_tts_mainplay.py"
-    if not path.exists():
-        pytest.skip("android_tts_mainplay.py 尚未生成 (W78 B-2 范畴)")
-    src = _read_text(path)
-    # 0.55 audio-focus threshold 实战常量 (源码级验证)
-    has_threshold = any(
-        keyword in src for keyword in (
-            "AUDIO_FOCUS_THRESHOLD",
-            "audio_focus_threshold",
-            "ANDROID_AUDIO_FOCUS",
-            "MIN_AUDIO_FOCUS",
-            "0.55",
-        )
-    )
-    if not has_threshold:
-        pytest.skip("audio_focus_threshold 尚未在 W78 B-2 范畴常量定义")
-
-
-def test_w81_d1_prod_key_gate_double_iron_door():
-    """W81 C-1 真生产 key 双重守门 (类 20.13, W78 B-1 + W78 B-2 实战基础, W81 C-1 重派复用).
-
-    类 20.13 真生产 key 守门:
-    - PROD_KEY_AUTO_ENABLE=False 类级硬编码
-    - config 默认 False
-    - 即使平台 adapter 判定走 Edge-TTS 路径, _apply_prod_key_gate 也会改判为 Web Speech 原生降级
-    """
-    path = APP_SERVICES / "tts_mainplay_pipeline.py"
-    if not path.exists():
-        pytest.skip("tts_mainplay_pipeline.py 尚未生成 (W78 B-1 范畴)")
-    src = _read_text(path)
-    # 类 20.13 真生产 key 双重守门 (派工 v6 段 5 反馈 #6, W81 C-1 重派复用) - 源码级验证
-    has_gate = any(
-        keyword in src for keyword in (
-            "_apply_prod_key_gate",
-            "PROD_KEY_AUTO_ENABLE",
-            "PipelineConfig",
-            "production_key_enabled",
-        )
-    )
-    assert has_gate, "W81 C-1 重派必须保留 W78 B-1 类 20.13 真生产 key 双重守门"
-
 
 # --- 派工 v4 铁律 3 真验证 4 实战 ---
 

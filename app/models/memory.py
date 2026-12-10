@@ -5,7 +5,8 @@
 - 建表: `alembic/versions/004_add_memory_table.py` (2026-05)，向量维度改 1024 见 `030`
 - 现有数据的 `source_session` 全是 `wechat_wwd…` —— **企业微信已于 2026-09-12 整体下线**，
   写入方随之消失
-- 全仓对该表的引用只剩 `member_cleanup.py` 的级联清理
+- 全仓对该表已无业务写入/读取方（原 `member_cleanup.py` 普查工具已于 2026-12-10 删除）；
+  本模型供 `conversation_memory_service` 使用
 - **没有 ORM 模型、没有写入方、没有读取方**
 - 而 `app/agent/prompts.py:381` 至今还在告诉模型「下方"长期记忆"section 给出的
   姓名/方向是历史对话里提取的，只作为参考」—— 那段 section 实际并不存在

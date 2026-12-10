@@ -6,7 +6,6 @@ workstations may not install sentence-transformers.
 
 import pytest
 
-from app.services.embedding_consistency_check import KNOWN_CALLERS, run
 from app.services.embedding_query_policy import should_use_query_prefix
 from app.services.embedding_truncation_policy import (
     MODEL_HAS_QUERY_PROMPT,
@@ -41,19 +40,6 @@ def test_query_model_detection():
 
 def test_document_model_detection():
     assert model_has_query_prompt("text2vec-base-chinese") is False
-
-
-def test_consistency_report_is_green():
-    report = run()
-    assert report["ok"] is True
-    assert report["callers"] == list(KNOWN_CALLERS)
-
-
-def test_consistency_report_has_three_query_paths():
-    report = run()
-    assert report["query_prefix_callers"] == [
-        "kb_qa", "hybrid_retriever", "semantic_search"
-    ]
 
 
 def test_path_suffix_normalization():
