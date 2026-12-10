@@ -55,9 +55,11 @@ _BM25L_EPSILON: float = 0.5
 # 负 IDF 抬升的下限（2026-12-10）：
 # rank_bm25 用 eps = 0.25 * average_idf 抬升负 IDF 词；当语料极小/平均 IDF
 # 本身 ≤ 0 时 eps 也会 ≤ 0，score 仍会被 search() 的 >0 过滤掉。这里给一个
-# 极小的正下限，保证「常见词召回不为空」，同时不影响正常语料的排序（正常语料
-# 的 eps 远大于它）。
-_BM25L_MIN_IDF: float = 1e-6
+# 正下限，保证「常见词召回不为空」。
+# 取值 1e-3 而非 1e-6：search() 返回前 round(score, 4)，1e-6 量级的分数会被
+# 舍入成 0.0 → 下游 hybrid_retriever 的融合/归一化会把常见词命中当零分。
+# 1e-3 仍远小于正常 IDF（≈0.3–5），只保证「可见的正分」，不改变正常排序。
+_BM25L_MIN_IDF: float = 1e-3
 
 
 class BM25IncrementalIndex:
