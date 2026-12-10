@@ -8,19 +8,26 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import axios from 'axios'
 
-const { mockPost, mockGet } = vi.hoisted(() => ({
+const { mockPost, mockGet, mockConfirm } = vi.hoisted(() => ({
   mockPost: vi.fn(),
   mockGet: vi.fn(),
+  mockConfirm: vi.fn(),
 }))
 
 vi.mock('axios', () => ({
   default: { post: mockPost, get: mockGet },
 }))
 
+vi.mock('element-plus', () => ({
+  ElMessageBox: { confirm: (...a) => mockConfirm(...a) },
+  ElMessage: { warning: vi.fn(), error: vi.fn(), info: vi.fn() },
+}))
+
 import { finalizeMeetingAudioUpload } from '@/composables/useMeetingAudioUpload'
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockConfirm.mockReset()
   mockPost.mockResolvedValue({ data: { processing_started: true } })
   mockGet.mockResolvedValue({
     data: { last_chunk_index: 5, total_chunks: 6, media_duration_seconds: null },
@@ -46,5 +53,76 @@ describe('finalizeMeetingAudioUpload 恢复态空 blob 收尾', () => {
       chunks: 6,
       processingStarted: true,
     })
+  })
+})
+
+// ==========================================================================
+// 318: merge 400「分片缺失」兜底
+// ==========================================================================
+describe('finalizeMeetingAudioUpload merge-400 分片缺失兜底', () => {
+  const completeStats = () => ({ uploadedCount: 0, totalChunks: 0, pendingCount: 0 })
+  const missingErr = () => ({ response: { status: 400, data: { detail: 'missing chunks 202-210' } } })
+
+  it('merge 400 missing → reconcile(resent>0) → 重试不带 allow_gaps 并成功', async () => {
+    mockPost
+      .mockRejectedValueOnce(missingErr())
+      .mockResolvedValueOnce({ data: { processing_started: true } })
+    const reconcile = vi.fn().mockResolvedValue({ resent: 2, gapDetected: true })
+
+    const result = await finalizeMeetingAudioUpload({
+      meetingId: 318, blob: new Blob([], { type: 'audio/webm' }), liveStats: completeStats, reconcile,
+    })
+
+    expect(reconcile).toHaveBeenCalledWith(318)
+    expect(mockPost).toHaveBeenCalledTimes(2)
+    expect(mockPost.mock.calls[1][0]).not.toContain('allow_gaps')
+    expect(mockConfirm).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ mode: 'live-chunks', processingStarted: true })
+  })
+
+  it('merge 400 → reconcile 后重试仍 400 → 确认框 → 第三次带 allow_gaps 成功', async () => {
+    mockPost
+      .mockRejectedValueOnce(missingErr())
+      .mockRejectedValueOnce(missingErr())
+      .mockResolvedValueOnce({ data: { processing_started: true } })
+    mockConfirm.mockResolvedValue('confirm')
+    const reconcile = vi.fn().mockResolvedValue({ resent: 2 })
+
+    const result = await finalizeMeetingAudioUpload({
+      meetingId: 318, blob: new Blob([], { type: 'audio/webm' }), liveStats: completeStats, reconcile,
+    })
+
+    expect(mockConfirm).toHaveBeenCalledTimes(1)
+    expect(mockPost).toHaveBeenCalledTimes(3)
+    expect(mockPost.mock.calls[2][0]).toContain('allow_gaps=true')
+    expect(result).toMatchObject({ mode: 'live-chunks', processingStarted: true })
+  })
+
+  it('确认框取消 → 抛出原始 400，不重试 allow_gaps', async () => {
+    const original = missingErr()
+    mockPost.mockRejectedValueOnce(original)
+    mockConfirm.mockRejectedValue('cancel')
+    const reconcile = vi.fn().mockResolvedValue({ resent: 0 })
+
+    await expect(
+      finalizeMeetingAudioUpload({
+        meetingId: 318, blob: new Blob([], { type: 'audio/webm' }), liveStats: completeStats, reconcile,
+      })
+    ).rejects.toBe(original)
+    expect(mockPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('merge 400 但 detail 不含 missing → 不 reconcile，直接抛', async () => {
+    const err = { response: { status: 400, data: { detail: '录音状态异常' } } }
+    mockPost.mockRejectedValueOnce(err)
+    const reconcile = vi.fn()
+
+    await expect(
+      finalizeMeetingAudioUpload({
+        meetingId: 318, blob: new Blob([], { type: 'audio/webm' }), liveStats: completeStats, reconcile,
+      })
+    ).rejects.toBe(err)
+    expect(reconcile).not.toHaveBeenCalled()
+    expect(mockConfirm).not.toHaveBeenCalled()
   })
 })
