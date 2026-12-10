@@ -1,0 +1,1 @@
+import{aa as t}from"./index-CncvreS9.js";const e="update:modelValue",s="change",n="input",i=a=>t?window.requestAnimationFrame(a):setTimeout(a,16),c=a=>t?window.cancelAnimationFrame(a):clearTimeout(a);export{s as C,n as I,e as U,c,i as r};
