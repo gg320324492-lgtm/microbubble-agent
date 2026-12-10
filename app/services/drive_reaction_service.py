@@ -325,6 +325,190 @@ class DriveReactionService:
         )
         return True
 
+    async def remove_reaction_for_target(
+        self,
+        *,
+        target_type: str,
+        target_id: int,
+        member_id: int,
+        emoji: str,
+    ) -> bool:
+        """按 (target_type, target_id, emoji) 删除当前用户自己的 reaction —— 幂等
+
+        前端拿不到 reaction 主键 id, 只能按 target + emoji 取消, 因此这里是
+        DELETE 的统一入口。与 remove_reaction_by_id 的区别:
+        - 不抛 403 (按 target+emoji 天然只能命中本人的行, 因为过滤了 member_id)
+        - 不存在时返回 False (幂等; 调用方不应把它当错误)
+
+        Raises:
+            DriveReactionServiceError(400): emoji 不在白名单 / target_type 不支持
+        """
+        if emoji not in ALLOWED_EMOJIS:
+            raise DriveReactionServiceError(
+                f"emoji '{emoji}' 不在白名单 ({len(ALLOWED_EMOJIS)} 个内置)",
+                status_code=400,
+            )
+        if target_type not in ("comment", "file", "note"):
+            raise DriveReactionServiceError(
+                f"target_type '{target_type}' 不支持 (必须是 'comment' / 'file' / 'note')",
+                status_code=400,
+            )
+
+        reaction = (await self.db.execute(
+            select(DriveReaction).where(
+                DriveReaction.target_type == target_type,
+                DriveReaction.target_id == target_id,
+                DriveReaction.member_id == member_id,
+                DriveReaction.emoji == emoji,
+            )
+        )).scalar_one_or_none()
+        if reaction is None:
+            return False
+
+        await self.db.delete(reaction)
+        await self.db.commit()
+        logger.info(
+            f"[DriveReactionService.remove_reaction_for_target] "
+            f"target={target_type}:{target_id} member={member_id} emoji={emoji}"
+        )
+        return True
+
+    async def get_emoji_summary(
+        self,
+        *,
+        target_type: str,
+        target_id: int,
+        member_id: int,
+        emoji: str,
+    ) -> Dict:
+        """单个 emoji 的当前汇总 (供 POST / DELETE 返回权威状态)
+
+        Returns:
+            {emoji, count, reacted_by_me, members: [{id, name, avatar_url}]}
+            不存在时 count=0 / reacted_by_me=False
+        """
+        items = await self.list_reactions(
+            target_type=target_type,
+            target_id=target_id,
+        )
+        for entry in items:
+            if entry["emoji"] == emoji:
+                return {
+                    "emoji": emoji,
+                    "count": entry["count"],
+                    "reacted_by_me": any(
+                        m.get("id") == member_id for m in entry["members"]
+                    ),
+                    "members": entry["members"],
+                }
+        return {"emoji": emoji, "count": 0, "reacted_by_me": False, "members": []}
+
+    async def list_reactions_batch(
+        self,
+        *,
+        target_type: str,
+        target_ids: List[int],
+        member_id: int,
+    ) -> Dict[str, List[Dict]]:
+        """批量聚合多个 target 的 reactions (前端一次拉一屏评论)
+
+        Args:
+            target_type: 'comment' / 'file' / 'note'
+            target_ids: 一批 target id
+            member_id: 当前用户 (用于算 reacted_by_me)
+
+        Returns:
+            {str(target_id): [{emoji, count, reacted_by_me, members}, ...]}
+            - 按 emoji count desc 排序
+            - 无权限 / 不存在 / 不支持的 target 返回空列表 (批量容错, 不让单个
+              已删评论把整批拖垮)
+
+        Raises:
+            DriveReactionServiceError(400): target_type 不支持
+        """
+        if target_type not in ("comment", "file", "note"):
+            raise DriveReactionServiceError(
+                f"target_type '{target_type}' 不支持 (必须是 'comment' / 'file' / 'note')",
+                status_code=400,
+            )
+
+        ids = sorted({int(t) for t in target_ids if t is not None and int(t) > 0})
+        result: Dict[str, List[Dict]] = {str(tid): [] for tid in ids}
+        if not ids:
+            return result
+
+        # 逐个 target 做存在性 + read 权限过滤 (不支持/无权的返回空)
+        allowed: List[int] = []
+        for tid in ids:
+            if not await _validate_target_exists(self.db, target_type, tid):
+                continue
+            if not await _check_target_read_authority(
+                self.db, target_type, tid, member_id
+            ):
+                continue
+            allowed.append(tid)
+        if not allowed:
+            return result
+
+        stmt = (
+            select(DriveReaction)
+            .where(
+                DriveReaction.target_type == target_type,
+                DriveReaction.target_id.in_(allowed),
+            )
+            .order_by(DriveReaction.created_at.asc())
+        )
+        reactions = list((await self.db.execute(stmt)).scalars().all())
+
+        # 聚合: target_id → emoji → {count, member_ids}
+        grouped: Dict[int, Dict[str, Dict]] = {tid: {} for tid in allowed}
+        member_ids: set = set()
+        for r in reactions:
+            entry = grouped[r.target_id].setdefault(r.emoji, {
+                "emoji": r.emoji,
+                "count": 0,
+                "member_ids": [],
+            })
+            entry["count"] += 1
+            entry["member_ids"].append(r.member_id)
+            member_ids.add(r.member_id)
+
+        # 一次查询拿 member 概要
+        member_map: Dict[int, Member] = {}
+        if member_ids:
+            m_stmt = select(Member).where(Member.id.in_(member_ids))
+            members = list((await self.db.execute(m_stmt)).scalars().all())
+            member_map = {m.id: m for m in members}
+
+        for tid in allowed:
+            items: List[Dict] = []
+            for entry in grouped[tid].values():
+                members_out = []
+                for mid in entry["member_ids"]:
+                    m = member_map.get(mid)
+                    if m is None:
+                        members_out.append({
+                            "id": mid,
+                            "name": "[已注销用户]",
+                            "avatar_url": None,
+                        })
+                    else:
+                        members_out.append({
+                            "id": m.id,
+                            "name": m.name,
+                            "avatar_url": getattr(m, "avatar_url", None),
+                        })
+                items.append({
+                    "emoji": entry["emoji"],
+                    "count": entry["count"],
+                    "reacted_by_me": member_id in entry["member_ids"],
+                    "members": members_out,
+                })
+            items.sort(key=lambda x: (-x["count"], x["emoji"]))
+            result[str(tid)] = items
+
+        return result
+
     # ==========================================================================
     # 聚合列表
     # ==========================================================================

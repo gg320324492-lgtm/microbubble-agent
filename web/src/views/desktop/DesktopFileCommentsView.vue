@@ -145,7 +145,7 @@
             :username-map="usernameMap"
             :editing-comment-id="editingCommentId"
             :edit-draft="editDraft"
-            :reactions-map="reactionsByComment"
+            :reactions-map="commentReactionsMap"
             :breadcrumb-map="chainByComment"
             :emoji-whitelist="emojiWhitelist"
             @reply="onReply"
@@ -199,8 +199,8 @@ const router = useRouter()
 const { buildCommentTree } = useCommentTree()
 
 // B-3 v3.2: emoji 反应 + 面包屑 composables
+// 2026-12-10: 统一契约为 target_type/target_id, 不再用 comment_ids / file:<id> 虚拟 key
 const {
-  reactionsByComment,
   fetchReactions,
   toggleReaction,
   reactionsFor,
@@ -221,8 +221,14 @@ const fileEmojiLoader = useEmojiLazyLoad({
 const fileEmojiVisibleEmojis = fileEmojiLoader.visibleEmojis
 const fileEmojiIsCollapsed = fileEmojiLoader.isCollapsed
 const fileEmojiRemainingCount = fileEmojiLoader.remainingCount
-// 文件级 emoji 反应用虚拟 commentId (file:<id>) 存本地, 与评论反应隔离
-const fileReactionKey = computed(() => `file:${props.fileId}`)
+// 评论级反应 map (供 DesktopCommentThread 按 commentId 绑定) — 直接从 composable 读
+const commentReactionsMap = computed(() => {
+  const map = {}
+  for (const c of comments.value || []) {
+    if (c && c.id != null) map[c.id] = reactionsFor('comment', c.id)
+  }
+  return map
+})
 
 // W85 B-2 P1-1 Step 1 (兼容层): UI 反馈 (ElMessage) 适配已提取到本 view 层.
 // 不再消费 composable 的 onEditComment/onToggleResolved/onDeleteComment/onReplyPrefix
@@ -334,9 +340,12 @@ async function loadReactionsAndBreadcrumbs() {
   const all = comments.value || []
   if (all.length === 0) return
   const commentIds = all.map((c) => c.id).filter((x) => x != null)
-  // 文件级反应也一并拉 (虚拟 key)
+  // 评论级 + 文件级各拉一次 (统一契约: target_type 区分)
   try {
-    await fetchReactions([...commentIds, fileReactionKey.value])
+    await Promise.all([
+      fetchReactions('comment', commentIds),
+      fetchReactions('file', [props.fileId]),
+    ])
   } catch { /* 静默降级 */ }
   // 嵌套评论 (thread_depth > 0) 才需要面包屑, 深链性能: 只拉有父级的
   const nested = all.filter((c) => (c.thread_depth || 0) > 0 || c.parent_comment_id != null)
@@ -348,14 +357,16 @@ async function loadReactionsAndBreadcrumbs() {
 // B-3 v3.2: 单条评论 emoji 反应切换
 async function onToggleCommentReaction(commentId, emoji) {
   try {
-    await toggleReaction(commentId, emoji)
+    await toggleReaction('comment', commentId, emoji)
   } catch (e) {
     ElMessage.error(e?.response?.data?.error?.message || e?.message || '表情操作失败')
   }
 }
 
 // B-3 v3.2: 文件级 emoji 反应
-const fileReactionSummary = computed(() => reactionsFor(fileReactionKey.value).filter((r) => r.count > 0))
+const fileReactionSummary = computed(() =>
+  reactionsFor('file', props.fileId).filter((r) => r.count > 0),
+)
 
 function fileReactedByMe(emoji) {
   const r = fileReactionSummary.value.find((x) => x.emoji === emoji)
@@ -364,7 +375,7 @@ function fileReactedByMe(emoji) {
 
 async function onToggleFileReaction(emoji) {
   try {
-    await toggleReaction(fileReactionKey.value, emoji)
+    await toggleReaction('file', props.fileId, emoji)
   } catch (e) {
     ElMessage.error(e?.response?.data?.error?.message || e?.message || '表情操作失败')
   }
