@@ -85,7 +85,6 @@ def _import_application_routers():
         drive_collab,  # v2 PR10 协同编辑 WS + REST
         drive_reactions,  # v2 PR12 表情反应 (W68 第 8 批 B-2)
 team_folders,  # v2 PR18 团队共享盘 + 4 维审计 (W68 第 14 批 B-2)
-        drive_dedupe,  # v2 PR17 文件秒传 (W68 第 14 批 B-1)
         drive_chunked_uploads,  # W72 B-3 Drive PR5 分片上传 (alembic 080)
         file_requests,
         ingest,  # W100 +73: admin auto-ingest endpoints (/admin/ingest/{run,status})
@@ -153,7 +152,6 @@ team_folders,  # v2 PR18 团队共享盘 + 4 维审计 (W68 第 14 批 B-2)
         (drive_collab.router, {"prefix": "/api/v1", "tags": ["网盘协同编辑"]}),  # v2 PR10
         (drive_reactions.router, {"prefix": "/api/v1", "tags": ["网盘表情反应"]}),  # v2 PR12 (W68 第 8 批 B-2)
 (team_folders.router, {"prefix": "/api/v1", "tags": ["团队共享盘 + 4 维审计"]}),  # v2 PR18 (W68 第 14 批 B-2)
-        (drive_dedupe.router, {"prefix": "/api/v1", "tags": ["网盘文件秒传"]}),  # v2 PR17 (W68 第 14 批 B-1)
         (drive_chunked_uploads.router, {"prefix": "/api/v1", "tags": ["网盘分片上传"]}),  # W72 B-3
         (push_notifications.router, {"prefix": "/api/v1", "tags": ["PWA 浏览器推送"]}),  # v3.2
         (upload_multipart.router, {"prefix": "/api/v1", "tags": ["分片上传"]}),
