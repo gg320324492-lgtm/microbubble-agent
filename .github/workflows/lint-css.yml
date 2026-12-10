@@ -104,17 +104,6 @@ jobs:
         # v74: 移除 continue-on-error (白名单已覆盖 --i 等设计意图, 真 orphan 必须 fail)
         # v76.5: 加 --ci-mode 输出 ::error file=...,line=... annotation, PR 视图显示错误位置
 
-      # P3-9: webhint 静态 CSS a11y 兜底 (stylelint 漏掉的 a11y/CSS 最佳实践)
-      # 用 @webhint/quick-lint 仅做 CSS 静态分析 (无需 dev server)
-      - name: webhint CSS a11y 提示 (非阻塞, 仅 PR 警告)
-        continue-on-error: true
-        run: |
-          if [ -d "web/node_modules/@webhint/quick-lint" ]; then
-            npx hint --config web/.hintrc web/dist/index.html 2>&1 | head -50 || true
-          else
-            echo "::notice::@webhint/quick-lint 未安装, 跳过 webhint 步骤 (npm i -D @webhint/quick-lint 可启用)"
-          fi
-
   # 2026-10-01 S3.4 (b): vitest 从 stylelint job 拆出。原先它排在 `Run Stylelint`
   # 之后且二者同 job，而 `Run Stylelint` 无 continue-on-error —— 296 条既有 stylelint
   # 债会让它先行失败并**短路整个 job**，`Run unit tests` 从未被执行
@@ -378,17 +367,3 @@ jobs:
       - name: ✅ Stylelint 0 errors (baseline maintained)
         if: steps.current.outputs.current == '0'
         run: echo "✅ Stylelint 0 errors (baseline maintained)"
-
-  # v76.2 视觉回归 job 已废弃 (2026-06-29):
-  # - 失败率 40% (20/50 runs), 全是 Visual regression 自身问题
-  # - 真实 bug 拦截率低 (grep 6 月 commit 没找到实锤)
-  # - Stylelint (CSS / Vue) + token orphan check 已覆盖 CSS 视觉退化
-  # - v77 P2.6-F.2 smoke test (14 项手测) + 浏览器手测已覆盖功能视觉
-  # - OS suffix 跨平台坑 + desktop baseline auto-commit bug 长期未修
-  # - 保留 baseline PNG 和 spec 文件作本地 dev 用, 不进 CI
-  visual-regression-deprecated: # 占位 job (空), workflow 保持 3 jobs 结构
-    name: Visual regression (已废弃)
-    runs-on: ubuntu-24.04   # 钉死: latest 标签将于 2026-10-19 迁 Ubuntu 26, 勿改回
-    if: false  # 永远跳过
-    steps:
-      - run: echo "Visual regression job 已废弃 (2026-06-29). 见 CLAUDE.md"
