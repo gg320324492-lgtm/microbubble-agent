@@ -53,3 +53,13 @@ test('全局缩放快捷键在任意页面生效并可复位', async ({ page }) 
   expect(Number(z1)).toBeGreaterThan(1)
   expect(Number(z2)).toBe(1)
 })
+
+test('听会页「返回」回会议列表（不再回首页）', async ({ page }) => {
+  await login(page)
+  await page.goto(BASE_URL + '/meetings/room', { waitUntil: 'domcontentloaded' })
+  await page.waitForSelector('.desktop-meeting-room', { timeout: 20_000 })
+  await page.waitForTimeout(800)
+  await page.locator('.room-header .el-page-header__back').click()
+  await page.waitForURL(/\/meetings(\?|$)/, { timeout: 10_000 })
+  expect(new URL(page.url()).pathname).toBe('/meetings')
+})

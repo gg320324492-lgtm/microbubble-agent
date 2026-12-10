@@ -191,7 +191,9 @@ async function handleBack() {
       return  // 用户取消
     }
   } else {
-    router.back()  // 未录音场景保留 router.back()：真正的"返回"语义，跳回来源页
+    // 2026-12-10: 返回固定回会议列表。旧实现在未录音（含录音已结束、会议进入
+    // 后续处理）时用 router.back()，从仪表盘进入时会直接回到首页（用户实测）。
+    router.push('/meetings')
   }
 }
 
