@@ -1,5 +1,14 @@
 # Hybrid RAG Stack — 框架融合方案 v2.0 (2026-07-31)
 
+> ⚠️ **2026-12-11 现状订正（先读）**：本文描述的框架层已被大幅裁剪 ——
+> `lc_tracing` / `query_translator` / `dense_sparse_routing` / `multimodal_parser`
+> 与门控装饰器 `gate.py` 经 import blocker 实测零调用方后**已整体删除**，
+> `multi_hop_engine` / `semantic_chunker` / `agent_retriever` 已于 2026-10-12 删除，
+> **LangChain 与 LlamaIndex 依赖均已从 requirements.txt 移除**。
+> `app/rag/` 现只剩 `config.py`（配置）+ `intent_classifier.py` / `intent_router.py`
+> （hybrid_retriever 实际使用），以及 LangFuse 配置（`app/core/llm.py` 使用）。
+> 下文为历史设计文档，**不要据此认为那些模块仍在**。
+
 > **状态**: W98 第 1 批交付 (RAG-FW-01..10 合并收口, main HEAD `8f3012d08`, 锚点 +9)
 > **性质**: 在现有手写 RAG 栈之上新增 LangChain + LlamaIndex + LangFuse 框架能力层, 全部 On by default (激进模式)
 > **完整架构图**: [HYBRID-RAG-STACK-ARCHITECTURE.md](HYBRID-RAG-STACK-ARCHITECTURE.md)

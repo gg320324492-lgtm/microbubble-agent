@@ -1,15 +1,16 @@
-"""app/rag — Hybrid RAG Stack 框架能力层
+"""app/rag — Hybrid RAG Stack 能力层
 
 在现有手写 RAG 栈 (app/services/knowledge_qa_service.py 等 Layer 1)
-之上新增一组框架能力层, 全部 On by default (激进模式)。
+之上提供一组框架能力配置与 Intent 路由。
 
-⚠️ 本层**不依赖 LangChain** —— langchain 四包已于 2026-10-12 整体移除
-(见 requirements.txt「LangChain 家族」段), `app/` 下零 import。
-**LlamaIndex 仍在用**: dense_sparse_routing.py (VectorStoreIndex / BM25Retriever)
-与 multimodal_parser.py (PDFReader 等) 以函数内延迟 import 方式引用。
-早期 docstring 里的「LangChain + LlamaIndex 框架能力层」只有后一半还成立。
+⚠️ 本层**不依赖 LangChain，也不依赖 LlamaIndex**：
+- langchain 四包已于 2026-10-12 整体移除 (见 requirements.txt「LangChain 家族」段)；
+- LlamaIndex 五包已于 2026-12-11 整体移除 —— 唯一使用者
+  dense_sparse_routing.py / multimodal_parser.py 经 import blocker 实测零调用方后删除，
+  本文件早期 docstring 的「LlamaIndex 仍在用」已不再成立。
 
 模块:
-- config.py — 8 项框架能力开关 + 框架配置 (LangFuse / PGVector / Agent Router)
-- gate.py   — 框架门控回退装饰器 (开关关闭或异常时自动回退到 Layer 1 手写实现)
+- config.py — 框架能力开关 + 框架配置 (LangFuse / Reranker / Query Cache 等)
+- intent_classifier.py — Query 意图分类 (hybrid_retriever 使用)
+- intent_router.py — 意图 → 召回权重路由 (hybrid_retriever 使用)
 """

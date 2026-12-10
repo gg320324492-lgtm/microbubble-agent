@@ -10,16 +10,15 @@
 #
 # 拆成两段:
 #   builder — apt 列表与改造前**逐字一致**(只把 libreoffice 那组挪到 runtime,
-#             它是纯运行时依赖, 构建期不碰), 让 pilk/crcmod 的编译行为与当前
+#             它是纯运行时依赖, 构建期不碰), 让 crcmod 的编译行为与当前
 #             生产镜像完全相同, 把风险面压到最小;
+#             (2026-12-11: pilk 已从 requirements.txt 删除, 现只剩 crcmod 需编译)
 #   runtime — 同款 python:3.11.17-slim-bookworm + 只装运行时 apt 包, 并从
 #             builder **整份搬运** Python 环境。
 #
 # ⚠️ 为什么必须"搬运"而不能在 runtime 里重新 pip install:
-#   全镜像 257 个 .dist-info/WHEEL 里只有 2 个没有 Linux 预编译 wheel:
-#     pilk   (requirements.txt:123 钉 pilk>=0.2.4) —— PyPI 只有 Windows wheel,
-#             无 gcc 时 pip **硬失败** (能被发现);
-#     crcmod (传递依赖自 oss2) —— 只有 .tar.gz, 无 gcc 时 pip **不报错**, 但会
+#   全镜像 257 个 .dist-info/WHEEL 里只有 1 个没有 Linux 预编译 wheel:
+#     crcmod (传递依赖自 oss2 ← funasr) —— 只有 .tar.gz, 无 gcc 时 pip **不报错**, 但会
 #             退化成纯 Python 实现 (_crcfunext 缺失, WHEEL 变成 py3-none-any):
 #             CRC 结果仍然正确 ⇒ **静默降级**, 构建/CI/测试全绿而产物变成慢几个
 #             数量级的实现。
@@ -28,8 +27,8 @@
 # ⚠️ runtime 段特意保留 libstdc++6 / libgomp1: 这两个原本是 gcc 的依赖被顺带装上,
 #   而 site-packages 里的 PyAV (av/*.abi3.so, RPATH=$ORIGIN/../../av.libs 但仍链接
 #   系统 libstdc++.so.6 + libgcc_s.so.1) 需要它们 —— 漏装会变成运行期
-#   `libstdc++.so.6: cannot open shared object file`。(pilk 的 .so 只链接 libc,
-#   crcmod 的 .so 静态自足, 两者都不构成额外依赖。)
+#   `libstdc++.so.6: cannot open shared object file`。(crcmod 的 .so 静态自足,
+#   不构成额外依赖。)
 # =============================================================================
 FROM python:3.11.17-slim-bookworm AS builder
 
@@ -161,7 +160,7 @@ RUN --mount=type=cache,target=/var/cache/apt/archives,sharing=locked \
 # 从 builder 搬运 Python 环境 —— **精确到两处**, 理由:
 #   /usr/local/bin 112 个文件 = 解释器 + 112 个 console script (uvicorn / celery /
 #     alembic / accelerate / datasets-cli ...), 缺了 CMD 直接起不来;
-#   site-packages = 全部包及其原生 .so (pilk / crcmod 的编译产物就在这里);
+#   site-packages = 全部包及其原生 .so (crcmod 的编译产物就在这里);
 #   实测 builder 相对基础镜像**只多了这两处** —— /usr/local/include 的 190 个文件
 #   (Python.h 等) 与 /usr/local/lib/pkgconfig 的 4 个 .pc 都是基础镜像自带,
 #   /usr/local/share 仅 2 个文件, /usr/local/src|etc|games|man 为空。

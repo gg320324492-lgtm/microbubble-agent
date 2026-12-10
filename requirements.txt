@@ -132,11 +132,12 @@ openai>=1.109.1,<2
 mcp>=1.28.1,<2
 
 # 语音识别
-pilk>=0.2.4
 faster-whisper==1.2.1
-# 2026-06-30 ASR benchmark: FunASR (Paraformer / SenseVoice) + jiwer (CER/WER 评估)
+# 2026-12-11 删除两项零引用遗留依赖 (全仓 import 零命中、Required-by 为空):
+#   - pilk     ：微信 SILK 语音解码用，企业微信 2026-09-12 下线后已无任何调用方；
+#   - jiwer    ：2026-06-30 ASR benchmark 用的 CER/WER 评估库，benchmark 脚本未落库。
+#   二者均非 funasr 的依赖（funasr 只要求 soundfile 等），故删除后解析结果不受影响。
 funasr==1.4.16
-jiwer>=4.0.0
 
 # 声纹识别 + VAD
 modelscope==1.40.2
@@ -210,7 +211,10 @@ datasets==5.0.1
 sortedcontainers       # modelscope base 依赖 (实测: 非 extra)
 simplejson             # modelscope base 依赖
 soundfile              # 3D-Speaker ERes2Net pipeline 读取 wav 需要
-pysoundfile            # soundfile 的 Python 绑定（部分平台需要）
+# 2026-12-11 删除 pysoundfile —— 它是 soundfile 的旧发布名 (PySoundFile 0.9.0.post1)，
+#   会安装同名顶层模块 soundfile.py 并**遮蔽** soundfile 0.14.0 的包 (生产容器实测
+#   `import soundfile` 拿到 0.9.0)。删除后 funasr / librosa 才能拿到它们声明的
+#   >=0.12.1 版本；本仓自身无任何 `import soundfile` / `import pysoundfile`。
 
 # 语音合成
 # 2026-06-13 升级：6.1.9 的 TrustedClientToken 已过期，Microsoft 返回 403 Forbidden。
@@ -218,7 +222,8 @@ pysoundfile            # soundfile 的 Python 绑定（部分平台需要）
 edge-tts>=7.2.8,<8.0.0
 
 # 向量数据库
-# 2026-07-31 RAG-FW-DEPLOY 修复: pgvector==0.2.4 过老, llama-index-vector-stores-postgres 要求 >=0.3.6
+# 2026-07-31 RAG-FW-DEPLOY 修复: pgvector==0.2.4 过老 (当时因 llama-index-vector-stores-postgres 要求 >=0.3.6 而升级;
+#   该约束方已于 2026-12-11 随 llama-index 家族移除，但 pgvector 本身仍被 app/models/types.py 与迁移 001 使用，保留本行)
 # (0.3.6~0.5.0 wheel 实测: pgvector/sqlalchemy/vector.py 模块 + Vector(dim) API 均保留, 兼容)
 pgvector>=0.5.1,<0.7
 sentence-transformers==5.6.0
@@ -271,9 +276,9 @@ Pillow>=10.0.0          # 图片处理（缩放、模式转换）
 # 工具库
 python-dotenv>=1.0.0,<2  # 2026-11-04: PYSEC-2026-2270 => 升到 >=1.2.2 (pip-audit)
 # 2026-07-31 RAG-FW-DEPLOY 修复: pydantic==2.5.2 pin 与 langchain (>=2.7.4) + llama-index-core 0.13 (>=2.8.0) 冲突, 放宽到 >=2.8.0
-#   ⚠️ 2026-10-12 订正: 本句"与 langchain 冲突"那半边**理由已失效** —— langchain
-#     四个包已整体移除(见下方 LangChain 家族段)。llama-index 那半边**仍成立**
-#     (`llama-index>=0.13.0,<0.14.0` 仍在, 其 core 仍要 pydantic>=2.8.0)。保留原文留档。
+#   ⚠️ 2026-12-11 订正: 本句的**两半理由都已失效** —— langchain 四包于 2026-10-12、
+#     llama-index 五包于 2026-12-11 分别整体移除。当前 >=2.8.0 只是 kept 的历史下限，
+#     可安全维持；保留原文留档。
 pydantic-settings>=2.4.0,<3
 pydantic[email]>=2.9,<3
 # 2026-10-12 L-8: 3.4.0 -> 3.5.0 (次新版, 单点 minor 跳), **唯一目的是放开 pyasn1 上界**。
@@ -296,9 +301,8 @@ pyasn1>=0.6.4
 passlib[bcrypt]==1.7.4
 bcrypt==4.2.1
 # 2026-07-31 Hybrid RAG Stack: langchain-core 0.3 + llama-index-core 0.12 + langfuse 要求 httpx>=0.15.4 (0.25.2 pin 在范围内但过老, 放宽)
-#   ⚠️ 2026-10-12 订正: "langchain-core 0.3"那半边**理由已失效** —— langchain 四个包
-#     已整体移除(见下方 LangChain 家族段)。llama-index-core 0.12 与 langfuse 两半
-#     **仍成立**(两个包都还在 requirements 里, 仍约束 httpx)。保留原文留档。
+#   ⚠️ 2026-12-11 订正: 三条来源中只剩 **langfuse** 仍在 requirements 里并约束 httpx
+#     (langchain 2026-10-12 移除、llama-index 2026-12-11 移除)。保留原文留档。
 httpx>=0.28.0,<1
 # 2026-10-09 L-8 安全修复: urllib3 为传递依赖 (requests/minio/modelscope 拉入), trivy 报 2.7.0 有 2 条 HIGH,
 # 加下限约束消高危。实测 requests(<3,>=1.26)/minio(无上限)/modelscope(>=1.26) 均兼容, 全 requirements 可解析。
@@ -387,15 +391,15 @@ pytest-asyncio>=0.25,<1.0
 #    无更高 0.3.x), 且必须四包同升 —— `langchain-community` **没有 1.x** (最高 0.4.2,
 #    且要求 core>=1.4.0), `langchain-anthropic` 要到 1.0.0 才放开 core<0.4.0 的限制。
 
-# === LlamaIndex 家族 ===
-# 2026-07-31 RAG-FW-DEPLOY 修复: llama-index-vector-stores-pgvector 在 PyPI 404 (包名笔误),
-# 真实包名 llama-index-vector-stores-postgres (模块路径 llama_index.vector_stores.postgres)
-# 且其所有版本要求 llama-index-core>=0.13.0, 故 llama-index 家族统一升到 0.13 系列
-llama-index>=0.13.6,<0.14
-llama-index-core>=0.13.0,<0.14.0
-llama-index-vector-stores-postgres>=0.6.0,<0.9.0
-llama-index-readers-file>=0.5.0,<0.7.0
-llama-index-embeddings-langchain>=0.4.0,<0.6.0
+# === LlamaIndex 家族 — 已整体移除 (2026-12-11) ===
+# 五个包的唯一使用者是 app/rag 下 4 个模块 + gate.py：
+#   dense_sparse_routing.py (VectorStoreIndex / BM25Retriever / PGVectorStore)
+#   multimodal_parser.py    (PDFReader / UnstructuredReader / ImageReader)
+#   （query_translator.py 与 lc_tracing.py 只用 gate，不直接 import llama_index）
+# 这 5 个模块经 **import blocker 全扫 376 个 app 模块、排除自身后新增导入失败 = 0**
+# 实测确认零调用方（类 20.223 第四步），已连 tests/rag_framework/ 一并删除。
+# ⇒ 移除后无任何代码 import llama_index（`grep -rn "from llama_index|import llama_index" app/ scripts/` 零命中）。
+# 若将来重新引入，注意 llama-index-core 0.13 系列要求 pydantic>=2.8.0（本文件已满足）。
 
 # === LangFuse (开源 Tracing, 替代 LangSmith) ===
 langfuse>=2.60.10,<3
@@ -413,15 +417,16 @@ fakeredis>=2.20.0
 #   - torch/transformers/sentence-transformers/modelscope/funasr/faster-whisper/
 #     ctranslate2 是声纹+ASR+嵌入链的已验证栈 (Phase 0-1m 全部实验在现版本跑出),
 #     升级会让嵌入数值漂移 => 声纹链路静默失效, 必须钉死;
-#   - anthropic/openai/huggingface-hub/llama-index/langfuse 的下一个大版本都是
+#   - anthropic/openai/huggingface-hub/langfuse 的下一个大版本都是
 #     breaking major, 本 pass 不吃, 先帽住;
+#   （llama-index 曾在本清单里，2026-12-11 已整体移除，不在冻结名单中）
 #   - celery/asyncpg/redis/datasets 维持现钉 (队列/驱动主干, 不与本次同车)。
 #
 # 2026-12-10 去重: 下列 18 个包此前在正文与本段各声明一次(pip 实际取两处约束的
 # 交集), 现合并为**正文单处声明**, 约束取交集 ⇒ 解析结果逐字不变。它们仍受本
 # pass 冻结, 只是钉版写在各自正文段落里, 勿在正文里放宽:
 #   torch / sentence-transformers / modelscope / funasr / faster-whisper /
-#   anthropic / openai / llama-index / langfuse / sqlalchemy / fastapi /
+#   anthropic / openai / langfuse / sqlalchemy / fastapi /
 #   uvicorn / httpx / pydantic / pydantic-settings / alembic / edge-tts / pgvector
 # 本段只保留正文未声明的冻结项:
 transformers==5.19.0

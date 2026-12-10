@@ -29,11 +29,9 @@
 #   **apt 层**, 不是底座。
 #
 # ⚠️ 为什么必须"搬运"而不能在 runtime 里重新 pip install:
-#   全量 requirements.txt (与 app 镜像同一份, 65 个直接依赖) 里有 2 个包在 Linux 上
-#   没有预编译 wheel, 必须真编译:
-#     pilk   (requirements.txt:123 pilk>=0.2.4) —— PyPI 全部 6 个版本
-#             (0.0.1-0.2.4) 只有 win_amd64 wheel, 零 manylinux ⇒ 无 gcc 时 pip **硬失败**;
-#     crcmod (传递依赖自 oss2) —— 只有 .tar.gz, 无 gcc 时 pip **不报错**, 但会退化成
+#   全量 requirements.txt (与 app 镜像同一份) 里有 1 个包在 Linux 上
+#   没有预编译 wheel, 必须真编译 (2026-12-11 起 pilk 已删除, 只剩 crcmod):
+#     crcmod (传递依赖自 oss2 ← funasr) —— 只有 .tar.gz, 无 gcc 时 pip **不报错**, 但会退化成
 #             纯 Python 实现 (_crcfunext 缺失): CRC 结果仍正确 ⇒ **静默降级**,
 #             构建/CI/测试全绿, 只是慢几个数量级。判据固定用
 #             `hasattr(crcmod, "_crcfunext")`。
@@ -95,8 +93,8 @@ COPY requirements.txt .
 # 从 builder 搬运 Python 环境 —— **精确到两处**, 理由:
 #   /usr/local/bin            = pip 装的 console script (sysconfig scripts 路径);
 #   /usr/local/lib/python3.11/dist-packages = pip 的 purelib/platlib (sysconfig 实测),
-#     全部包及其原生 .so 都在这里 —— pilk/_pilk*.so 与 crcmod/_crcfunext*.so 就在其中,
-#     它们是 builder 编译出来的, 只能搬, 不能在 runtime 重装。
+#     全部包及其原生 .so 都在这里 —— crcmod/_crcfunext*.so 就在其中,
+#     它是 builder 编译出来的, 只能搬, 不能在 runtime 重装。
 #   (注意与 app 镜像的路径**不同**: 那边是 python.org 官方镜像的 site-packages,
 #    这里是 apt python3.11 的 dist-packages。sysconfig get_path 实测得出, 别照抄 app。)
 # ⚠️ 上面那行 rm -rf 的理由见文件头 (COPY 合并语义), 不是洁癖。

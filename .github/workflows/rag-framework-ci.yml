@@ -14,8 +14,9 @@ name: Alembic Single-Head Guard
 #   `alembic upgrade head` 直接报 Multiple head revisions 阻塞部署
 #   (2026-07-24 串单链纪律事故)。单 head 才是那个不变量。
 #
-# 为何删掉 pytest 段 (tests/rag_framework/ 9 个 test_*.py):
-#   这 9 个文件位于 tests/ 之下, 已被 server-tests-baseline.yml:108 的
+# 为何删掉 pytest 段 (tests/rag_framework/ 曾有的 test_*.py —— 该目录已于
+# 2026-12-11 连同 4 个零调用 RAG 模块整体删除, 本段保留为历史留档):
+#   这些文件位于 tests/ 之下, 已被 server-tests-baseline.yml:108 的
 #   `find tests -name "test_*.py" | sort` 收进 8 片 round-robin 分片, 且该
 #   workflow 走 `pip install -r requirements.txt` 全依赖 ⇒ 执行层面纯重复。
 #   连带甩掉那条"手写精简依赖列表"的长期维护债 —— 它曾漏装 jieba /

@@ -1,5 +1,10 @@
 # Hybrid RAG Stack — 4 层架构图 + 回退路径图 (2026-07-31)
 
+> ⚠️ **2026-12-11 现状订正（先读）**：下图中的 LAYER 2 框架层与 LAYER 3 门控层
+> 已在 2026-10-12 与 2026-12-11 两轮清理中全部删除（零调用方，import blocker 实测）。
+> `app/rag/` 现仅剩 `config.py` + `intent_classifier.py` + `intent_router.py`。
+> 本图保留为历史设计留档，不代表现状。
+
 > **配套**: [HYBRID-RAG-STACK.md](HYBRID-RAG-STACK.md) (全览) / [W98-HYBRID-RAG-STACK-ANCHOR.md](W98-HYBRID-RAG-STACK-ANCHOR.md) (CLAUDE.md 镜像)
 
 ## 1. 4 层架构总图 (文字版)

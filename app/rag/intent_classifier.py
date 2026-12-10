@@ -10,7 +10,7 @@
 设计:
   - LLM-as-judge (类 20.125 铁律: 必 5 类 + 失败回退 INTENT_FALLBACK)
   - 失败回退: INTENT_FALLBACK (默认 factual)
-  - 复用 LLMClient (单例, 与 query_translator / llm_analysis_service 对齐)
+  - 复用 LLMClient (单例, 与 llm_analysis_service 对齐)
   - Prompt: 5 类定义 + few-shot + JSON 输出
   - 最佳努力 (LLM 异常不抛, 上层取 fallback)
 
@@ -289,7 +289,7 @@ class IntentClassifier:
         return self.fallback
 
 
-# ===== 模块级工厂 (与 query_translator / rag_query_cache 对齐) =====
+# ===== 模块级工厂 (与 rag_query_cache 对齐) =====
 
 _classifier_instance: Optional[IntentClassifier] = None
 
