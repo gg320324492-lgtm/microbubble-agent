@@ -229,6 +229,24 @@ def _warmup_ml_imports() -> None:
     except Exception as e:
         print(f"[warmup] ML 预热失败 (请求路径将退回懒导入): {e!r}")
 
+    # 2026-12-10: jieba 词典初始化预热。首条 BM25 检索会把初始化放进工作线程
+    # （见 hybrid_retriever._refresh_bm25_incremental_index），但词典加载本身
+    # 是 C 层长调用、持 GIL 约 100-330ms —— 放在这里（启动期后台线程）可避免
+    # 首个检索请求出现一次性的 loop 停顿。失败不致命（检索路径会自行懒初始化）。
+    try:
+        import jieba
+        t1 = time.monotonic()
+        jieba.initialize()
+        print(f"[warmup] jieba ready in {time.monotonic() - t1:.1f}s")
+    except Exception as e:
+        print(f"[warmup] jieba 预热失败 (检索路径将懒初始化): {e!r}")
+    # 只预热模块导入（不构建索引）：首次 BM25 检索里的延迟 import 实测约
+    # 100ms 的同步编译，会表现为一次 loop 停顿。
+    try:
+        from app.services import bm25_incremental  # noqa: F401
+    except Exception as e:
+        print(f"[warmup] bm25_incremental 导入预热失败: {e!r}")
+
 
 async def _warmup_ml_background() -> None:
     try:

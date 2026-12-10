@@ -131,6 +131,9 @@ async def list_knowledge(
             (Knowledge.tags.any(category))
         )
     if keyword:
+        # 2026-12-10: 谓词保持 title/content 子串语义（不用 search_text —— 那是
+        # jieba token 串，实测「水处理」命中 248→114、「知识图谱」3→0）。
+        # 由迁移 163 的 title/content gin_trgm_ops 索引承接本 ILIKE。
         filters.append(
             Knowledge.title.ilike(f"%{keyword}%") |
             Knowledge.content.ilike(f"%{keyword}%")

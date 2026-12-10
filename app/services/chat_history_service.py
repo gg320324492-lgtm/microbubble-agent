@@ -549,8 +549,15 @@ async def search_sessions(
     search_pattern = f"%{query}%"
 
     # 搜索消息
+    # 2026-12-10: 总数改用窗口函数与列表同一条 SQL 取回（原实现把同一组 join+ILIKE
+    # 条件再跑一遍 COUNT()）。窗口 COUNT 在 LIMIT 之前计算，语义与原 COUNT 一致
+    # （都数「命中消息条数」，不是去重后的会话数）；命中集已由 content trgm 索引收敛。
     msg_stmt = (
-        select(ChatMessage, ChatSession)
+        select(
+            ChatMessage,
+            ChatSession,
+            func.count().over().label("total_matches"),
+        )
         .join(ChatSession, ChatMessage.session_id == ChatSession.id)
         .where(
             and_(
@@ -565,11 +572,12 @@ async def search_sessions(
     )
     result = await db.execute(msg_stmt)
     rows = result.all()
+    total = int(rows[0][2]) if rows else 0
 
     # 构造 snippet（query 前后各 50 字符）
     items = []
     seen_sessions = set()
-    for msg, session in rows:
+    for msg, session, _total in rows:
         if len(items) >= page_size:
             break
         content = msg.content
@@ -589,21 +597,6 @@ async def search_sessions(
             "created_at": msg.created_at,
         })
         seen_sessions.add(session.id)
-
-    # 总数（粗略估计）
-    total_stmt = (
-        select(func.count(ChatMessage.id))
-        .join(ChatSession, ChatMessage.session_id == ChatSession.id)
-        .where(
-            and_(
-                ChatSession.user_id == user_id,
-                ChatSession.deleted_at.is_(None),
-                ChatMessage.is_deleted.is_(False),
-                ChatMessage.content.ilike(search_pattern),
-            )
-        )
-    )
-    total = (await db.execute(total_stmt)).scalar() or 0
 
     return items, total
 
