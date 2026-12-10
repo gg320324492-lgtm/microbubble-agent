@@ -93,8 +93,6 @@ class TestDriveEndpointEnvelope:
             self.batch_move = AsyncMock(return_value=(0, []))
             # Case 6 反向验证需要: 未迁移的 DELETE /files/{id} 走 svc.soft_delete_file
             self.soft_delete_file = AsyncMock(return_value=False)
-            self.restore_file = AsyncMock(return_value=None)
-            self.extract_to_kb = AsyncMock(return_value=None)
             self.toggle_star = AsyncMock(return_value=None)
             self.get_file = AsyncMock(return_value=None)
 

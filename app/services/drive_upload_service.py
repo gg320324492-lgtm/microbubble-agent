@@ -41,9 +41,8 @@ async def create_initial_version(
     """为新上传的文件创建初始版本 (v1, is_current=1)
 
     调用场景:
-    - DriveService.create_file() 后调用 (普通上传)
+    - DriveService.create_file() 后调用 (普通上传 / 分片上传合并后)
     - DriveService.create_instant_upload() 后调用 (秒传)
-    - DriveService.complete_chunked_upload() 后调用 (分片上传)
 
     Returns:
         新创建的 DriveFileVersion 行, 或 None (失败时)

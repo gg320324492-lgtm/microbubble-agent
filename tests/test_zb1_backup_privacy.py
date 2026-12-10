@@ -182,7 +182,7 @@ class TestCreateFileReservedExemption:
     @pytest.mark.asyncio
     async def test_chunked_complete_reuses_create_file(self, zb_users, db_session):
         """chunked complete 复用 create_file (同一收口点, 保留区豁免自动覆盖)——
-        这里直接以 create_file 为被测对象 (complete_chunked_upload L2681 调用点走查确认)"""
+        这里直接以 create_file 为被测对象 (旧 complete_chunked_upload 已删除, 分片合并同样走 create_file)"""
         session, _ = db_session
         root, sub = await _mk_reserved_tree(session, zb_users["a"].id)
         svc = DriveService(session)
@@ -285,16 +285,17 @@ class TestPrivateWriteGates:
         svc = DriveService(session)
         fid = backup_fixture["file"].id
         assert await svc.soft_delete_file(fid, backup_fixture["b"].id) is False
-        assert await svc.restore_file(fid, backup_fixture["b"].id) is None
+        restored_count, skipped = await svc.batch_restore([fid], current_user_id=backup_fixture["b"].id)
+        assert restored_count == 0
+        assert fid in skipped
         # 文件未被 B 删掉 (owner 视角仍活跃)
         assert await svc.get_file(fid, backup_fixture["a"].id) is not None
 
     @pytest.mark.asyncio
-    async def test_extract_and_share_link_hidden_to_b(self, backup_fixture, db_session):
+    async def test_share_link_hidden_to_b(self, backup_fixture, db_session):
         session, _ = db_session
         svc = DriveService(session)
         fid = backup_fixture["file"].id
-        assert await svc.extract_to_kb(fid, backup_fixture["b"].id) is None
         assert await svc.create_share_link(fid, backup_fixture["b"].id) is None
         # FIN-1 A1: 备份形态 owner 也禁止分享 (分享即公开会让密钥信封对外可达)
         from app.services.drive_service import DriveServiceError

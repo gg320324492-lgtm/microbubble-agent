@@ -33,8 +33,9 @@
 缩略图，却靠列的 `server_default='pending'` 落成 `pending` ⇒ 状态字段在说谎（类 20.220）。
 
 ⇒ 不变量：**`storage_mode <> 'drive'` ⇒ `thumbnail_status <> 'pending'`**。
-   非 drive 行只允许 `skipped`（本来就没有）/ `ready`（`extract_to_kb` 把**同一行**从 drive
-   翻成 kb 时带过来的真缩略图）/ `failed`（翻过来之前就失败过，如实留痕）。
+   非 drive 行只允许 `skipped`（本来就没有）/ `ready`（**历史遗留**：旧 `extract_to_kb`
+   把同一行原地翻成 kb 时带过来的真缩略图；现役 drive→kb 由 DriveToKBService 建孪生行、
+   不再复制缩略图，故新行不会产生 `ready`）/ `failed`（翻过来之前就失败过，如实留痕）。
 
 **三层保证**（不是只回填一次 —— 回填挡不住新行继续长出来）：
 1. **ORM**：本模块的 `enforce_pending_only_for_drive` 由 **`app/models/knowledge.py` 里注册的
@@ -166,7 +167,7 @@ def enforce_pending_only_for_drive(k: Knowledge, *, is_insert: bool) -> None:
 
     这是**唯一**允许在 flush 期间改这三个字段的地方（`before_insert` / `before_update`
     里属性赋值不会产生额外的 UPDATE）。只在 `pending` 时动手：
-    `ready`（`extract_to_kb` 把同一行从 drive 翻成 kb 时带过来的真缩略图）与
+    `ready`（历史遗留，旧 `extract_to_kb` 原地翻转所留；现役孪生行不产生）与
     `failed`（如实留痕）一律不动。
 
     **只凭「已经加载的值」判断，绝不为了判断去触发一次加载**（用 `InstanceState.dict`

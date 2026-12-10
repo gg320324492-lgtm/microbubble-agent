@@ -10,11 +10,9 @@
   DELETE /api/v1/folders/{id}                  → 软删
   POST   /api/v1/folders/{id}/restore          → 恢复 (3 天保留期内)
 
-v2 PR7 (2026-07-23) — 文件夹分享 + 邀请成员:
+v2 PR7 (2026-07-23) — 文件夹分享 (成员邀请端点已删除):
   POST   /api/v1/folders/{id}/share                  → 创建公开分享链接 (owner/admin)
   GET    /api/v1/folders/share/{token}               → 通过 token 公开访问 (无登录)
-  POST   /api/v1/folders/{id}/members                → 邀请成员 (owner/admin)
-  DELETE /api/v1/folders/{id}/members/{member_id}    → 移除成员 (owner/admin)
 """
 import logging
 import os
@@ -34,7 +32,6 @@ from app.models.folder import Folder
 from app.models.knowledge import Knowledge
 from app.models.member import Member
 from app.schemas.drive_share import (
-    FolderMemberAdd,
     FolderShareCreate,
     FolderShareResponse,
     FolderShareTokenAccess,
@@ -267,92 +264,6 @@ async def access_folder_by_share_token(
         files=files,
         subfolders=subfolders,
     )
-
-
-@router.post(
-    "/{folder_id}/members",
-    response_model=FolderShareResponse,
-    status_code=201,
-)
-async def add_folder_member(
-    folder_id: int,
-    payload: FolderMemberAdd,
-    db: AsyncSession = Depends(get_db),
-    current_user: Member = Depends(get_current_user),
-):
-    """v2 PR7: 邀请成员到 folder (owner / admin member only)
-
-    Body:
-      member_id: 被邀请成员 ID (>0)
-      permission: read | write | admin (默认 read)
-
-    幂等: 重复邀请同 member → 更新 permission, 不报错
-    错误:
-      - 400: 不能邀请自己 / 不能邀请 folder owner / 非法 permission
-      - 403: 当前用户不是 owner / admin
-      - 404: folder 或 member 不存在
-    """
-    svc = DriveShareService(db)
-    try:
-        member_row = await svc.add_folder_member(
-            folder_id=folder_id,
-            inviter_id=current_user.id,
-            member_id=payload.member_id,
-            permission=payload.permission,
-        )
-    except DriveShareServiceError as e:
-        _reraise_drive_share_service_error(e)
-
-    return FolderShareResponse(
-        id=member_row.id,
-        folder_id=member_row.folder_id,
-        permission=member_row.permission,
-        expires_at=None,
-        created_by=member_row.invited_by,
-        created_at=member_row.created_at,
-        member_id=member_row.member_id,
-    )
-
-
-@router.delete(
-    "/{folder_id}/members/{member_id}",
-    status_code=204,
-)
-async def remove_folder_member(
-    folder_id: int,
-    member_id: int,
-    db: AsyncSession = Depends(get_db),
-    current_user: Member = Depends(get_current_user),
-):
-    """v2 PR7: 移除 folder 成员 (owner / admin only)
-
-    错误:
-      - 400: 不能移除自己 / 不能移除 folder owner
-      - 403: 当前用户不是 owner / admin
-      - 404: folder 不存在
-      - 204: 成功
-    """
-    from fastapi import Response
-
-    svc = DriveShareService(db)
-    try:
-        removed = await svc.remove_folder_member(
-            folder_id=folder_id,
-            remover_id=current_user.id,
-            member_id=member_id,
-        )
-    except DriveShareServiceError as e:
-        _reraise_drive_share_service_error(e)
-
-    if not removed:
-        from app.core.exceptions import AppException
-        raise AppException(
-            code="FOLDER_MEMBER_NOT_FOUND",
-            message=f"folder member (folder_id={folder_id}, member_id={member_id}) 不存在",
-            status_code=404,
-            details={"folder_id": folder_id, "member_id": member_id},
-        )
-    return Response(status_code=204)
 
 
 # === Pydantic schemas ===

@@ -78,15 +78,12 @@ def _import_application_routers():
         dashboard,
         drive_files,
         drive_folders,
-        drive_to_kb,  # W98: 网盘文件入库 RAG (drive → kb)
         drive_comments,  # v2 PR9 评论 thread
         drive_versions,  # v2 PR9 文件版本历史
         drive_version_diff,  # v2 PR9 文件版本对比
         drive_collab,  # v2 PR10 协同编辑 WS + REST
         drive_reactions,  # v2 PR12 表情反应 (W68 第 8 批 B-2)
-        drive_version_tags,  # v2 PR15 文件版本标签 (W68 第 12 批 B-2)
 team_folders,  # v2 PR18 团队共享盘 + 4 维审计 (W68 第 14 批 B-2)
-        drive_dedupe,  # v2 PR17 文件秒传 (W68 第 14 批 B-1)
         drive_chunked_uploads,  # W72 B-3 Drive PR5 分片上传 (alembic 080)
         file_requests,
         ingest,  # W100 +73: admin auto-ingest endpoints (/admin/ingest/{run,status})
@@ -146,16 +143,13 @@ team_folders,  # v2 PR18 团队共享盘 + 4 维审计 (W68 第 14 批 B-2)
         (ingest.router, {"prefix": "/api/v1", "tags": ["RAG auto-ingest (admin)"]}),  # W100 +73
         (drive_folders.router, {"prefix": "/api/v1", "tags": ["网盘文件夹"]}),
         (drive_files.router, {"prefix": "/api/v1", "tags": ["网盘文件"]}),
-        (drive_to_kb.router, {"prefix": "/api/v1", "tags": ["网盘入库 RAG"]}),  # W98
         (drive_files.share_router, {"prefix": "/api/v1", "tags": ["网盘公开分享"]}),
         (drive_comments.router, {"prefix": "/api/v1", "tags": ["网盘评论 thread"]}),  # v2 PR9
         (drive_versions.router, {"prefix": "/api/v1", "tags": ["网盘文件版本"]}),  # v2 PR9
         (drive_version_diff.router, {"prefix": "/api/v1", "tags": ["网盘文件版本对比"]}),  # v2 PR9
         (drive_collab.router, {"prefix": "/api/v1", "tags": ["网盘协同编辑"]}),  # v2 PR10
         (drive_reactions.router, {"prefix": "/api/v1", "tags": ["网盘表情反应"]}),  # v2 PR12 (W68 第 8 批 B-2)
-        (drive_version_tags.router, {"prefix": "/api/v1", "tags": ["网盘文件版本标签"]}),  # v2 PR15 (W68 第 12 批 B-2)
 (team_folders.router, {"prefix": "/api/v1", "tags": ["团队共享盘 + 4 维审计"]}),  # v2 PR18 (W68 第 14 批 B-2)
-        (drive_dedupe.router, {"prefix": "/api/v1", "tags": ["网盘文件秒传"]}),  # v2 PR17 (W68 第 14 批 B-1)
         (drive_chunked_uploads.router, {"prefix": "/api/v1", "tags": ["网盘分片上传"]}),  # W72 B-3
         (push_notifications.router, {"prefix": "/api/v1", "tags": ["PWA 浏览器推送"]}),  # v3.2
         (upload_multipart.router, {"prefix": "/api/v1", "tags": ["分片上传"]}),
