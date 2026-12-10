@@ -232,3 +232,6 @@ desktop-conversion/.git.subrepo-backup/
 
 # 离站容灾备份加密口令（2026-10-12）— 绝不入库
 .secrets/
+
+# 本地设计工作区（oil-ui skill 产物，不入库）
+.oil-ui/

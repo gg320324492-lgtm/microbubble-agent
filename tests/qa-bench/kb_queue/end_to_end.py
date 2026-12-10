@@ -15,7 +15,7 @@ W71 B 路线 4 agents 派生串联 — B-4 收口 (B-1/B-2/B-3 已完工)
 边界 (W71 派工纪要 v6 段 7):
 - 不修改 production code 老路径 (不动 knowledge_service.py / save_to_kb.py / scripts/auto_intake_rollback.py)
 - 仅在 tests/qa-bench/kb_queue/ + tests/qa-bench/kb_queue/test_end_to_end.py 新增
-- app/services/qa_bench_intake_service.py 是 W71 B-4 派生允许的最小 service (派工 v6 允许 <50 行)
+- 真实实现已并入 app/services/qa_bench_tasks.py（2026-12-10 删除未接线的 qa_bench_intake_service.py）
 """
 from __future__ import annotations
 
@@ -301,12 +301,12 @@ def auto_intake_rollback_dry(
     这是 B-3 auto_intake_rollback_task 的端到端串联版本 (不直接连 DB,
     仅返回应回滚的 ID 列表, 供 Celery task 调用)。
 
-    集成点: app/services/qa_bench_intake_service.py:auto_intake_rollback
+    集成点: app/services/qa_bench_tasks.py:auto_intake_rollback_task
     """
     if cutoff is None:
         cutoff = datetime.utcnow() - timedelta(days=rollback_days)
 
-    # 实际实现由 app/services/qa_bench_intake_service.py 提供
+    # 实际实现由 app/services/qa_bench_tasks.py 提供
     # 这里只标记接口契约, B-4 不重复实现 DB 逻辑 (避免和 B-3 重复)
     logger.info(
         f"[KB-loop B-4] auto_intake_rollback_dry: cutoff={cutoff.isoformat()} "

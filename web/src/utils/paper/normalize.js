@@ -1564,19 +1564,7 @@ function _buildPaperFromVisionLayout(raw, visionLayout, images, extractions, rel
       //   副作用：step 109.30 测试 fixture（"the molecular model reveals..." 无句末）
       //   不再被挪移，段落保留在 3.4 section。测试期望已更新（见 paperAdapter.test.js
       //   v28 step 109.30 + 109.40 注释）。
-      if (false) {
-        const last = currentBlocks[currentBlocks.length - 1]
-        if (last.type === 'paragraph' && last.page === pageNum && !last._originalSectionId) {
-          const lastContent = (last.content || '').trim()
-          const endsIncomplete = !/[.!?。！？]\s*$/.test(lastContent)
-          if (endsIncomplete) {
-            const moved = currentBlocks.pop()
-            moved._originalSectionId = currentSection.id
-            moved._originalSectionTitle = currentSection.title
-            deferredMisplacedBlocks.push(moved)
-          }
-        }
-      }
+      // （2026-12-10 已删除永久 if (false) 死块；本节末段挪移逻辑保持禁用。）
       // Step 3: flush 当前 section（不含 deferred 的 block）
       sections.push({
         id: currentSection.id,

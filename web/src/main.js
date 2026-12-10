@@ -85,10 +85,7 @@ import { reportError, reportMessage } from './utils/sentry'
 // PR #1 基建：初始化主题 store（避免刷新闪烁；必须在 router 之前）
 import { useThemeStore } from './stores/useThemeStore'
 
-// PWA Service Worker 注册（webhint cache-busting 修复）
-// 用 Vue composable 替代 vite-plugin-pwa 自动注入的 <script src="/registerSW.js">，
-// 避免静态 registerSW.js 缺 hash 触发 cache-busting 警告。
-import { useRegisterSW as _pwaUseRegisterSW } from 'virtual:pwa-register/vue'
+// PWA 已永久禁用（VitePWA disable: true），不再引入 virtual:pwa-register。
 
 // 2026-08-14 类 20.155: axios 拦截器从 main.js 拆出到 web/src/utils/request.js
 // 实现 refresh 单飞 + 429 退避重试 + 公开端点豁免
@@ -142,99 +139,10 @@ app.use(router)
 // 主题初始化（在 Pinia/router 注册后立即调用，避免刷新时 brief flash）
 useThemeStore()
 
-// W68 第 14 批 H-4: PWA 已永久禁用, checkSwBlacklist 整段禁用 (永久 if (false) 包裹)
-// 根因: 每次页面 mount 都跑 fetch('/sw.js') + r.text() 读完整 HTML, 主指挥 console
-// 持续刷 `[PWA] SW content OK, no blacklist match` + Dashboard 频繁 mount 触发持续刷新
-// 修复: 整段 SW 检测代码 (含 SW_BLACKLIST_CONTENT_PATTERNS + checkSwBlacklist +
-// getRegistration().update() 主动 update + 3s controller null reload 兜底) 全部 if (false) 包裹
-// 保留: 顶部 line 1-20 同步 unregister 仍在 (H-3 修复, 一次性注销老 SW)
-// 保留: line 221-225 message listener (无害, 等老 SW 发消息不触发新注册)
-// 保留: line 230-237 controllerchange (无害, PWA 禁用后不会触发)
-// 恢复 PWA 时: 把所有 if (false) 改成 if (true) 即可
-if (false) {
-  // v28 step 33: 服务器部署滞后时（如服务器 sw.js 仍是老版本），坏 SW 持续报
-  // bad-precaching-response 错误且永远不更新。临时方案：直接 fetch 服务器 sw.js
-  // 文本，检查是否包含黑名单字符串（精确匹配 SW 字面量，不匹配 index bundle 里的字符串）。
-  // 命中 → 强制 unregister + 清 cache + reload。
-  // v28 step 78: 之前误把 '"manifest.webmanifest"' 加进黑名单，导致新 index bundle 也命中
-  //   → 无限循环 unregister + reload。改成只在 sw.js 上下文里匹配：
-  //   'SW_VERSION' + 'manifest.webmanifest' + 老 SW 版本号同时存在时才算坏 SW。
-  // v28 step 83: 扩到 v36 之前的所有版本（v2[0-5] → v2[0-5]|v3[0-5]）
-  // v28 step 85: 扩到 v37 之前（v(?:2[0-9]|3[0-6])），加入 v36 字面量
-  const SW_BLACKLIST_CONTENT_PATTERNS = [
-    // 老 sw.js 同时包含 SW_VERSION 字面量 + manifest.webmanifest 旧路径（说明是老 SW）
-    /SW_VERSION\s*=\s*["']v(?:2[0-9]|3[0-6])-/,
-    // 老 SW_VERSION 字面量（v28 step 33 之前的版本）
-    'v25-smart-reader-2026-06-19',
-    'v35-card-fallback-fetch-retry-2026-06-21',  // v28 step 79-82 的 SW，precache 列表有 404 文件
-    'v36-precache-purge-2026-06-21',  // v28 step 83-84 的 SW，浏览器可能仍加载旧 chunk
-  ]
-
-  async function checkSwBlacklist() {
-    try {
-      const r = await fetch('/sw.js', { cache: 'no-store' })
-      const text = await r.text()
-      for (const pat of SW_BLACKLIST_CONTENT_PATTERNS) {
-        const matched = pat instanceof RegExp ? pat.test(text) : text.includes(pat)
-        if (matched) {
-          console.warn('[PWA] SW content blacklisted (pattern: ' + pat + '), unregistering')
-          const regs = await navigator.serviceWorker.getRegistrations()
-          for (const reg of regs) {
-            await reg.unregister()
-            console.log('[PWA] Unregistered:', reg.scope)
-          }
-          if (window.caches) {
-            const keys = await caches.keys()
-            await Promise.all(keys.map(k => caches.delete(k)))
-            console.log('[PWA] Cleared caches:', keys.length)
-          }
-          return true
-        }
-      }
-      console.log('[PWA] SW content OK, no blacklist match')
-      return false
-    } catch (e) {
-      console.warn('[PWA] Failed to check SW blacklist:', e)
-      return false
-    }
-  }
-
-  // 临时禁用 SW 注册: 主指挥浏览器 PWA cache 污染 404 (commit 4b658cbb2 + 89a34c28f 修复后)
-  const useRegisterSW = () => {} // noop (PWA 临时禁用)
-  _pwaUseRegisterSW({
-    immediate: true,
-    onRegisteredSW(swUrl) {
-      console.log('[PWA] SW registered:', swUrl)
-    },
-    onRegisterError(err) {
-      console.warn('[PWA] SW registration failed:', err)
-    },
-  })
-
-  // 防御性: app 加载时如果已有 waiting SW, 主动激活 + 走 controllerchange 路径强制 reload
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.getRegistration().then(reg => {
-      if (reg?.waiting) {
-        console.log('[PWA] Waiting SW detected on init, force activating...')
-        reg.waiting.postMessage({ type: 'SKIP_WAITING' })
-      }
-    })
-    // v83 Safari 兜底: 3s 后若 controller 仍 null, 主动 reload 一次
-    setTimeout(() => {
-      if (!navigator.serviceWorker.controller) {
-        console.warn('[PWA] No SW controller after 3s (Safari slow register?), reloading once')
-        window.location.reload()
-      }
-    }, 3000)
-  }
-
-  // v28 step 33: 页面加载后立即检查服务器 sw.js 内容是否在黑名单
-  checkSwBlacklist().then((blacklisted) => {
-    if (blacklisted) {
-      console.log('[PWA] Reloading in 2s to clear bad SW...')
-      setTimeout(() => window.location.reload(), 2000)
-    }
-  })
-}
+// W68 第 14 批 H-4: PWA 已永久禁用（VitePWA disable: true）。旧的 SW 黑名单检测、
+// SW 注册与 3s controller 兜底整段已于 2026-12-10 删除（if (false) 死块）。保留：
+//   顶部一次性注销老 SW + 清 Cache Storage（H-3 修复）；
+//   下方 SW_INSTALL_FAILED message listener（tests/sentry 硬断言）。
+// 如将来恢复 PWA，按 git 历史取回该块并在此重新接上。
 
 app.mount('#app')

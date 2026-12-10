@@ -112,7 +112,7 @@ file|web/src/composables/chat/useChatViewComposer.ts|470
 file|web/src/components/drive/DriveDetailRail.vue|1655
 file|web/src/components/drive/rail.css|550
 file|web/src/views/DesktopDriveView.vue|2303
-glob|web/src/utils/paper|5774
+glob|web/src/utils/paper|5762
 #
 # ── cap 条目（只判不累加，2026-10-02 复检新增）────────────────────────────
 #   normalize.js 是拆分后最大的单文件（2136 行，占 paper/ 合计 37%）。
