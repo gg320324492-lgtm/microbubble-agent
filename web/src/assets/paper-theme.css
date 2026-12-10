@@ -423,10 +423,10 @@ body {
   border-color: var(--color-primary) !important;
   border-radius: var(--radius-sm) !important;
 }
-/* 外壳 --dg-* 覆盖必须压过组件内声明 */
-.aside,
-.header,
-.mobile-drawer-root {
+/* 外壳 --dg-* 覆盖必须压过组件内声明（亮色只在亮色主题生效；暗色见下一块） */
+:root:not([data-theme="dark"]) .aside,
+:root:not([data-theme="dark"]) .header,
+:root:not([data-theme="dark"]) .mobile-drawer-root {
   --dg-teal: #174a9e !important;
   --dg-teal-soft: #dde7f6 !important;
   --dg-coral: #a8261c !important;
@@ -435,6 +435,28 @@ body {
   --dg-card: #fbf9f3 !important;
   --dg-ink: #151e28 !important;
   --dg-fog: #5f6875 !important;
+}
+
+/* 2026-12-10: 暗色主题下外壳必须一起变深。
+   旧实现把上面这组亮色令牌写成无条件 !important，压过了 MainLayout 自带的
+   [data-theme="dark"] .aside/.header 定义 ⇒ 内容区变暗、侧栏/顶栏仍是亮纸
+   （用户实测所有页面如此）。这里补一份暗色外壳令牌，与 paper-theme 暗色
+   内容区同源（深纸 + #6f9de0 亚甲蓝）。 */
+html[data-theme="dark"] .aside,
+html[data-theme="dark"] .header,
+html[data-theme="dark"] .mobile-drawer-root {
+  --dg-chrome: #131920 !important;
+  --dg-card: #171d25 !important;
+  --dg-ink: #e9edf2 !important;
+  --dg-steel: #a4aeba !important;
+  --dg-fog: #8a95a3 !important;
+  --dg-hair: rgba(233, 237, 242, 0.16) !important;
+  --dg-teal: #6f9de0 !important;
+  --dg-teal-soft: #1c2740 !important;
+  --dg-coral: #d97a6f !important;
+  --dg-coral-soft: rgba(168, 38, 28, 0.22) !important;
+  --dg-shadow: rgba(0, 0, 0, 0.5) !important;
+  --dg-hover: rgba(111, 157, 224, 0.12) !important;
 }
 
 /* 底部 TabBar：NutUI 的 .nut-tabbar 自身是 position:fixed + top:0/bottom:0，
@@ -446,7 +468,7 @@ body {
 }
 
 /* 仪表盘局部变量（组件内自建的一套 --teal/--paper/--ink）→ 走纸语言 */
-.dashboard {
+:root:not([data-theme="dark"]) .dashboard {
   --paper: #fbf9f3;
   --ink: #151e28;
   --teal: #174a9e;
@@ -454,6 +476,15 @@ body {
   --line: rgba(21, 30, 40, 0.16);
   --line-dash: rgba(21, 30, 40, 0.14);
   --muted: #5f6875;
+}
+html[data-theme="dark"] .dashboard {
+  --paper: #171d25;
+  --ink: #e9edf2;
+  --teal: #6f9de0;
+  --teal-soft: #8fb0e2;
+  --line: rgba(233, 237, 242, 0.18);
+  --line-dash: rgba(233, 237, 242, 0.14);
+  --muted: #a4aeba;
 }
 .dashboard .dbtn--solid {
   color: #fff !important;
@@ -619,14 +650,23 @@ html .el-button.is-plain:hover {
    铺开第四批：知识库（列表 / 卡片 / 页签）
    ========================================================================== */
 
-/* 分段药丸页签：青绿 → 亚甲蓝，等宽编号 */
-.tab-strip {
+/* 分段药丸页签：青绿 → 亚甲蓝，等宽编号（亮/暗两套） */
+:root:not([data-theme="dark"]) .tab-strip {
   --ts-ink: #151e28 !important;
   --ts-steel: #4a5563 !important;
   --ts-fog: #5f6875 !important;
   --ts-hair: rgba(21, 30, 40, 0.16) !important;
   --ts-teal: #174a9e !important;
   --ts-coral: #a8261c !important;
+  --ts-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace !important;
+}
+html[data-theme="dark"] .tab-strip {
+  --ts-ink: #e9edf2 !important;
+  --ts-steel: #a4aeba !important;
+  --ts-fog: #8a95a3 !important;
+  --ts-hair: rgba(233, 237, 242, 0.18) !important;
+  --ts-teal: #6f9de0 !important;
+  --ts-coral: #d97a6f !important;
   --ts-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace !important;
 }
 
