@@ -126,19 +126,21 @@ class TestPWAManifest410Monitor:
         assert "410" in content
         assert "期望 410" in content or "期望 $UNHASHED_CODE" in content
 
-    def test_pwa_hashed_should_200(self):
-        """验证脚本检查 hashed manifest 期望 200"""
+    def test_pwa_hashed_manifest_must_be_absent(self):
+        """PWA 永久下线 (2026-12-10): 脚本必须断言 hashed manifest 不再出现"""
         script = SCRIPTS_DIR / "monitor-pwa-manifest.sh"
         content = script.read_text()
-        assert "manifest.*.webmanifest" in content or "manifest.\\*.webmanifest" in content
-        assert "200" in content
+        assert "manifest.webmanifest" in content
+        assert "manifest.*.webmanifest" in content or "manifest\\.*.webmanifest" in content
+        assert "PWA 永久下线" in content
 
-    def test_pwa_vite_build_warn(self):
-        """验证脚本严禁 vite build 直跑 (CLAUDE.md 2026-07-11 永久锚点)"""
+    def test_pwa_removed_warn(self):
+        """脚本必须写明 PWA 已永久下线、产物不得回潮"""
         script = SCRIPTS_DIR / "monitor-pwa-manifest.sh"
         content = script.read_text()
-        assert "npm run build" in content, "必须含 npm run build (postbuild 必走)"
-        assert "vite build" in content and "严禁" in content, "必须明示严禁 vite build 直跑"
+        assert "永久下线" in content, "必须写明 PWA 永久下线"
+        assert "410" in content, "必须断言 nginx 对 PWA 资源返回 410"
+        assert "web/src/sw.js" in content or "sw.js" in content
 
     def test_pwa_5102bcdfd_regression_prevented(self):
         """验证历史事故 commit 5d2bcdfd + 59187ce8 沉淀"""
@@ -163,19 +165,18 @@ class TestNginxMimeOctetStreamMonitor:
         )
         assert result.returncode == 0, f"script syntax error: {result.stderr}"
 
-    def test_nginx_6_points_check(self):
-        """验证 6 点必验证 (CLAUDE.md 2026-06-13 永久锚点第 5 条)"""
+    def test_nginx_html_points_check(self):
+        """PWA 下线后只验证核心 HTML 路由; PWA 资源的 410 由 PWA/SW 监控脚本负责"""
         script = SCRIPTS_DIR / "monitor-nginx-mime.sh"
         content = script.read_text()
-        # 6 路径必含
-        assert "/index.html" in content
-        assert "/dashboard" in content
-        assert "/sw.js" in content
-        assert "/pwa-192.png" in content
-        # 期望 Content-Type 必含
+        assert "declare -A CHECK_PATHS" in content
+        assert '["/index.html"]' in content
+        assert '["/dashboard"]' in content
         assert "text/html" in content
-        assert "image/png" in content
-        assert "application/manifest+json" in content
+        # PWA 资源不得再出现在 MIME 监控的检查清单里（注释里的提及不算）
+        assert '["/sw.js"]' not in content
+        assert '["/pwa-192.png"]' not in content
+        assert 'application/manifest+json' not in content
 
     def test_nginx_octet_stream_alert(self):
         """验证 octet-stream 触发 fail_loud"""
@@ -214,20 +215,21 @@ class TestSWCachePoisoningMonitor:
         )
         assert result.returncode == 0, f"script syntax error: {result.stderr}"
 
-    def test_sw_unhashed_manifest_diff_check(self):
-        """验证 staged unhashed manifest 检测 (防 59187ce8 regression)"""
+    def test_sw_regression_checks(self):
+        """PWA 永久下线: 脚本必须断言 dist/sw.js 与 src/sw.js 均不存在"""
         script = SCRIPTS_DIR / "monitor-sw-cache.sh"
         content = script.read_text()
-        assert "git diff --cached" in content, "必须含 git diff --cached 检查"
-        assert "manifest.webmanifest" in content, "必须检查 unhashed manifest 引用"
-        assert "url" in content, "必须 grep url 字段"
+        assert "dist/sw.js" in content
+        assert "src/sw.js" in content
+        assert "不存在" in content
+        assert "410" in content
 
-    def test_sw_activate_caches_keys_check(self):
-        """验证 SW 必含 caches.keys() (CLAUDE.md 2026-06-13 §2 永久锚点)"""
+    def test_sw_migration_fallback_check(self):
+        """迁移兜底: main.js 必须保留老 SW 注销 + 清 Cache Storage"""
         script = SCRIPTS_DIR / "monitor-sw-cache.sh"
         content = script.read_text()
-        assert "caches.keys" in content, "必须检查 src/sw.js 含 caches.keys()"
-        assert "clients.claim" in content, "必须检查 clients.claim()"
+        assert "getRegistrations()" in content, "必须检查 main.js 注销老 SW"
+        assert "caches.delete(k)" in content, "必须检查 main.js 清 Cache Storage"
 
     def test_sw_version_bump_check(self):
         """验证 SW_VERSION BUMP 触发升级"""

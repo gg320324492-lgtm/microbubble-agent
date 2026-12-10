@@ -333,8 +333,13 @@ reviewer 的 harness 在 `C:\Users\pc\labcairn-g4\`，**都不在 `%TEMP%` 下**
   （此前 126 commits 只存在于本机单盘）。
 - 阶段收尾全过程见 `desktop-conversion/docs/plans/2026-09-30-phase-closeout-plan.md`
   与 `docs/acceptance/2026-09-30-server-tests-baseline-v2.md`。
-- **PWA 已于 2026-07-27 强制注销**（`36b0b2ec9`，`VitePWA({ disable: true })`）：
-  dist 无 manifest / 无 sw.js 是**预期状态**，见下方 971 行失效警示。
+- **PWA 已永久下线**：2026-07-27 由 `36b0b2ec9` 强制注销（`VitePWA({ disable: true })`），
+  2026-12-10 彻底移除源码（`web/src/sw.js`）、`vite-plugin-pwa` 依赖、manifest /
+  offline 页 / PWA 图标，以及下游的 monitor 脚本与 pre-commit 检查。dist 无 manifest /
+  无 sw.js 是**预期状态**，由 `tests/test_no_pwa.py` 与
+  `tests/dist_health/test_no_orphan_chunks.py` 静态守门。迁移兜底（注销老 SW +
+  清 Cache Storage + `SW_INSTALL_FAILED` 上报）保留在 `web/src/main.js`，
+  见下方 971 行失效警示。**不要重新引入。**
 
 ## 当前状态 (2026-10-10 会议录音事故追查 → 系统性静默失效清理 → PPT 图片内容入 RAG)
 

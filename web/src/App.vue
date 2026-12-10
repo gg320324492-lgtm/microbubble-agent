@@ -26,12 +26,6 @@
         >重试</button>
       </div>
     </Transition>
-
-    <!-- PWA 安装提示（beforeinstallprompt 事件触发） -->
-    <InstallPrompt :deferred-prompt="deferredInstallPrompt" />
-
-    <!-- PWA 更新提示（SW_UPDATED 事件，全局挂载不受路由切换影响） -->
-    <PwaUpdateToast />
   </el-config-provider>
 </template>
 
@@ -53,8 +47,6 @@ import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
 import { useAdaptiveRoute } from '@/composables/useAdaptiveRoute'
 import { useUiZoom } from '@/composables/useUiZoom'
 import RouterFallbackSkeleton from '@/components/common/RouterFallbackSkeleton.vue'
-import InstallPrompt from '@/components/InstallPrompt.vue'
-import PwaUpdateToast from '@/components/PwaUpdateToast.vue'
 
 const route = useRoute()
 
@@ -75,10 +67,6 @@ useAdaptiveRoute()
 // 应用内缩放（Alt +/-/0）：模块级单例 + 幂等守卫，挂在外壳让全站生效。
 // 根字号地见 assets/paper-foundation.css（rem 同步缩放，缩小不错位）。
 useUiZoom()
-
-// PR #10：PWA beforeinstallprompt 事件捕获（传给 InstallPrompt 组件）
-const deferredInstallPrompt = ref(null)
-let beforeInstallHandler = null
 
 // PR #9：离线检测
 const showOfflineBanner = ref(false)
@@ -110,21 +98,12 @@ onMounted(() => {
     window.addEventListener('offline', offlineHandler)
     if (!navigator.onLine) setOffline()
   }
-
-  // PR #10：捕获 beforeinstallprompt，阻止浏览器默认 mini-infobar
-  // App.vue 顶层捕获后注入 InstallPrompt 组件，让用户在我们自定义 UI 中决定
-  beforeInstallHandler = (e) => {
-    e.preventDefault()
-    deferredInstallPrompt.value = e
-  }
-  window.addEventListener('beforeinstallprompt', beforeInstallHandler)
 })
 
 onUnmounted(() => {
   if (typeof window !== 'undefined') {
     if (onlineHandler) window.removeEventListener('online', onlineHandler)
     if (offlineHandler) window.removeEventListener('offline', offlineHandler)
-    if (beforeInstallHandler) window.removeEventListener('beforeinstallprompt', beforeInstallHandler)
   }
 })
 </script>

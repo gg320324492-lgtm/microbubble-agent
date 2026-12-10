@@ -247,45 +247,27 @@ if [ -n "$MISSING_REFS" ]; then
 fi
 log "dist 健全性检查通过（$DIST_JS_COUNT 个 index-*.js, index.html 全部引用存在）"
 
-# PWA SW 健全性检查：dist/sw.js 不能引用 unhashed manifest.webmanifest
-# 背景：vite-plugin-pwa 自动把 manifest.webmanifest 加进 precache 列表（globIgnores 对它无效），
-# 必须由 web/scripts/postbuild-fix-manifest.js 改写 sw.js 把 URL 替换成 manifest.{hash}.webmanifest。
-# 漏改会导致 SW install 阶段 precache 拉旧 URL → 服务器 c855f0e commit 设的 410 Gone
-# → bad-precaching-response → SW install 失败 → 用户浏览器永久污染 cache（新 SW 永远激活不了）。
-# 这个检查会拦住未来类似的"build 链路瞬态失败但 npm run build 退出码 0"的 commit。
-if [ -f "$PROJECT_DIR/web/dist/sw.js" ]; then
-    SW_MANIFEST_OLD_URL=$(grep -oE '"url":"manifest\.webmanifest"' "$PROJECT_DIR/web/dist/sw.js" 2>/dev/null | head -1)
-    if [ -n "$SW_MANIFEST_OLD_URL" ]; then
-        log "ERROR: dist/sw.js 仍引用 unhashed $SW_MANIFEST_OLD_URL"
-        log "服务器 c855f0e commit 把 /manifest.webmanifest 设为 410 Gone"
-        log "→ SW install 阶段 precache 失败 → 用户浏览器永久污染"
-        log "修复方法：cd web && npm run build（必须走 && node scripts/postbuild-fix-manifest.js）"
-        log "如果 npm run build 仍失败，看 postbuild-fix-manifest.js 第 4 步健全性自检的报错"
-        deploy_fail "dist/sw.js 仍引用 unhashed manifest.webmanifest"
-    fi
-    log "PWA SW precache 检查通过（sw.js 不含 unhashed manifest 引用）"
+# PWA 产物健全性检查：dist 不得再出现任何 PWA 产物
+# 背景：PWA 于 2026-07-27 由 36b0b2ec9 强制注销（VitePWA disable: true），2026-12-10 彻底移除
+#   源码 / vite-plugin-pwa / manifest / sw.js / offline 页 / PWA 图标。dist 是入库目录，
+#   若有人误用旧分支或旧 node_modules 重新 build，PWA 产物会悄悄回到 dist —— 而 nginx 对
+#   /manifest.webmanifest、/sw.js、/registerSW.js 均返回 410 → SW install 失败 → 污染浏览器 cache。
+#   本检查与 pre-commit hook 5 (scripts/web/check_dist_manifest.sh) 同判据，拦"PWA 产物回归"。
+PWA_LEFTOVER=""
+for f in sw.js manifest.webmanifest registerSW.js offline.html pwa-192.png pwa-512.png pwa-512-maskable.png; do
+    [ -e "$PROJECT_DIR/web/dist/$f" ] && PWA_LEFTOVER="$PWA_LEFTOVER $f"
+done
+HASHED_MANIFESTS=$(ls "$PROJECT_DIR/web/dist/" 2>/dev/null | grep -E '^manifest\.[a-f0-9]+\.webmanifest$' || true)
+if [ -n "$HASHED_MANIFESTS" ]; then
+    PWA_LEFTOVER="$PWA_LEFTOVER $(echo "$HASHED_MANIFESTS" | tr '\n' ' ')"
 fi
-
-# PWA SW 健全性检查 (staged diff)：防 commit 59187ce8 回归再次发生
-# 背景：上面 line 167-178 检查磁盘上的 web/dist/sw.js，但 commit 59187ce8 cascade folder delete
-# 是开发者本地 `vite build` 直跑 (绕开 `npm run build` 末尾的 postbuild-fix-manifest.js) → 磁盘上
-# 的 sw.js 含 unhashed manifest.webmanifest → 上面检查能拦。但**如果开发者重跑 npm run build 后
-# 手动 force-add 了老的 unhashed dist 文件** (例如 cache 里残留 + git add -f web/dist/) → 磁盘 sw.js
-# 是干净的 (postbuild 已修) → 上面检查过 → 但 git diff --cached 可能仍含 unhashed 引用 →
-# commit push 后 webhook 部署会用 git HEAD 的旧 sw.js 替换磁盘的干净 sw.js → 回归。
-# 修法：在 git commit 之前 grep staged diff，命中即 abort。
-if git rev-parse --git-dir >/dev/null 2>&1; then
-    STAGED_MANIFEST_OLD=$(git diff --cached -- web/dist/ 2>/dev/null | grep -E '"url":\s*"manifest\.webmanifest"' | head -3)
-    if [ -n "$STAGED_MANIFEST_OLD" ]; then
-        log "ERROR: git diff --cached 含 unhashed manifest.webmanifest 引用 (commit 59187ce8 回归点)"
-        log "staged diff 含以下 unhashed 引用:"
-        echo "$STAGED_MANIFEST_OLD" | while IFS= read -r line; do log "  $line"; done
-        log "修复方法：cd web && npm run build (重跑 postbuild-fix-manifest.js 自动 hash 化)"
-        log "        然后 git reset HEAD web/dist/ 再 git add -f web/dist/ 重新 stage"
-        deploy_fail "git diff --cached 含 unhashed manifest.webmanifest 引用 (commit 59187ce8 回归点)"
-    fi
-    log "PWA staged diff 检查通过 (git diff --cached 不含 unhashed manifest 引用)"
+if [ -n "$PWA_LEFTOVER" ]; then
+    log "ERROR: dist 含 PWA 产物:$PWA_LEFTOVER"
+    log "PWA 已于 2026-12-10 永久下线，dist 不得含任何 PWA 产物"
+    log "修复方法：确认 web/vite.config.js 无 VitePWA，cd web && npm run build 重建后重新提交 dist"
+    deploy_fail "dist 含 PWA 产物:$PWA_LEFTOVER"
 fi
+log "PWA 产物检查通过（dist 无 PWA 产物）"
 
 # 同步 Nginx 配置（nginx/cloud/tunnel.conf → /etc/nginx/conf.d/default.conf）
 # 2026-12-04: 云端配置从 nginx/conf.d/ 移到 nginx/cloud/。原来它们与**本机 nginx 容器
@@ -317,11 +299,12 @@ if [ -f "$PROJECT_DIR/nginx/cloud/releases.conf" ]; then
     fi
 fi
 
-# 2026-07-20 webhint http-compression 补全：确保 6 类 PWA/静态资源 MIME 存在于 mime.types
+# 2026-07-20 webhint http-compression 补全：确保静态资源 MIME 存在于 mime.types
 # 背景：webhint http-compression 规则要求这些资源带正确 Content-Type（配合 nginx gzip_types
 #   压缩），否则报 "resource should be served compressed / with correct type"。
-# ⚠️ 幂等：每类 content-type 先 grep 再注入（避免重复）。font/woff2 与 application/manifest+json
-#   上方已有专用块处理，此处兜底 idempotent（已存在 → grep 命中 → 跳过）。
+# ⚠️ PWA 已永久下线（2026-12-10）：不再注入 application/manifest+json（manifest/sw 均返回 410）。
+# ⚠️ 幂等：每类 content-type 先 grep 再注入（避免重复）。font/woff2 上方已有专用块处理，
+#   此处兜底 idempotent（已存在 → grep 命中 → 跳过）。
 # ⚠️ 同扩展名冲突：image/x-icon 与 image/vnd.microsoft.icon 都映射 .ico，nginx 不允许同扩展名
 #   出现两次（duplicate extension 报错）。故两者共用一个 grep pattern —— 命中任一即跳过，
 #   保证 .ico 只被映射一次。font/woff 同理兼容 nginx 默认的 application/font-woff / font/woff。
@@ -349,7 +332,6 @@ ensure_mime() {
 }
 ensure_mime 'font/woff2'                'woff2'
 ensure_mime 'application/wasm'          'wasm'
-ensure_mime 'application/manifest+json' 'webmanifest'
 ensure_mime 'image/x-icon'              'ico'  'image/(x-icon|vnd\.microsoft\.icon)'
 ensure_mime 'image/vnd.microsoft.icon'  'ico'  'image/(x-icon|vnd\.microsoft\.icon)'
 ensure_mime 'font/woff'                 'woff' '(font/woff[^2]|application/font-woff)'

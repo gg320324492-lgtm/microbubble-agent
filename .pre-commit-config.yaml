@@ -80,12 +80,13 @@ repos:
         stages: [pre-commit]
 
       # --------------------------------------------------------
-      # Hook 5: web/dist 健全性 (CLAUDE.md 永久纪律 `npm run build` 唯一合法)
-      # 背景: 59187ce8 事故 — vite build 直跑绕开 postbuild → manifest unhashed → 服务器 410
-      # 检查: web/dist 里不能有未 hash 化的 manifest 引用
+      # Hook 5: web/dist 不得含 PWA 产物 (PWA 已于 2026-12-10 永久下线)
+      # 背景: PWA 于 2026-07-27 由 36b0b2ec9 强制注销, 2026-12-10 彻底移除;
+      #       vite-plugin-pwa 已删。dist 是入库目录, 防止旧构建链路把 PWA 产物带回来。
+      # 检查: web/dist 里不得出现 sw.js / manifest*.webmanifest / offline.html / pwa-*.png
       # --------------------------------------------------------
       - id: dist-manifest-hash
-        name: web/dist must use hashed manifest (CLAUDE.md 永久纪律)
+        name: web/dist must NOT contain PWA artifacts (PWA 已永久下线)
         entry: bash scripts/web/check_dist_manifest.sh
         language: system
         files: '^web/dist/'
