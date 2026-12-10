@@ -80,12 +80,15 @@ function configureAxios() {
   const axiosMock = getAxiosMock()
   axiosMock.get.mockImplementation((url, config) => {
     if (url.includes('/drive/reactions')) {
-      const ids = (config?.params?.comment_ids || '').split(',')
+      // 2026-12-11 契约统一后: target_type + target_ids（原 comment_ids 已废弃）
+      const type = config?.params?.target_type || 'comment'
+      const ids = (config?.params?.target_ids || '').split(',')
       const items = {}
       for (const id of ids) {
-        items[id] = fixtures.reactions.items[id] || []
+        const key = type === 'file' ? `file:${id}` : id
+        items[id] = fixtures.reactions.items[key] || []
       }
-      return Promise.resolve({ data: { items } })
+      return Promise.resolve({ data: { target_type: type, items } })
     }
     if (url.match(/\/drive\/comments\/\d+\/breadcrumb/)) {
       return Promise.resolve({ data: { items: [] } })
@@ -103,7 +106,13 @@ function configureAxios() {
   })
   axiosMock.post.mockImplementation((url, body) => {
     if (url.includes('/drive/reactions')) {
-      return Promise.resolve({ data: { comment_id: body.comment_id, emoji: body.emoji, count: 1, reacted_by_me: true } })
+      return Promise.resolve({ data: {
+        target_type: body.target_type,
+        target_id: body.target_id,
+        emoji: body.emoji,
+        count: 1,
+        reacted_by_me: true,
+      } })
     }
     return Promise.resolve({ data: { comment: fixtures.comments.items[0] } })
   })
