@@ -1,0 +1,1 @@
+import{j as t}from"./index-BBlI3xce.js";const e=t(new Set);function r(n){const i=Number(n);Number.isFinite(i)&&i>0&&e.add(i)}function s(n){const i=Number(n);Number.isFinite(i)&&e.delete(i)}function c(n){return e.has(Number(n))}export{s as c,c as i,r as m};
