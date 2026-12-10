@@ -178,8 +178,9 @@ async def test_trash_preserves_original_location(db_session, user, folder):
     assert drive_file.original_parent_id == folder.id
     assert drive_file.original_path == original_path
 
-    restored = await svc.restore_file(drive_file.id, current_user_id=user.id)
-    assert restored is not None
+    restored_count, skipped = await svc.batch_restore([drive_file.id], current_user_id=user.id)
+    assert restored_count == 1
+    assert skipped == []
     await db_session.refresh(drive_file)
     assert drive_file.folder_id == folder.id
     assert drive_file.deleted_at is None

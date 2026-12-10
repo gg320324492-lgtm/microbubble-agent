@@ -306,13 +306,15 @@ async def test_soft_delete_and_restore(alice_bob_folders):
         f = await svc.get_file(file_id, current_user_id=alice.id)
         assert f is None
 
-    # restore
+    # restore (batch_restore 内部已 commit)
     async with factory() as session:
         svc = DriveService(session)
-        f = await svc.restore_file(file_id, current_user_id=alice.id)
-        assert f is not None
-        assert f.deleted_at is None
-        await session.commit()
+        restored_count, skipped = await svc.batch_restore([file_id], current_user_id=alice.id)
+        assert restored_count == 1
+    async with factory() as session:
+        svc = DriveService(session)
+        f = await svc.get_file(file_id, current_user_id=alice.id)
+        assert f is not None and f.deleted_at is None
 
     # 列表应含
     async with factory() as session:

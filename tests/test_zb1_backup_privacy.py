@@ -285,7 +285,9 @@ class TestPrivateWriteGates:
         svc = DriveService(session)
         fid = backup_fixture["file"].id
         assert await svc.soft_delete_file(fid, backup_fixture["b"].id) is False
-        assert await svc.restore_file(fid, backup_fixture["b"].id) is None
+        restored_count, skipped = await svc.batch_restore([fid], current_user_id=backup_fixture["b"].id)
+        assert restored_count == 0
+        assert fid in skipped
         # 文件未被 B 删掉 (owner 视角仍活跃)
         assert await svc.get_file(fid, backup_fixture["a"].id) is not None
 

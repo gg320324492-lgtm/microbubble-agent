@@ -1042,46 +1042,6 @@ class DriveService:
         file.original_parent_id = None
         file.original_path = None
 
-    async def restore_file(
-        self,
-        file_id: int,
-        current_user_id: int,
-        is_admin: bool = False,
-    ) -> Optional[Knowledge]:
-        """恢复被软删的 drive 文件 (2026-09 单一团队空间: 任何成员可恢复, 30 天保留期内有效)."""
-        file = await self.db.execute(
-            select(Knowledge).where(
-                Knowledge.id == file_id,
-                Knowledge.deleted_at.isnot(None),
-                Knowledge.storage_mode == "drive",
-            )
-        )
-        file = file.scalar_one_or_none()
-        if file is None:
-            return None
-        # ZB-1: private 文件对非 owner 隐身 (恢复他人私有备份 = 暴露其存在与元数据)
-        if not self._can_see_file(file, current_user_id):
-            return None
-        await self._restore_original_location(file)
-        file.deleted_at = None
-        await self.db.commit()
-        await self.db.refresh(file)
-        logger.info(f"[DriveService.restore_file] id={file.id}")
-        # PR6: 活动动态流
-        try:
-            await activity_service.log(
-                self.db,
-                actor_id=current_user_id,
-                action="restore",
-                target_type="file",
-                target_id=file.id,
-                target_name=file.file_name,
-            )
-            await self.db.commit()
-        except Exception as e:
-            logger.debug(f"[DriveService.restore_file] activity log 失败: {e}")
-        return file
-
 
     # ==========================================================================
     # Folder 引用 (PR2.2 完整实现, 本服务先 forward 一下供调用方补 commit)

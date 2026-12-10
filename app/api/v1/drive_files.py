@@ -6,7 +6,6 @@
   GET    /api/v1/drive/files/{id}     → 详情
   PUT    /api/v1/drive/files/{id}     → 改名/移动/改 visibility
   DELETE /api/v1/drive/files/{id}     → 软删
-  POST   /api/v1/drive/files/{id}/restore → 恢复 (3 天保留期内)
   GET    /api/v1/drive/files/{id}/preview → 预览元信息 (image/pdf/text, 60s Redis 缓存) [v2 PR8e]
   GET    /api/v1/drive/files/{id}/thumbnail → 缩略图 URL
 
@@ -567,24 +566,6 @@ async def delete_drive_file(
     if not ok:
         raise HTTPException(status_code=404, detail="file 不存在")
     return
-
-
-@router.post("/files/{file_id}/restore", response_model=DriveFileItem)
-async def restore_drive_file(
-    file_id: int,
-    db: AsyncSession = Depends(get_db),
-    current_user: Member = Depends(get_current_user),
-):
-    """恢复软删 drive 文件 (30 天保留期内; 2026-09-05 角色扁平化: 任何成员可恢复)."""
-    svc = DriveService(db)
-    f = await svc.restore_file(
-        file_id,
-        current_user_id=current_user.id,
-        is_admin=True,
-    )
-    if f is None:
-        raise HTTPException(status_code=404, detail="file 不存在或无恢复权限")
-    return _to_item(f)
 
 
 # ==========================================================
