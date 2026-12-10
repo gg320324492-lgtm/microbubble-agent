@@ -29,6 +29,7 @@ from app.models.member import Member
 from app.services.drive_chunked_upload_service import (
     DriveChunkedUploadService,
     DriveChunkedUploadError,
+    MAX_FILE_SIZE,
     MIN_CHUNK_SIZE,
     cleanup_expired_uploads,
 )
@@ -257,7 +258,7 @@ async def test_chunked_init_rejects_oversize(db_session, user, folder):
             user_id=user.id,
             parent_id=folder.id,
             filename="huge.bin",
-            file_size=5 * 1024 * 1024 * 1024,
+            file_size=MAX_FILE_SIZE + 1,
         )
     assert exc.value.status_code == 413
 
