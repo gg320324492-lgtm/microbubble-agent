@@ -532,6 +532,8 @@ defineExpose({
     totalChunks: totalChunks.value,
     pendingCount: pendingCount.value,
   }),
+  // 318: 供 finalize 的 merge 400 兜底做缺口对齐
+  reconcileFromServer: (mid) => chunkedRecorder.reconcileFromServer(mid),
 })
 </script>
 

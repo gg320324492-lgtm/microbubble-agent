@@ -151,6 +151,7 @@ async function onAudioReady(blob) {
       meetingId: mid,
       blob,
       liveStats,
+      reconcile: (mid) => recorderRef.value?.reconcileFromServer?.(mid),
       onNotice: (msg) => ElMessage({ message: msg, type: 'warning', duration: 6000 }),
     })
     // 实时分片路径由 merge 的 auto_stop 在服务端直接触发后台处理；
