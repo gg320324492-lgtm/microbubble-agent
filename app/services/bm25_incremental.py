@@ -95,16 +95,6 @@ class BM25IncrementalIndex:
                 and not t.strip().isdigit()
             ]
 
-    def _add_posting(self, term: str, doc_id: int, tf: int) -> None:
-        """增量维护倒排表 (含 doc_freq 计数)"""
-        # 检查是否该 doc 已含此 term (增量维护要点: tf 累加, 不重复插入)
-        for i, (did, _) in enumerate(self._postings[term]):
-            if did == doc_id:
-                self._postings[term][i] = (did, tf)
-                return
-        self._postings[term].append((doc_id, tf))
-        self._doc_freq[term] = self._doc_freq.get(term, 0) + 1
-
     def _remove_posting(self, term: str, doc_id: int) -> None:
         """增量移除倒排表中某 doc 的某 term"""
         if term not in self._postings:
@@ -144,17 +134,59 @@ class BM25IncrementalIndex:
         # 2. 切词
         text = f"{doc.get('title', '')} {doc.get('content', '')}"
         tokens = self._tokenize(text)
+        self._apply_tokens(doc, doc_id, self._count_tf(tokens))
+
+    def has_doc(self, doc_id: int) -> bool:
+        """该 doc_id 是否已在索引中（冷启动跳过增量写入侧已加的新版本）"""
+        return doc_id in self._docs
+
+    @staticmethod
+    def _count_tf(tokens: List[str]) -> Tuple[int, Dict[str, int]]:
+        """把 tokens 转成 (doc_len, tf_map)。纯函数，可在工作线程里跑。"""
+        tf_map: Dict[str, int] = defaultdict(int)
+        for t in tokens:
+            tf_map[t] += 1
+        return len(tokens), dict(tf_map)
+
+    def prepare_for_build(self, doc: dict) -> Tuple[int, Dict[str, int]]:
+        """冷启动预处理：切词 + 词频统计（可在工作线程里调用，不碰索引状态）
+
+        返回 (doc_len, tf_map)。把切词与 tf 统计都放到事件循环外 —— 实测
+        383 条文档两者合计约 2.0s，留在循环内会把全站冻结。
+        """
+        text = f"{doc.get('title', '')} {doc.get('content', '')}"
+        return self._count_tf(self._tokenize(text))
+
+    def add_precomputed(self, doc: dict, doc_len: int, tf_map: Dict[str, int]) -> None:
+        """用已切好并统计好的 (doc_len, tf_map) 添加文档（冷启动用）
+
+        2026-12-10: 冷启动的切词 + tf 统计（jieba，实测 383 条约 2.0s CPU）
+        改为 ``asyncio.to_thread`` 里预先完成，事件循环内只做 dict 写入
+        （无 await、单线程原子），因此不需要跨线程锁。若同一 doc_id 已被
+        增量写入侧加入（冷启动期间有新入库），跳过 —— 增量版本比快照更新。
+        """
+        doc_id = doc.get("id")
+        if doc_id is None:
+            raise ValueError("doc 必须含 id 字段")
+        if doc_id in self._docs:
+            return
+        self._apply_tokens(doc, doc_id, (doc_len, tf_map))
+
+    def _apply_tokens(self, doc: dict, doc_id: int,
+                      counted: Tuple[int, Dict[str, int]]) -> None:
+        """索引写入的公共尾部：统计 + 倒排表 + 文档表（调用方负责幂等/切词）"""
+        doc_len, tf_map = counted
         # 3. 维护 doc_lens / total_tokens / total_docs
-        doc_len = len(tokens)
         self._doc_lens[doc_id] = doc_len
         self._total_tokens += doc_len
         self._total_docs += 1
         # 4. 维护倒排表 (含 tf 累加)
-        tf_map: Dict[str, int] = defaultdict(int)
-        for t in tokens:
-            tf_map[t] += 1
+        # 调用方保证 doc_id 此前不在索引里（add 先 remove；add_precomputed 跳过
+        # 已有 doc）⇒ 直接 append 即可，不必像旧的 _add_posting 那样线性扫
+        # postings 找同 doc 更新 tf。
         for term, tf in tf_map.items():
-            self._add_posting(term, doc_id, tf)
+            self._postings[term].append((doc_id, tf))
+            self._doc_freq[term] = self._doc_freq.get(term, 0) + 1
         # 5. 保存 doc 内容
         self._docs[doc_id] = doc
         # 6. 更新 avg

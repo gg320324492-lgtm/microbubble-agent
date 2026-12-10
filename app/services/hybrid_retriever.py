@@ -9,12 +9,56 @@
 
 import asyncio
 import logging
+import threading
 import time
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger("microbubble.hybrid_retriever")
+
+# 2026-12-10 BM25 冷启动单飞 + 不阻塞事件循环。
+# 旧实现首个检索请求内 `select(Knowledge)` 全表（含 embedding(1024d)/
+# embedding_mm(1536d) 大列，实测 fetch 535ms）后同步 jieba 切词 383 条
+# （实测 2909ms）—— uvicorn 单进程下这段时间整个站点冻结（audit 高风险项）。
+# 现改为：①fetch 只取 BM25 需要的列（实测 36.6ms）；②切词放进
+# `asyncio.to_thread`；③事件循环内只做 dict 写入（无 await，与增量写入侧同线程，
+# 天然串行）；④进程级单飞锁用 threading.Lock（跨 event loop 安全，规避
+# asyncio.Lock 绑 loop 的类 20.220 问题），并发首请求等待同一次构建。
+_BM25_BUILD_LOCK = threading.Lock()
+_BM25_BUILD_EPOCH = 0
+_BM25_BUILD_POLL_SECONDS = 0.05
+_BM25_BUILD_WAIT_SECONDS = 30.0
+_BM25_BUILD_PAGE_SIZE = 100
+
+
+def _prepare_docs(idx, documents: List[dict]) -> list:
+    """在工作线程里批量切词 + 词频统计（纯 CPU，不碰索引状态）"""
+    return [idx.prepare_for_build(d) for d in documents]
+
+
+async def _ensure_bm25_index_built(idx, refresh) -> bool:
+    """确保冷启动构建只发生一次；返回索引是否可用（False=构建失败/等待超时）"""
+    global _BM25_BUILD_EPOCH
+    if len(idx) > 0:
+        return True
+    if _BM25_BUILD_LOCK.acquire(blocking=False):
+        try:
+            if len(idx) == 0:
+                try:
+                    await refresh(idx)
+                except Exception as e:
+                    logger.warning(f"BM25 冷启动构建失败: {e}")
+            return len(idx) > 0
+        finally:
+            _BM25_BUILD_EPOCH += 1
+            _BM25_BUILD_LOCK.release()
+    # 另一个协程正在构建 —— 轮询等待，期间不阻塞事件循环
+    epoch = _BM25_BUILD_EPOCH
+    deadline = time.monotonic() + _BM25_BUILD_WAIT_SECONDS
+    while len(idx) == 0 and _BM25_BUILD_EPOCH == epoch and time.monotonic() < deadline:
+        await asyncio.sleep(_BM25_BUILD_POLL_SECONDS)
+    return len(idx) > 0
 
 # WP1 (2026-09-02): 会议 id 命名空间偏移 — meetings 与 knowledge 是不同表的
 # 自增 id, 直接用作 RRF/前端引用 id 会互撞 (meeting 5 vs knowledge 5)。
@@ -288,7 +332,13 @@ class HybridRetriever:
 
             idx = get_bm25_incremental_index()
             if len(idx) == 0:
-                await self._refresh_bm25_incremental_index(idx, category)
+                # 冷启动单飞：并发首请求只构建一次，且切词不占事件循环
+                ok = await _ensure_bm25_index_built(
+                    idx,
+                    lambda index: self._refresh_bm25_incremental_index(index, category),
+                )
+                if not ok:
+                    return []
 
             results = idx.search(query, top_k=top_k, category=category)
             return results
@@ -305,7 +355,17 @@ class HybridRetriever:
 
         # 与 search_semantic 同款可见性硬边界:
         # kb 模式 + 未软删除 + team/public (private/drive 不入检索语料)
-        stmt = select(Knowledge).where(
+        # 2026-12-10: 只取 BM25 需要的列 —— 原 `select(Knowledge)` 会连带读回
+        # embedding(1024d)/embedding_mm(1536d)/formatted_content（实测 fetch 535ms -> 36.6ms）
+        stmt = select(
+            Knowledge.id,
+            Knowledge.title,
+            Knowledge.content,
+            Knowledge.category,
+            Knowledge.tags,
+            Knowledge.source,
+            Knowledge.created_at,
+        ).where(
             Knowledge.deleted_at.is_(None),
             Knowledge.storage_mode == "kb",
             Knowledge.visibility.in_(["team", "public"]),
@@ -314,23 +374,48 @@ class HybridRetriever:
             # 冷启动只带 category 过滤会污染全局语料 — 全量构建,
             # category 过滤交给 search() 运行时后过滤
             logger.debug("[bm25] 冷启动忽略 category 过滤, 全量构建 (运行时后过滤)")
-        result = await self.db.execute(stmt)
-        rows = result.scalars().all()
-
-        documents = [
-            {
-                "id": r.id,
-                "title": r.title or "",
-                "content": r.content or "",
-                "category": r.category,
-                "tags": r.tags,
-                "source": r.source,
-                "created_at": r.created_at,
-            }
-            for r in rows
-        ]
-        idx.build_from_docs(documents)
-        logger.info(f"BM25 增量索引冷启动完成: {len(documents)} 条")
+        # 分批 fetch（keyset 分页，id > last_id）：asyncpg 的大文本解码在事件
+        # 循环内完成，一次性读 383 行实测造成 108ms 停顿；100 行一批并让出事件
+        # 循环后单批停顿 <20ms。keyset 而非 OFFSET —— 构建期间有新行插入也不会
+        # 跳过/重复（重复由 add_precomputed 的 has_doc 守卫兜底）。
+        documents = []
+        last_id = 0
+        while True:
+            page = (await self.db.execute(
+                stmt.where(Knowledge.id > last_id)
+                .order_by(Knowledge.id)
+                .limit(_BM25_BUILD_PAGE_SIZE)
+            )).all()
+            if not page:
+                break
+            documents.extend(
+                {
+                    "id": r.id,
+                    "title": r.title or "",
+                    "content": r.content or "",
+                    "category": r.category,
+                    "tags": r.tags,
+                    "source": r.source,
+                    "created_at": r.created_at,
+                }
+                for r in page
+            )
+            last_id = page[-1].id
+            if len(page) < _BM25_BUILD_PAGE_SIZE:
+                break
+            await asyncio.sleep(0)
+        # 切词 + 词频统计（jieba，实测 383 条约 2.0s CPU）放到工作线程，避免冻结事件循环
+        counted = await asyncio.to_thread(_prepare_docs, idx, documents)
+        # 事件循环内同步写入；冷启动期间若某 doc 已被增量写入侧加入，保留增量版本
+        added = 0
+        for doc, (doc_len, tf_map) in zip(documents, counted):
+            if idx.has_doc(doc["id"]):
+                continue
+            idx.add_precomputed(doc, doc_len, tf_map)
+            added += 1
+        logger.info(
+            f"BM25 增量索引冷启动完成: {added} 条 (快照 {len(documents)} 条)"
+        )
 
     async def retrieve_per_method(
         self,

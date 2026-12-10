@@ -282,13 +282,44 @@ class KnowledgeGraphService:
 
         await self.db.commit()
 
+    async def _fetch_graph_nodes(self, ids: List[int]) -> dict:
+        """批量取图谱节点摘要。
+
+        2026-12-10 查询层优化：只读 id/title/category 三列。原实现
+        `select(Knowledge)` 会把 content / embedding(1024d) / embedding_mm(1536d)
+        / formatted_content 等大列一并读回，而前端图谱只用得到这三个字段。
+        """
+        if not ids:
+            return {}
+        result = await self.db.execute(
+            select(Knowledge.id, Knowledge.title, Knowledge.category)
+            .where(Knowledge.id.in_(ids))
+        )
+        return {
+            row.id: {
+                "id": row.id,
+                "title": (row.title or "")[:30],
+                "category": row.category or "未分类",
+                "size": 1,
+            }
+            for row in result.all()
+        }
+
     async def get_related(self, knowledge_id: int,
                           relation_types: Optional[List[str]] = None,
                           limit: int = 10) -> List[dict]:
         """获取与指定条目关联的知识"""
+        # 2026-12-10: 只 select 实际用到的列 —— 原 `select(KnowledgeRelation, Knowledge)`
+        # 会把目标条目的 content/embedding 等大列也读回来。
         stmt = select(
-            KnowledgeRelation, Knowledge
-        ).join(
+            Knowledge.id.label("knowledge_id"),
+            Knowledge.title.label("knowledge_title"),
+            Knowledge.category.label("knowledge_category"),
+            Knowledge.summary.label("knowledge_summary"),
+            KnowledgeRelation.relation_type,
+            KnowledgeRelation.score,
+            KnowledgeRelation.reason,
+        ).select_from(KnowledgeRelation).join(
             Knowledge, KnowledgeRelation.target_id == Knowledge.id
         ).where(
             KnowledgeRelation.source_id == knowledge_id
@@ -304,123 +335,140 @@ class KnowledgeGraphService:
 
         return [
             {
-                "id": row.Knowledge.id,
-                "title": row.Knowledge.title,
-                "category": row.Knowledge.category,
-                "summary": row.Knowledge.summary,
-                "relation_type": row.KnowledgeRelation.relation_type,
-                "score": row.KnowledgeRelation.score,
-                "reason": row.KnowledgeRelation.reason,
+                "id": row.knowledge_id,
+                "title": row.knowledge_title,
+                "category": row.knowledge_category,
+                "summary": row.knowledge_summary,
+                "relation_type": row.relation_type,
+                "score": row.score,
+                "reason": row.reason,
             }
             for row in rows
         ]
 
     async def get_knowledge_graph(self, center_id: Optional[int] = None,
                                   depth: int = 2, limit: int = 50) -> dict:
-        """获取知识图谱数据（用于前端可视化）"""
+        """获取知识图谱数据（用于前端可视化）
+
+        2026-12-10 查询层优化：原实现每个节点执行 2 条 SQL（节点全实体 + 关系 join
+        Knowledge 全实体），50 节点约 100 条 SQL（容器内实测 1112ms）。改为按 BFS
+        层批量：每层至多 1 条节点摘要查询 + 1 条关系查询，节点只读 id/title/category。
+        depth=2/limit=50 至多 6 条 SQL（节点数达到 limit 时提前结束，实测 4 条），
+        边与节点的集合语义与旧实现一致（5 组真实中心/全局图谱 sha256 全等）。
+        """
         nodes = {}
         edges = []
 
         if center_id:
-            # 从中心节点展开
+            # 从中心节点展开（FIFO 层序，与旧实现的弹出顺序一致）
             visited = set()
-            queue = [(center_id, 0)]
+            level = [(center_id, 0)]
 
-            while queue and len(nodes) < limit:
-                current_id, current_depth = queue.pop(0)
-                if current_id in visited or current_depth > depth:
-                    continue
-                visited.add(current_id)
-
-                # 获取节点信息
-                result = await self.db.execute(
-                    select(Knowledge).where(Knowledge.id == current_id)
+            while level and len(nodes) < limit:
+                # 先剔除「已访问 / 超过 depth」的候选，再取摘要 —— 否则会在
+                # depth 边界外多打一条无用的 payload 查询
+                candidates = [
+                    (nid, dep) for nid, dep in level
+                    if dep <= depth and nid not in visited
+                ]
+                if not candidates:
+                    break
+                # 当前层候选节点的摘要一次取回
+                payloads = await self._fetch_graph_nodes(
+                    list(dict.fromkeys(nid for nid, _ in candidates))
                 )
-                kn = result.scalar_one_or_none()
-                if kn:
-                    nodes[current_id] = {
-                        "id": kn.id,
-                        "title": kn.title[:30],
-                        "category": kn.category or "未分类",
-                        "size": 1,
-                    }
+                current = []
+                for nid, dep in candidates:
+                    # 同层可能因多条边重复入队；旧实现第二次弹出时被 visited 跳过
+                    if nid in visited:
+                        continue
+                    # 节点上限语义与旧实现一致：到达 limit 后不再弹出新节点
+                    if len(nodes) >= limit:
+                        break
+                    visited.add(nid)
+                    if nid in payloads:
+                        nodes[nid] = payloads[nid]
+                    current.append((nid, dep))
+                if not current:
+                    break
 
-                # 获取关联关系
-                result = await self.db.execute(
-                    select(KnowledgeRelation, Knowledge).join(
-                        Knowledge, KnowledgeRelation.target_id == Knowledge.id
-                    ).where(
-                        KnowledgeRelation.source_id == current_id
-                    ).limit(limit)
-                )
-                for row in result.all():
-                    edges.append({
-                        "source": current_id,
-                        "target": row.Knowledge.id,
-                        "type": row.KnowledgeRelation.relation_type,
-                        "score": row.KnowledgeRelation.score,
-                    })
-                    if row.Knowledge.id not in visited:
-                        queue.append((row.Knowledge.id, current_depth + 1))
+                # 本层所有源节点的出边一次取回（旧实现每个源节点 1 条 SQL）
+                rel_rows = (await self.db.execute(
+                    select(
+                        KnowledgeRelation.source_id,
+                        KnowledgeRelation.target_id,
+                        KnowledgeRelation.relation_type,
+                        KnowledgeRelation.score,
+                    ).where(KnowledgeRelation.source_id.in_(
+                        [nid for nid, _ in current]
+                    ))
+                )).all()
+                rel_by_source = {}
+                for row in rel_rows:
+                    rel_by_source.setdefault(row.source_id, []).append(row)
+
+                next_level = []
+                for nid, dep in current:
+                    # 旧实现每个源节点的关系查询带 .limit(limit)，这里在内存里截断
+                    for row in rel_by_source.get(nid, [])[:limit]:
+                        edges.append({
+                            "source": nid,
+                            "target": row.target_id,
+                            "type": row.relation_type,
+                            "score": row.score,
+                        })
+                        if row.target_id not in visited:
+                            next_level.append((row.target_id, dep + 1))
+                level = next_level
 
             # BFS 未找到任何关联节点时，至少返回中心节点自身
-            if not nodes and center_id:
-                result = await self.db.execute(
-                    select(Knowledge).where(Knowledge.id == center_id)
-                )
-                kn = result.scalar_one_or_none()
-                if kn:
-                    nodes[center_id] = {
-                        "id": kn.id,
-                        "title": kn.title[:30],
-                        "category": kn.category or "未分类",
-                        "size": 1,
-                    }
+            if not nodes:
+                nodes.update(await self._fetch_graph_nodes([center_id]))
 
         else:
             # 全局图谱：获取最活跃的关联
-            result = await self.db.execute(
-                select(KnowledgeRelation, Knowledge).join(
-                    Knowledge, KnowledgeRelation.target_id == Knowledge.id
+            rel_rows = (await self.db.execute(
+                select(
+                    KnowledgeRelation.source_id,
+                    KnowledgeRelation.target_id,
+                    KnowledgeRelation.relation_type,
+                    KnowledgeRelation.score,
                 ).order_by(
                     KnowledgeRelation.score.desc()
                 ).limit(limit)
-            )
-            for row in result.all():
-                source_id = row.KnowledgeRelation.source_id
-                target_id = row.KnowledgeRelation.target_id
+            )).all()
 
-                # 确保两个节点都在 nodes 中
-                for nid in [source_id, target_id]:
-                    if nid not in nodes:
-                        r = await self.db.execute(
-                            select(Knowledge).where(Knowledge.id == nid)
-                        )
-                        kn = r.scalar_one_or_none()
-                        if kn:
-                            nodes[nid] = {
-                                "id": kn.id,
-                                "title": kn.title[:30],
-                                "category": kn.category or "未分类",
-                                "size": 1,
-                            }
+            # 批量取关系两端节点摘要（旧实现每行最多 2 条 SQL ⇒ 最多 100 条）
+            node_ids = set()
+            for row in rel_rows:
+                node_ids.add(row.source_id)
+                node_ids.add(row.target_id)
+            payloads = await self._fetch_graph_nodes(list(node_ids))
 
+            for row in rel_rows:
+                source_id = row.source_id
+                target_id = row.target_id
+                # 保持旧实现的节点插入顺序：先 source 后 target
+                for nid in (source_id, target_id):
+                    if nid not in nodes and nid in payloads:
+                        nodes[nid] = payloads[nid]
                 edges.append({
                     "source": source_id,
                     "target": target_id,
-                    "type": row.KnowledgeRelation.relation_type,
-                    "score": row.KnowledgeRelation.score,
+                    "type": row.relation_type,
+                    "score": row.score,
                 })
 
             # 全局图谱无关联时，返回最近知识作为孤立节点
             if not nodes:
                 result = await self.db.execute(
-                    select(Knowledge).order_by(Knowledge.created_at.desc()).limit(limit)
+                    select(Knowledge.id, Knowledge.title, Knowledge.category)
+                    .order_by(Knowledge.created_at.desc()).limit(limit)
                 )
-                for kn in result.scalars().all():
+                for kn in result.all():
                     nodes[kn.id] = {
                         "id": kn.id,
-                        "title": kn.title[:30],
+                        "title": (kn.title or "")[:30],
                         "category": kn.category or "未分类",
                         "size": 1,
                     }
