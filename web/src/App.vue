@@ -51,6 +51,7 @@ import { buildRouteViewKey } from '@/utils/routeViewKey'
 import { useRoute } from 'vue-router'
 import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
 import { useAdaptiveRoute } from '@/composables/useAdaptiveRoute'
+import { useUiZoom } from '@/composables/useUiZoom'
 import RouterFallbackSkeleton from '@/components/common/RouterFallbackSkeleton.vue'
 import InstallPrompt from '@/components/InstallPrompt.vue'
 import PwaUpdateToast from '@/components/PwaUpdateToast.vue'
@@ -70,6 +71,10 @@ const routeViewKey = computed(() => buildRouteViewKey(route))
 
 // PR #1：启动路由级响应式
 useAdaptiveRoute()
+
+// 应用内缩放（Alt +/-/0）：模块级单例 + 幂等守卫，挂在外壳让全站生效。
+// 根字号地见 assets/paper-foundation.css（rem 同步缩放，缩小不错位）。
+useUiZoom()
 
 // PR #10：PWA beforeinstallprompt 事件捕获（传给 InstallPrompt 组件）
 const deferredInstallPrompt = ref(null)

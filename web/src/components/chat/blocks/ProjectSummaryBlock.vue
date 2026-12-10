@@ -5,6 +5,7 @@
  * 接收 block.data = {projects: [...]} 或 {id, name, task_stats, milestones, recent_tasks}
  */
 import { useRouter } from 'vue-router'
+import { parseDbDate } from '@/utils/format'
 import { computed } from 'vue'
 
 const props = defineProps({ block: { type: Object, required: true } })
@@ -20,8 +21,11 @@ const projects = computed(() => {
 
 const formatDate = (d) => {
   if (!d) return ''
-  try { return new Date(d).toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }) }
-  catch { return d }
+  try {
+    // naive UTC → 先按 UTC 解析再本地化（类 20.221）
+    const parsed = parseDbDate(d)
+    return parsed ? parsed.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }) : d
+  } catch { return d }
 }
 
 const goToTask = (id) => { if (id) router.push(`/tasks?task_id=${id}`) }

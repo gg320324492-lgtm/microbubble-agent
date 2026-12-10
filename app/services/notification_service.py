@@ -821,7 +821,9 @@ async def push_with_priority(
     if db is not None:
         try:
             import asyncio
-            asyncio.create_task(_push_to_browser(user_id, payload, db))
+            # 2026-12-10: 后台任务不能持有请求级 session（响应结束 core/database
+            # 会 close 它 → 推送被吞/连接被拖出请求生命周期）。任务内自建 session。
+            asyncio.create_task(_push_to_browser(user_id, payload))
         except Exception as e:
             logger.error("[Notify] push_to_browser create_task failed: %s", e, exc_info=True)
 
@@ -866,24 +868,30 @@ async def notify_user(
     return await push_with_priority(user_id, payload, db=db)
 
 
-async def _push_to_browser(user_id: int, payload: dict, db: object) -> None:
+async def _push_to_browser(user_id: int, payload: dict) -> None:
     """W68 第 7 批 B-3: 浏览器原生 push (后台异步)
 
     从 payload 抽 title / body / data 调 push_service.push_to_user.
     失败静默吞 (用户至少能收到 WS / 离线队列通知).
+
+    2026-12-10: 自建 session —— 原先复用调用方的请求级 db，而响应结束
+    (core/database.py close) 与本任务竞态，可能把推送吞掉或把连接拖出
+    请求生命周期。
     """
     try:
+        from app.core.database import async_session
         from app.services.push_service import push_to_user
         title = payload.get("title") or _infer_title_from_payload(payload)
         body = payload.get("body") or _infer_body_from_payload(payload)
         data = {k: v for k, v in payload.items() if k not in ("title", "body", "priority")}
-        await push_to_user(
-            db,
-            user_id=user_id,
-            title=title,
-            body=body,
-            data=data,
-        )
+        async with async_session() as db:
+            await push_to_user(
+                db,
+                user_id=user_id,
+                title=title,
+                body=body,
+                data=data,
+            )
     except Exception as e:
         logger.error("[Notify] push_to_browser failed (non-blocking): %s", e, exc_info=True)
 

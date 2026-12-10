@@ -188,7 +188,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Share, CircleClose, Download } from '@element-plus/icons-vue'
 import axios from 'axios'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echartsSetup'
 
 import { renderMarkdown } from '@/utils/markdown'
 import { computeImageOcrStats } from '@/utils/imageOcrStats'

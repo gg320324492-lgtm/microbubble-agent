@@ -11,12 +11,8 @@
  * ECharts 不感知 CSS theme，必须在 setOption 时注入主题色，主题切换时重渲。
  */
 import { ref, onMounted, watch, onUnmounted } from 'vue'
-import * as echarts from 'echarts/core'
-import { LineChart, BarChart, PieChart } from 'echarts/charts'
-import { TitleComponent, TooltipComponent, GridComponent, LegendComponent } from 'echarts/components'
-import { CanvasRenderer } from 'echarts/renderers'
-
-echarts.use([LineChart, BarChart, PieChart, TitleComponent, TooltipComponent, GridComponent, LegendComponent, CanvasRenderer])
+// 2026-12-10: 统一走 utils/echartsSetup 的按需注册（本组件不再重复 use）。
+import echarts from '@/utils/echartsSetup'
 
 const props = defineProps({ block: { type: Object, required: true } })
 const chartRef = ref(null)

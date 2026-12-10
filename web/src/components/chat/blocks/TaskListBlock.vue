@@ -5,6 +5,7 @@
  * 接收 block.data = {tasks: [{id, title, status, priority, assignee_name, due_date, progress, project_name, tags}]}
  */
 import { useRouter } from 'vue-router'
+import { parseDbDate } from '@/utils/format'
 const props = defineProps({ block: { type: Object, required: true } })
 const router = useRouter()
 
@@ -12,8 +13,11 @@ const tasks = (props.block.data || {}).tasks || []
 
 const formatDate = (d) => {
   if (!d) return ''
-  try { return new Date(d).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) }
-  catch { return d }
+  try {
+    // naive UTC → 先按 UTC 解析再本地化（类 20.221）
+    const parsed = parseDbDate(d)
+    return parsed ? parsed.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) : d
+  } catch { return d }
 }
 
 const priorityClass = (p) => {

@@ -9,6 +9,7 @@
  */
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { parseDbDate } from '@/utils/format'
 
 const props = defineProps({ block: { type: Object, required: true } })
 const router = useRouter()
@@ -25,7 +26,10 @@ const meetings = computed(() => {
 const formatDate = (dt) => {
   if (!dt) return ''
   try {
-    return new Date(dt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+    // 后端是 naive UTC（类 20.221）：直接 new Date 会按本地时区解读，北京时间差 8 小时。
+    const parsed = parseDbDate(dt)
+    if (!parsed) return dt
+    return parsed.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
   } catch { return dt }
 }
 

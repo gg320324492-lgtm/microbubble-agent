@@ -25,7 +25,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 
-vi.mock('echarts', () => {
+vi.mock('@/utils/echartsSetup', () => {
   const makeInstance = () => ({
     setOption: vi.fn(),
     on: vi.fn(),

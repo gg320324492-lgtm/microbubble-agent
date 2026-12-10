@@ -26,7 +26,7 @@ import {
   normalizeGraphData,
 } from '@/utils/paper/normalize'
 
-vi.mock('echarts', () => {
+vi.mock('@/utils/echartsSetup', () => {
   const makeInstance = () => ({
     setOption: vi.fn(),
     on: vi.fn(),

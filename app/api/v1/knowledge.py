@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
+from sqlalchemy.orm import load_only
 from typing import Optional, List
 
 from app.config import settings
@@ -158,7 +159,19 @@ async def list_knowledge(
     # 2026-07-01 课题组网盘 PR1: 加 deleted_at IS NULL 过滤, 软删除条目不显示
     # 2026-07-01 PR4.1 修复: 加 storage_mode='kb' 硬过滤, drive 文件不出现在 KB 列表
     # (drive 文件只在 /api/v1/drive/files 出现, 这是 PR1 plan 核心隐私边界)
-    query = select(Knowledge).where(
+    # 2026-12-10: 列裁剪 —— 列表不需要 embedding(1024d)/embedding_mm(1536d)/
+    # formatted_content 等大列；原先 select(Knowledge) 会把它们一起读进内存。
+    # 只加载下面转 dict 实际访问到的列（content 仍保留：无 summary 时用于 snippet）。
+    query = select(Knowledge).options(load_only(
+        Knowledge.id, Knowledge.title, Knowledge.category, Knowledge.tags,
+        Knowledge.key_concepts, Knowledge.related_topics, Knowledge.knowledge_type,
+        Knowledge.source, Knowledge.source_type, Knowledge.summary,
+        Knowledge.content, Knowledge.analysis_status, Knowledge.quality_score,
+        Knowledge.needs_review, Knowledge.topic, Knowledge.created_by,
+        Knowledge.created_at, Knowledge.updated_at, Knowledge.file_path,
+        Knowledge.file_name, Knowledge.file_type, Knowledge.meta,
+        Knowledge.storage_mode, Knowledge.folder_id, Knowledge.visibility,
+    )).where(
         Knowledge.deleted_at.is_(None),
         Knowledge.storage_mode == "kb",
     )

@@ -22,7 +22,7 @@
  * 主题: 全走 var(--color-*) token, dark mode 自动适配.
  */
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echartsSetup'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import { fetchKbOverview, fetchKbQueueDepth, fetchKbFailures } from '@/api/kbMonitor'

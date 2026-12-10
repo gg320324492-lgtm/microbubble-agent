@@ -219,15 +219,22 @@ class BM25IncrementalIndex:
             score += idf * tf_norm / max(doc_norm, 1e-9)
         return score
 
-    def _query_doc_tf(self, query_tokens: List[str], doc_id: int) -> Dict[str, int]:
-        """从倒排表取该 doc 对 query 的 tf"""
-        out: Dict[str, int] = {}
+    def _expand_query_tf(self, query_tokens: List[str]) -> Dict[int, Dict[str, int]]:
+        """一次展开 query 的倒排表 → {doc_id: {token: tf}}。
+
+        2026-12-10：原实现对每个候选 doc 重新扫一遍每个 token 的全部 postings
+        （O(候选数 × 词表 postings)）。这里改为单次遍历，复杂度降为
+        O(Σ postings)，且顺带得到候选集。
+        """
+        tf_by_doc: Dict[int, Dict[str, int]] = {}
         for q in query_tokens:
             for (did, tf) in self._postings.get(q, []):
-                if did == doc_id:
-                    out[q] = tf
-                    break
-        return out
+                bucket = tf_by_doc.get(did)
+                if bucket is None:
+                    bucket = {}
+                    tf_by_doc[did] = bucket
+                bucket[q] = tf
+        return tf_by_doc
 
     def search(self, query: str, top_k: int = 5, category: Optional[str] = None) -> List[dict]:
         """BM25L 搜索 (PR3 W89 +3)
@@ -246,11 +253,9 @@ class BM25IncrementalIndex:
         query_tokens = self._tokenize(query)
         if not query_tokens:
             return []
-        # 1. 收集候选 doc (任一 query token 命中的 doc)
-        candidates: Set[int] = set()
-        for q in query_tokens:
-            for (did, _) in self._postings.get(q, []):
-                candidates.add(did)
+        # 1. 一次展开倒排表：候选 doc + 每 doc 对 query 的 tf
+        tf_by_doc = self._expand_query_tf(query_tokens)
+        candidates: Set[int] = set(tf_by_doc)
         if not candidates:
             return []
         # 1b. 类别过滤 (2026-09-01): 先剪枝再打分
@@ -264,7 +269,7 @@ class BM25IncrementalIndex:
         # 2. 计算各候选的 BM25L 得分
         scored: List[Tuple[int, float]] = []
         for doc_id in candidates:
-            doc_tf = self._query_doc_tf(query_tokens, doc_id)
+            doc_tf = tf_by_doc.get(doc_id, {})
             doc_len = self._doc_lens.get(doc_id, 0)
             score = self._bm25l_score(query_tokens, doc_id, doc_tf, doc_len)
             if score > 0:

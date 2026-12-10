@@ -163,7 +163,9 @@ team_folders,  # v2 PR18 团队共享盘 + 4 维审计 (W68 第 14 批 B-2)
         (notifications.router, {}),
         (file_requests.router, {"prefix": "/api/v1"}),
         (admin_audit.router, {"prefix": "/api/v1"}),
-        (translation.router, {}),
+        # 2026-12-10: 原先漏传前缀 ⇒ 实际挂在 /translation/translate，与前端
+        # /api/v1/translation/translate 不符（404 死路径）。与其他路由统一补上。
+        (translation.router, {"prefix": "/api/v1", "tags": ["翻译"]}),
         (mobile_v1.router, {"prefix": "/api/v1", "tags": ["移动端聚合"]}),
         (billing.router, {"prefix": "/api/v1", "tags": ["商业化计费"]}),  # W72 第 2 批 B-5 商业化 Phase 8 起步
         (billing_webhooks.router, {"prefix": "/api/v1", "tags": ["商业化支付 webhook"]}),  # W82 B-1 P0

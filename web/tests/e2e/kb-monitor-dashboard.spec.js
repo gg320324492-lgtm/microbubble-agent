@@ -29,11 +29,14 @@ const chartStub = {
   resize: vi.fn(),
   dispose: vi.fn(),
 }
-vi.mock('echarts', () => ({
-  init: vi.fn((el) => {
-    initCalls.push(el)
-    return chartStub
-  }),
+vi.mock('@/utils/echartsSetup', () => ({
+  // 组件用默认导入（echarts.init），mock 需提供 default 形态
+  default: {
+    init: vi.fn((el) => {
+      initCalls.push(el)
+      return chartStub
+    }),
+  },
 }))
 
 // === mock kbMonitor API (overview/queue/failures) ===

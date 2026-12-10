@@ -18,7 +18,7 @@ import {
 } from '@/utils/paper/normalize'
 
 const setOptionSpy = vi.fn()
-vi.mock('echarts', () => {
+vi.mock('@/utils/echartsSetup', () => {
   const makeInstance = () => ({
     setOption: (...args) => setOptionSpy(...args),
     on: vi.fn(),

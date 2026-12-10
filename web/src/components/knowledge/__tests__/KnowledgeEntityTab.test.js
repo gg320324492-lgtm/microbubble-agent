@@ -18,7 +18,7 @@ vi.mock('axios', () => ({
 }))
 
 // mock ECharts (KnowledgeGraphExplorer 内部依赖)
-vi.mock('echarts', () => ({
+vi.mock('@/utils/echartsSetup', () => ({
   default: {
     init: vi.fn(() => ({
       setOption: vi.fn(),

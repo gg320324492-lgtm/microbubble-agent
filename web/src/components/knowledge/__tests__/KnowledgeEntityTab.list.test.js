@@ -24,7 +24,7 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-vi.mock('echarts', () => {
+vi.mock('@/utils/echartsSetup', () => {
   const makeInstance = () => ({
     setOption: vi.fn(),
     on: vi.fn(),
