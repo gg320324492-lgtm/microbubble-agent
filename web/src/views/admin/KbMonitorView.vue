@@ -141,14 +141,14 @@ const renderIngestChart = () => {
       {
         name: '入库数', type: 'line', smooth: true,
         data: trend.map(t => t.ingested),
-        itemStyle: { color: '#409EFF' },
-        areaStyle: { color: 'rgba(64,158,255,0.1)' },
+        itemStyle: { color: '#174A9E' },
+        areaStyle: { color: 'rgba(23,74,158,0.1)' },
         symbol: 'circle', symbolSize: 7, showSymbol: true,
       },
       {
         name: '成功数', type: 'line', smooth: true,
         data: trend.map(t => t.done),
-        itemStyle: { color: '#67C23A' },
+        itemStyle: { color: '#2F6B4F' },
         symbol: 'circle', symbolSize: 7, showSymbol: true,
       },
     ],
@@ -169,9 +169,9 @@ const renderFailRateChart = () => {
       {
         name: '失败率', type: 'line', smooth: true,
         data: trend.map(t => (t.ingested > 0 ? +((t.failed / t.ingested) * 100).toFixed(1) : 0)),
-        itemStyle: { color: '#F56C6C' },
+        itemStyle: { color: '#A8261C' },
         lineStyle: { type: 'dashed' },
-        areaStyle: { color: 'rgba(245,108,108,0.08)' },
+        areaStyle: { color: 'rgba(168,38,28,0.08)' },
         symbol: 'circle', symbolSize: 7, showSymbol: true,
       },
     ],
@@ -191,9 +191,9 @@ const renderRetryChart = () => {
       {
         name: '数量', type: 'bar', barWidth: '50%',
         data: [
-          { value: ov.done, itemStyle: { color: '#67C23A' } },
-          { value: ov.failed, itemStyle: { color: '#F56C6C' } },
-          { value: ov.retrying, itemStyle: { color: '#E6A23C' } },
+          { value: ov.done, itemStyle: { color: '#2F6B4F' } },
+          { value: ov.failed, itemStyle: { color: '#A8261C' } },
+          { value: ov.retrying, itemStyle: { color: '#8A5A1F' } },
         ],
         label: { show: true, position: 'top' },
       },
@@ -207,7 +207,7 @@ const renderQueueChart = () => {
   const q = queue.value
   const data = [
     { name: '等待中', value: q.pending, itemStyle: { color: '#909399' } },
-    { name: '分析中', value: q.analyzing, itemStyle: { color: '#E6A23C' } },
+    { name: '分析中', value: q.analyzing, itemStyle: { color: '#8A5A1F' } },
   ].filter(d => d.value > 0)
   queueChart.setOption({
     tooltip: { trigger: 'item', formatter: (p) => `${p.name}<br/>${p.value} 条 (${(p.percent || 0).toFixed(1)}%)` },
@@ -215,7 +215,7 @@ const renderQueueChart = () => {
     series: [
       {
         type: 'pie', radius: ['30%', '55%'], center: ['50%', '45%'],
-        data: data.length ? data : [{ name: '队列为空', value: 1, itemStyle: { color: '#67C23A' } }],
+        data: data.length ? data : [{ name: '队列为空', value: 1, itemStyle: { color: '#2F6B4F' } }],
         label: { formatter: '{b}\n{c}', fontSize: 11 },
       },
     ],
@@ -248,7 +248,7 @@ const renderWeeklyIntakeChart = () => {
       {
         name: '入库数', type: 'bar', barWidth: '55%',
         data,
-        itemStyle: { color: '#409EFF', borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: '#174A9E', borderRadius: [2, 2, 0, 0] },
         label: { show: true, position: 'top', fontSize: 10 },
       },
     ],
@@ -265,7 +265,7 @@ const renderWeeklyRollbackChart = () => {
       {
         type: 'gauge', min: 0, max: Math.max(20, total * 2),
         radius: '85%', center: ['50%', '58%'],
-        axisLine: { lineStyle: { width: 12, color: [[0.3, '#67C23A'], [0.7, '#E6A23C'], [1, '#F56C6C']] } },
+        axisLine: { lineStyle: { width: 12, color: [[0.3, '#2F6B4F'], [0.7, '#8A5A1F'], [1, '#A8261C']] } },
         pointer: { width: 4 },
         detail: { formatter: '{value} 次', fontSize: 16, offsetCenter: [0, '40%'] },
         data: [{ value: total, name: '7 天回滚' }],
@@ -296,7 +296,7 @@ const renderDefenseChart = () => {
       {
         name: '触发', type: 'bar', barWidth: '55%',
         data: data.map((d) => d.value),
-        itemStyle: { color: '#E6A23C', borderRadius: [0, 4, 4, 0] },
+        itemStyle: { color: '#8A5A1F', borderRadius: [0, 2, 2, 0] },
         label: { show: true, position: 'right', fontSize: 10 },
       },
     ],
@@ -320,7 +320,7 @@ const renderSevenDimChart = () => {
     series: [
       {
         type: 'radar',
-        data: [{ value: values, name: '7 维评分', areaStyle: { color: 'rgba(103,194,58,0.25)' }, itemStyle: { color: '#67C23A' } }],
+        data: [{ value: values, name: '7 维评分', areaStyle: { color: 'rgba(47,107,79,0.25)' }, itemStyle: { color: '#2F6B4F' } }],
       },
     ],
   })
@@ -340,7 +340,7 @@ const renderSamplingChart = () => {
       {
         type: 'pie', radius: ['35%', '58%'], center: ['50%', '45%'],
         data: [
-          { name: '已抽检', value: sampled, itemStyle: { color: '#409EFF' } },
+          { name: '已抽检', value: sampled, itemStyle: { color: '#174A9E' } },
           { name: '未抽检', value: unsampled, itemStyle: { color: '#909399' } },
         ],
         label: { formatter: '{b}\n{d}%', fontSize: 11 },

@@ -1156,3 +1156,175 @@ html .el-button--danger:not(.is-text):not(.is-link):not(.is-plain):disabled {
   border-color: transparent !important;
   color: rgba(255, 255, 255, 0.8) !important;
 }
+
+/* ==========================================================================
+   铺开第六批：设置 + 后台
+   --------------------------------------------------------------------------
+   设置页自带一套「研究档案」局部令牌（--paper/--card/--ink/--teal/--coral/
+   --line/--muted/--shadow-ink，以及 ElMessageBox 的 --dp-*）；后台页大多走
+   Element 令牌，但图表色板是写死的 Element 默认色（已在 KbMonitorView.vue
+   源码里换成走纸色板）、少量胶囊/圆角需要收直。
+   做法与前面各批一致：令牌层重映射 + 结构收敛，不逐规则打补丁。
+   ========================================================================== */
+
+/* ---- 0. 全站语义色补齐走纸色系（设置/后台的状态徽标、成功/失败标记都吃它）---- */
+:root:not([data-theme="dark"]) {
+  --color-success: #2f6b4f;
+  --color-success-bg: #e7efe9;
+  --color-warning: #8a5a1f;
+  --color-warning-bg: #f3ead9;
+  --color-danger: #a8261c;
+  --color-danger-bg: #f3dfdc;
+  --color-info: #4a5563;
+  --color-info-bg: #e8e5d9;
+}
+[data-theme="dark"] {
+  --color-success: #7fb79a;
+  --color-success-bg: rgba(47, 107, 79, 0.22);
+  --color-warning: #d4a76a;
+  --color-warning-bg: rgba(138, 90, 31, 0.22);
+  --color-danger: #d97a6f;
+  --color-danger-bg: rgba(168, 38, 28, 0.22);
+  --color-info: #a4aeba;
+  --color-info-bg: rgba(74, 85, 99, 0.25);
+}
+
+/* ---- 1. 设置页（桌面）：档案令牌 → 走纸 ---- */
+:root:not([data-theme="dark"]) .settings-dossier {
+  --paper: #f4f2ea !important;
+  --card: #fbf9f3 !important;
+  --ink: #151e28 !important;
+  --teal: #174a9e !important;
+  --teal-soft: #5e8fd6 !important;
+  --coral: #174a9e !important;   /* 装饰强调 → 亚甲蓝；红只留给不可逆损失 */
+  --line: rgba(21, 30, 40, 0.16) !important;
+  --line-dash: rgba(21, 30, 40, 0.12) !important;
+  --muted: #5f6875 !important;
+  --shadow-ink: transparent !important;
+}
+html[data-theme="dark"] .settings-dossier {
+  --paper: #10151b !important;
+  --card: #171d25 !important;
+  --ink: #e9edf2 !important;
+  --teal: #6f9de0 !important;
+  --teal-soft: #8fb0e2 !important;
+  --coral: #6f9de0 !important;
+  --line: rgba(233, 237, 242, 0.16) !important;
+  --line-dash: rgba(233, 237, 242, 0.12) !important;
+  --muted: #a4aeba !important;
+  --shadow-ink: transparent !important;
+}
+
+/* 标本卡 / 恢复区：硬投影 → 发丝线；药丸 → 2px 直角 */
+html .settings-dossier .specimen-card {
+  box-shadow: none !important;
+  border: 1px solid var(--color-border-base) !important;
+}
+html .settings-dossier .specimen-card::before {
+  background: var(--paper) !important;
+}
+html .settings-dossier .avatar {
+  border-radius: var(--radius-md) !important;
+  background: var(--card) !important;
+  border: 1px solid var(--line) !important;
+}
+html .settings-dossier .avatar-img,
+html .settings-dossier .avatar-wrap .el-avatar,
+html .settings-dossier .avatar-wrap .el-avatar > img {
+  border-radius: var(--radius-md) !important;
+}
+html .settings-dossier .avatar-ring {
+  border-radius: var(--radius-lg) !important;
+  border-style: solid !important;
+}
+html .settings-dossier .avatar-btn,
+html .settings-dossier .btn,
+html .settings-dossier .specimen-tags span,
+html .settings-dossier .recover-info .st {
+  border-radius: var(--radius-sm) !important;
+}
+html .settings-dossier .recover {
+  border-radius: var(--radius-md) !important;
+}
+html .settings-dossier .btn-ink:hover:not(:disabled) {
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+/* 设置页的确认框（teleport 到 body，非 scoped） */
+:root:not([data-theme="dark"]) .el-message-box.dossier-messagebox {
+  --dp-paper: #f4f2ea;
+  --dp-card: #fbf9f3;
+  --dp-ink: #151e28;
+  --dp-teal: #174a9e;
+  --dp-coral: #8a5a1f;   /* 警示图标：走纸赭 */
+  --dp-mut: #5f6875;
+  --dp-line: rgba(21, 30, 40, 0.16);
+  --dp-shadow: transparent;
+}
+html[data-theme="dark"] .el-message-box.dossier-messagebox {
+  --dp-paper: #10151b;
+  --dp-card: #171d25;
+  --dp-ink: #e9edf2;
+  --dp-teal: #6f9de0;
+  --dp-coral: #d4a76a;
+  --dp-mut: #a4aeba;
+  --dp-line: rgba(233, 237, 242, 0.18);
+  --dp-shadow: transparent;
+}
+html .el-message-box.dossier-messagebox {
+  border-radius: var(--radius-lg) !important;
+  box-shadow: none !important;
+}
+html .el-message-box.dossier-messagebox .el-message-box__btns .el-button {
+  border-radius: var(--radius-sm) !important;
+}
+
+/* ---- 2. 设置页（移动）：紫色分隔线/透明底 → 纸面发丝线；圆 → 2px ---- */
+html .mobile-settings-view .settings-item {
+  border-bottom-color: var(--color-border-light) !important;
+}
+html .mobile-settings-view .settings-item:active {
+  background: var(--color-primary-alpha-10) !important;
+}
+html .mobile-settings-view .settings-item + .settings-section {
+  border-top-color: var(--color-border-light) !important;
+}
+html .mobile-settings-view .item-icon {
+  border-radius: var(--radius-sm) !important;
+}
+html .mobile-settings-view .avatar-wrap .el-avatar,
+html .mobile-settings-view .avatar-wrap .el-avatar > img,
+html .mobile-settings-view .avatar-circle {
+  border-radius: var(--radius-md) !important;
+  background: var(--color-primary) !important;
+}
+html .mobile-settings-view .avatar-upload-btn,
+html .mobile-settings-view .logout-btn {
+  border-radius: var(--radius-sm) !important;
+}
+
+/* ---- 3. 后台：表格页圆角收直、面板去投影 ---- */
+html .agent-traces-view .json,
+html .agent-traces-view .tool-call,
+html .search-logs-view .stat-card,
+html .rag-eval-panel .detail-pre,
+html .mobile-agent-traces .filter-chip,
+html .mobile-agent-traces .trace-card {
+  border-radius: var(--radius-sm) !important;
+}
+html .search-logs-view .stat-card {
+  box-shadow: none !important;
+}
+
+/* 移动设置：分组卡/头像卡 16px → 3px 直角；角色徽标胶囊 → 2px */
+html .mobile-settings-view .settings-section,
+html .mobile-settings-view .avatar-card {
+  border-radius: var(--radius-lg) !important;
+}
+html .mobile-settings-view .role-tag {
+  border-radius: var(--radius-sm) !important;
+}
+html .mobile-settings-view .readonly-section {
+  border-radius: var(--radius-lg) !important;
+}
