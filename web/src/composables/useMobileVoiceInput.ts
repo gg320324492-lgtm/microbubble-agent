@@ -37,6 +37,7 @@ import { ref, computed, readonly } from 'vue'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { useHaptic } from '@/composables/chat/useHaptic'
+import { getUserMediaWithTimeout } from '@/utils/microphone'
 
 // MIME 探测链（与 useGlobalRecorder.js #207 修复同步, 2026-07-16）
 const MIME_CANDIDATES = [
@@ -48,9 +49,6 @@ const MIME_CANDIDATES = [
 
 // 1KB 客户端拦截 (与 asrRecognize 一致, CLAUDE.md 2026-06-18 教训)
 const MIN_AUDIO_SIZE = 1024
-
-// getUserMedia 5s timeout 兜底 (#207 直接根因, 2026-07-16)
-const GET_USER_MEDIA_TIMEOUT_MS = 5000
 
 // 上滑取消阈值（类似微信）
 const SLIDE_CANCEL_THRESHOLD = 50
@@ -104,26 +102,6 @@ export interface MobileVoiceInputControls {
   onTouchMove: (e: TouchEvent) => void
   /** 清理资源 (unmount 时调) */
   dispose: () => void
-}
-
-/**
- * getUserMedia 5s timeout 兜底
- * @param timeoutMs
- */
-function getUserMediaWithTimeout(timeoutMs: number): Promise<MediaStream> {
-  const getUserMediaPromise = navigator.mediaDevices.getUserMedia({ audio: true })
-  const timeoutPromise = new Promise<MediaStream>((_, __reject) =>
-    setTimeout(
-      () =>
-        __reject(
-          new Error(
-            `getUserMedia ${timeoutMs}ms timeout (浏览器可能不支持, 如 HarmonyOS ArkWeb / 企业微信 X5)`
-          )
-        ),
-      timeoutMs
-    )
-  )
-  return Promise.race([getUserMediaPromise, timeoutPromise])
 }
 
 /**
@@ -308,7 +286,7 @@ export function useMobileVoiceInput(
     haptic.tap()
 
     try {
-      mediaStream = await getUserMediaWithTimeout(GET_USER_MEDIA_TIMEOUT_MS)
+      mediaStream = await getUserMediaWithTimeout()
 
       // AudioContext (iOS Safari PWA 后台 audio 兼容, 必须在 user gesture 内创建)
       try {

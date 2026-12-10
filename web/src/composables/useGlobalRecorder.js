@@ -5,26 +5,9 @@
  */
 
 import { ref, readonly } from 'vue'
+import { getUserMediaWithTimeout } from '@/utils/microphone'
 
 // ===== 模块级工具函数 =====
-
-/**
- * getUserMedia 调用加 Promise.race timeout 兜底 (#207 直接根因)
- * 2026-07-16 修复: HarmonyOS 6.x ArkWeb 6.0 内核 + 企业微信 X5 老内核 +
- *   部分内嵌 WebView 调 getUserMedia 既不 resolve 也不 reject, UI 永久卡死。
- *   修复: 5s 内未拿到 stream 主动 reject, 让 handleStart catch 块能感知失败并 rollback 会议。
- * @param {number} timeoutMs
- * @returns {Promise<MediaStream>}
- */
-function getUserMediaWithTimeout(timeoutMs) {
-  const getUserMediaPromise = navigator.mediaDevices.getUserMedia({ audio: true })
-  const timeoutPromise = new Promise((_, __reject) =>
-    setTimeout(() => __reject(new Error(
-      `getUserMedia ${timeoutMs}ms timeout (浏览器可能不支持, 如 HarmonyOS ArkWeb / 企业微信 X5)`
-    )), timeoutMs)
-  )
-  return Promise.race([getUserMediaPromise, timeoutPromise])
-}
 
 /**
  * 探测浏览器支持的 MediaRecorder MIME 类型。
@@ -121,7 +104,7 @@ async function start() {
   if (!recorderStartEpoch) recorderStartEpoch = Date.now()
   // chunkIndex 不重置 — 留给 setChunkStartIndex() 控制（刷新后从 last_chunk_index+1 续传）
 
-  mediaStream = await getUserMediaWithTimeout(5000)
+  mediaStream = await getUserMediaWithTimeout()
 
   // 音频分析
   audioContext = new AudioContext()

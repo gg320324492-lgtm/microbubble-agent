@@ -66,15 +66,22 @@ describe('useGlobalRecorder getUserMedia 5s timeout (Step 2, #207 根因修复)'
     if (getUserMediaSpy) getUserMediaSpy.mockRestore()
   })
 
-  it('getUserMedia 永久 pending 5s 后 reject (HarmonyOS ArkWeb 模拟)', async () => {
+  it('getUserMedia 永久 pending：已授权时 10s 后 reject (HarmonyOS ArkWeb 模拟)', async () => {
+    // 2026-12-10: 超时改为权限感知 —— granted 走 10s 设备兜底；prompt 留 5 分钟
+    // 给用户点权限弹窗（旧 5s 会误杀正在授权的用户，会议 314 实测）。
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: vi.fn(async () => ({ state: 'granted' })) },
+    })
     getUserMediaSpy = vi.spyOn(navigator.mediaDevices, 'getUserMedia')
       .mockImplementation(() => new Promise(() => {}))  // 永不 resolve
     vi.useFakeTimers()
     const startPromise = useGlobalRecorder().start()
-    const rejection = expect(startPromise).rejects.toThrow(/5000ms timeout/)
+    const rejection = expect(startPromise).rejects.toThrow(/麦克风启动超时/)
     // 先注册 rejection handler，再推进计时器，避免 Node 将预期拒绝短暂判为 unhandled
-    await vi.advanceTimersByTimeAsync(5000)
+    await vi.advanceTimersByTimeAsync(10_000)
     await rejection
+    delete navigator.permissions
   })
 
   it('getUserMedia 正常 resolve 不受 timeout 影响', async () => {
