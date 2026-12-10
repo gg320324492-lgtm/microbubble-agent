@@ -29,13 +29,12 @@ class CreateMeetingOutput(BaseModel):
     meeting_id: Optional[int] = None
     title: Optional[str] = None
     join_url: Optional[str] = None
-    tencent_meeting_id: Optional[str] = None
     rich_block_type: Optional[str] = None
 
 
 @tool(
     name="create_meeting",
-    description="创建会议。当用户要求预约会议、安排组会等时使用。如腾讯会议已配置，会自动创建线上会议。",
+    description="创建会议。当用户要求预约会议、安排组会等时使用。",
     input_model=CreateMeetingInput,
     output_model=CreateMeetingOutput,
 )
@@ -73,28 +72,5 @@ async def create_meeting(input: CreateMeetingInput, ctx: ToolContext) -> dict:
         "meeting_id": meeting.id,
         "title": meeting.title,
     }
-
-    # 如腾讯会议已配置，自动创建线上会议
-    from app.services.tencent_meeting_service import tencent_meeting
-    if tencent_meeting.is_configured:
-        try:
-            start_ts = start_time.strftime("%Y-%m-%d %H:%M:%S")
-            tm_result = await tencent_meeting.create_meeting(
-                subject=input.title,
-                start_time=start_ts,
-            )
-            meeting_info = tm_result.get("meeting_info", {})
-            join_url = meeting_info.get("join_url", "")
-            tm_meeting_id = meeting_info.get("meeting_id", "")
-            if join_url:
-                await meeting_svc.update_meeting(
-                    meeting.id,
-                    meeting_url=join_url,
-                    meeting_id=tm_meeting_id,
-                )
-                result["join_url"] = join_url
-                result["tencent_meeting_id"] = tm_meeting_id
-        except Exception as e:
-            logger.warning(f"创建腾讯会议失败（本地会议已创建）: {e}")
 
     return result

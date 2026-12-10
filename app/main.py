@@ -98,7 +98,6 @@ team_folders,  # v2 PR18 团队共享盘 + 4 维审计 (W68 第 14 批 B-2)
         project,
         push_notifications,  # v3.2 PWA 浏览器推送
         task,
-        tencent_meeting,
         translation,
         upload,
         upload_multipart,
@@ -130,7 +129,6 @@ team_folders,  # v2 PR18 团队共享盘 + 4 维审计 (W68 第 14 批 B-2)
         (voice.router, {"prefix": "/api/v1", "tags": ["语音"]}),
         (voice_live.router, {"prefix": "/api/v1", "tags": ["实时语音对话"]}),  # 2026-11-30
         (upload.router, {"prefix": "/api/v1", "tags": ["文件上传"]}),
-        (tencent_meeting.router, {"prefix": "/api/v1", "tags": ["腾讯会议"]}),
         (voiceprint.router, {"prefix": "/api/v1", "tags": ["声纹识别"]}),
         (meeting_progress.router, {"prefix": "/api/v1", "tags": ["会议进度"]}),
         (dashboard.router, {"prefix": "/api/v1", "tags": ["项目动态"]}),

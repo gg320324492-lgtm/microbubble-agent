@@ -96,12 +96,8 @@ class Settings(BaseSettings):
     # 公式/表格识别 prompt 超时（秒）
     MULTIMODAL_OCR_TIMEOUT_SEC: int = 60
 
-    # 腾讯会议
-    TENCENT_MEETING_SDK_ID: str = ""
-    TENCENT_MEETING_SDK_KEY: str = ""
-    TENCENT_MEETING_USERID: str = ""  # 默认主持人企业用户ID
-
     # (2026-09 企业微信下线: WECHAT_* 7 项配置已删, 见 git 历史 / wechat 包删除 commit)
+    # (2026-12-11 腾讯会议模块下线: TENCENT_MEETING_* 3 项配置已删, 凭据一直是占位符从未启用)
 
     # Whisper (2026-06-30 ASR 迁移: 已退役)。⚠️ 三项配置当前**零消费者** ——
     #   生产路由 (post_meeting_tasks.py:180-186) 只走 GPU 7B / SenseVoice，从不走 Whisper；
