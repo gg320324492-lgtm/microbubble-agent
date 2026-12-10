@@ -1,20 +1,12 @@
 """Drive v2 PR10 — 协同编辑 API 端点 (2026-07-24, W68 第 7 批 B-1)
 
-3 类端点:
-1. WS   /api/v1/drive/files/{file_id}/collab?token=<jwt>
+1 类端点:
+WS   /api/v1/drive/files/{file_id}/collab?token=<jwt>
    - Yjs 同步协议: init → op 双向 → 广播 (Redis pub/sub 扇出)
-2. REST GET  /api/v1/drive/files/{file_id}/snapshot
-   - 返最新全量 Y.Doc update 字节 (application/octet-stream)
-3. REST POST /api/v1/drive/files/{file_id}/op
-   - 提交单条 op bytes (供无 WS 的场景 / 移动端简化写)
-
 鉴权 (CLAUDE.md chat-history 铁律 8 越权防护):
 - WS: JWT token 走 query string (WS 协议 Header 复杂), decode → user_id
-- REST: get_current_user (JWT Header)
 - 权限: DrivePermissionService.check_file_owner_or_folder_admin (W68 第 4 批复用)
-  - 读 (WS 连入 / snapshot): 走 _can_see_file? 本 PR MVP 用 check_file_owner_or_folder_admin
-    统一门槛 (编辑权限隐含读权限); W71 细分 read/write
-  - 写 (op): check_file_owner_or_folder_admin
+  - 读/写 (WS 连入 / op): check_file_owner_or_folder_admin
 
 跨 event loop 安全 (方案 C 铁律 1):
 - redis client 由 WS handler 内 get_redis() 按当前 loop 创建, 不在模块顶部创建全局
@@ -26,7 +18,6 @@ Redis pub/sub 房间 (设计 doc §2.1):
 
 参考:
 - app/api/v1/ws_notifications.py (WS 鉴权 + 心跳模式)
-- app/api/v1/drive_versions.py (REST + 权限模式)
 - app/services/drive_collab_service.py
 """
 from __future__ import annotations
@@ -40,20 +31,14 @@ from typing import Optional
 from fastapi import (
     APIRouter,
     Depends,
-    HTTPException,
     Query,
-    Response,
     WebSocket,
     WebSocketDisconnect,
-    status,
 )
-from pydantic import BaseModel, Field
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.redis import get_redis
-from app.core.security import decode_token, get_current_user
-from app.models.member import Member
+from app.core.security import decode_token
 from app.services.drive_collab_service import (
     DriveCollabService,
     InvalidOpError,
@@ -63,33 +48,6 @@ from app.services.drive_permission_service import DrivePermissionService
 logger = logging.getLogger("microbubble.drive_collab_api")
 
 router = APIRouter(tags=["网盘协同编辑"])
-
-
-# ============================================================
-# Pydantic schemas (REST)
-# ============================================================
-class CollabOpRequest(BaseModel):
-    """POST /op 请求体"""
-
-    op_base64: str = Field(..., description="Yjs update 字节的 base64 编码")
-    client_id: int = Field(..., description="Yjs client_id (uint32)")
-
-
-class CollabOpResponse(BaseModel):
-    """POST /op 响应"""
-
-    file_id: int
-    ops_count_delta: int = Field(1, description="本次应用的 op 数")
-    snapshot_base64: str = Field(..., description="应用后最新全量 Y.Doc update 的 base64")
-    broadcast_subscribers: int = Field(0, description="广播到的订阅者数")
-
-
-class CollabSnapshotMeta(BaseModel):
-    """GET /snapshot 元信息 (当 ?meta=1 时返 JSON 而非二进制)"""
-
-    file_id: int
-    snapshot_bytes: int
-    active_users: int
 
 
 # ============================================================
@@ -259,90 +217,3 @@ async def ws_collab(
             await websocket.close()
         except Exception:
             pass
-
-
-# ============================================================
-# 2. REST GET /snapshot — 返最新全量 Y.Doc
-# ============================================================
-@router.get("/drive/files/{file_id}/snapshot")
-async def get_snapshot(
-    file_id: int,
-    meta: int = Query(0, description="1=返 JSON 元信息, 0=返二进制 octet-stream"),
-    db: AsyncSession = Depends(get_db),
-    user: Member = Depends(get_current_user),
-):
-    """GET /api/v1/drive/files/{file_id}/snapshot
-
-    权限: check_file_owner_or_folder_admin (编辑权限隐含读)
-    返回:
-    - meta=0 (默认): application/octet-stream 二进制全量 Y.Doc update
-    - meta=1: JSON {file_id, snapshot_bytes, active_users}
-    """
-    perm_svc = DrivePermissionService(db)
-    if not await perm_svc.check_file_owner_or_folder_admin(user.id, file_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权访问该文件")
-
-    snapshot = await DriveCollabService.get_snapshot(db, file_id)
-
-    if meta:
-        active = await DriveCollabService.get_active_users(db, file_id)
-        return CollabSnapshotMeta(
-            file_id=file_id, snapshot_bytes=len(snapshot), active_users=active,
-        )
-
-    return Response(
-        content=snapshot,
-        media_type="application/octet-stream",
-        headers={"Content-Disposition": f'attachment; filename="ydoc_{file_id}.bin"'},
-    )
-
-
-# ============================================================
-# 3. REST POST /op — 提交单条 op bytes
-# ============================================================
-@router.post("/drive/files/{file_id}/op", response_model=CollabOpResponse)
-async def submit_op(
-    file_id: int,
-    body: CollabOpRequest,
-    db: AsyncSession = Depends(get_db),
-    user: Member = Depends(get_current_user),
-):
-    """POST /api/v1/drive/files/{file_id}/op
-
-    供无 WS 连接的场景 (移动端简化写 / 脚本批量导入).
-    apply + persist + 广播到房间 (使 WS 客户端也收到).
-
-    权限: check_file_owner_or_folder_admin
-    """
-    perm_svc = DrivePermissionService(db)
-    if not await perm_svc.check_file_owner_or_folder_admin(user.id, file_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权编辑该文件")
-
-    try:
-        op_bytes = base64.b64decode(body.op_base64)
-    except Exception:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="op_base64 非法")
-
-    try:
-        new_state = await DriveCollabService.apply_remote_op(
-            db, file_id, op_bytes, body.client_id, user_id=user.id,
-        )
-    except InvalidOpError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-
-    # 广播到 WS 房间 (best-effort)
-    subscribers = 0
-    try:
-        redis = await get_redis()
-        subscribers = await DriveCollabService.publish_op_to_room(
-            redis, file_id, op_bytes, body.client_id,
-        )
-    except Exception:
-        logger.debug("[collab] POST /op 广播失败 file_id=%d (非阻塞)", file_id)
-
-    return CollabOpResponse(
-        file_id=file_id,
-        ops_count_delta=1,
-        snapshot_base64=base64.b64encode(new_state).decode("ascii"),
-        broadcast_subscribers=subscribers,
-    )
