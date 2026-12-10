@@ -290,11 +290,10 @@ class TestPrivateWriteGates:
         assert await svc.get_file(fid, backup_fixture["a"].id) is not None
 
     @pytest.mark.asyncio
-    async def test_extract_and_share_link_hidden_to_b(self, backup_fixture, db_session):
+    async def test_share_link_hidden_to_b(self, backup_fixture, db_session):
         session, _ = db_session
         svc = DriveService(session)
         fid = backup_fixture["file"].id
-        assert await svc.extract_to_kb(fid, backup_fixture["b"].id) is None
         assert await svc.create_share_link(fid, backup_fixture["b"].id) is None
         # FIN-1 A1: 备份形态 owner 也禁止分享 (分享即公开会让密钥信封对外可达)
         from app.services.drive_service import DriveServiceError

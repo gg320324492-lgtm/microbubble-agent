@@ -322,45 +322,6 @@ async def test_soft_delete_and_restore(alice_bob_folders):
 
 
 @pytest.mark.asyncio
-async def test_extract_to_kb_upgrades_visibility(alice_bob_folders):
-    """extract-to-kb 应改 storage_mode + visibility + source_type"""
-    factory = alice_bob_folders["factory"]
-    alice = alice_bob_folders["alice"]
-
-    async with factory() as session:
-        svc = DriveService(session)
-        # alice 创建 1 个 private 文件
-        f = await svc.create_file(
-            title="drive_test_extract",
-            file_path="drive/test/extract.txt",
-            file_name="extract.txt",
-            file_type=".txt",
-            file_size=100,
-            owner_id=alice.id,
-            visibility="private",
-        )
-        file_id = f.id
-        await session.commit()
-
-    # extract-to-kb target=team
-    async with factory() as session:
-        svc = DriveService(session)
-        f = await svc.extract_to_kb(file_id, current_user_id=alice.id, target_visibility="team")
-        assert f is not None
-        assert f.storage_mode == "kb"
-        assert f.visibility == "team"
-        assert f.source_type == "drive_extracted"
-        await session.commit()
-
-    # 此时 bob 也能看到 (team 可见 + storage_mode='kb' 不影响 Bob 看, 因为他通过 list_files 走 visibility 过滤)
-    async with factory() as session:
-        svc = DriveService(session)
-        items, total = await svc.list_files(current_user_id=alice.id, storage_mode="kb")
-        ids = [x.id for x in items]
-        assert file_id in ids
-
-
-@pytest.mark.asyncio
 async def test_non_owner_update_file_returns_none(alice_bob_folders):
     """2026-09 单一团队空间: 非 owner (bob) 调 update_file → 成功 (owner 门禁已退役)"""
     factory = alice_bob_folders["factory"]

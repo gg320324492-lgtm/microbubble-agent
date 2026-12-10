@@ -1082,66 +1082,6 @@ class DriveService:
             logger.debug(f"[DriveService.restore_file] activity log 失败: {e}")
         return file
 
-    # ==========================================================================
-    # extract-to-kb 升级 (drive → kb, 触发 LLM 提取)
-    # ==========================================================================
-
-    async def extract_to_kb(
-        self,
-        file_id: int,
-        current_user_id: int,
-        *,
-        target_visibility: str = "team",
-    ) -> Optional[Knowledge]:
-        """将 drive 文件升级到公共知识库 (PR2 简化版, PR3 加 LLM)
-
-        流程:
-          1. 校验 source file 存在 + owner 一致
-          2. 校验 visibility 升级合法 (private→team/public)
-          3. 改 storage_mode: drive → kb
-          4. 改 source_type: drive → drive_extracted
-          5. 改 visibility 到 target_visibility
-          6. (异步) 触发 file_parser + LLM summary + embedding
-
-        PR2 只先做 storage_mode/visibility 切换 (即时可见性升级)
-        异步 LLM 提取留 PR3 与 desktop 触达一并做
-        """
-        if target_visibility not in ("team", "public"):
-            raise DriveServiceError(
-                f"extract-to-kb 目标 visibility 必须为 team/public, 不是 {target_visibility}",
-                status_code=400,
-            )
-
-        file = await self.db.execute(
-            select(Knowledge).where(
-                Knowledge.id == file_id,
-                Knowledge.deleted_at.is_(None),
-            )
-        )
-        file = file.scalar_one_or_none()
-        if file is None:
-            return None
-        # ZB-1: private 文件对非 owner 隐身 (extract = 把他人私有文件公开发布到知识库)
-        if not self._can_see_file(file, current_user_id):
-            return None
-
-        # visibility 必须升 (private → team/public)
-        # team → public 合法
-        # 已是 team/public 再"升级"无意义但允许 (幂等)
-        # 2026-09 单一团队空间: 删除 created_by owner 门禁 (任何成员可 extract)
-        before = file.visibility
-        file.visibility = target_visibility
-        file.storage_mode = "kb"
-        file.source_type = "drive_extracted"
-        await self.db.commit()
-        await self.db.refresh(file)
-
-        logger.info(
-            f"[DriveService.extract_to_kb] id={file.id} storage: drive→kb "
-            f"visibility: {before}→{target_visibility}"
-        )
-        # 异步 LLM 提取留 PR3 再启 (本 PR 只切 storage_mode 让前端能立刻看到)
-        return file
 
     # ==========================================================================
     # Folder 引用 (PR2.2 完整实现, 本服务先 forward 一下供调用方补 commit)

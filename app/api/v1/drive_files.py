@@ -7,7 +7,6 @@
   PUT    /api/v1/drive/files/{id}     → 改名/移动/改 visibility
   DELETE /api/v1/drive/files/{id}     → 软删
   POST   /api/v1/drive/files/{id}/restore → 恢复 (3 天保留期内)
-  POST   /api/v1/drive/files/{id}/extract-to-kb → 升级到公共知识库
   GET    /api/v1/drive/files/{id}/preview → 预览元信息 (image/pdf/text, 60s Redis 缓存) [v2 PR8e]
   GET    /api/v1/drive/files/{id}/thumbnail → 缩略图 URL
 
@@ -130,10 +129,6 @@ class DriveFileUpdate(BaseModel):
     file_name: Optional[str] = Field(None, max_length=500)  # PR4.4: 修复 PR2.5 漏的 file_name 字段
     visibility: Optional[str] = None  # private | team | public
     folder_id: Optional[int] = None  # 0 = move to root
-
-
-class ExtractToKBRequest(BaseModel):
-    target_visibility: str = "team"  # team | public (不能 private)
 
 
 # === v2 PR5 Schemas: 配额 + 分片 + 缩略图 ===
@@ -589,31 +584,6 @@ async def restore_drive_file(
     )
     if f is None:
         raise HTTPException(status_code=404, detail="file 不存在或无恢复权限")
-    return _to_item(f)
-
-
-@router.post("/files/{file_id}/extract-to-kb", response_model=DriveFileItem)
-async def extract_to_kb(
-    file_id: int,
-    payload: ExtractToKBRequest,
-    db: AsyncSession = Depends(get_db),
-    current_user: Member = Depends(get_current_user),
-):
-    """drive 文件升级到公共知识库 (storage_mode: drive → kb, source_type: drive → drive_extracted)
-
-    后续 PR3 会触发 LLM 提取 + embedding 异步任务
-    """
-    svc = DriveService(db)
-    try:
-        f = await svc.extract_to_kb(
-            file_id,
-            current_user_id=current_user.id,
-            target_visibility=payload.target_visibility,
-        )
-    except DriveServiceError as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e))
-    if f is None:
-        raise HTTPException(status_code=404, detail="file 不存在")
     return _to_item(f)
 
 
