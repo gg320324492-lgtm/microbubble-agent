@@ -325,6 +325,16 @@ function getChunkStartIndex() {
 }
 
 /**
+ * 强制设置起始 index（允许回退）——仅供 reconcileFromServer 在确认服务端存在真实缺口后调用。
+ * 与 setChunkStartIndex 的 296 守卫不同：调用方必须自己保证「本地没有更大的可上传分片」。
+ */
+function forceChunkStartIndex(startIndex) {
+  const n = Math.max(0, Math.floor(Number(startIndex) || 0))
+  chunkIndex = n
+  console.warn('[useGlobalRecorder] reconcile 强制设置 chunk 起始 index =', chunkIndex)
+}
+
+/**
  * 注册 chunk 回调（每次 ondataavailable 触发时调用）
  * 返回取消注册的函数
  * @param {(chunk: { index: number, blob: Blob, size: number }) => void} cb
@@ -388,6 +398,7 @@ export function useGlobalRecorder() {
     resumeFromStartedAt,
     setChunkStartIndex,
     getChunkStartIndex,
+    forceChunkStartIndex,
     // 2026-10-08 P0-1 新增：start() 时兜底心跳 meetingId
     setCurrentMeetingId,
     // 2026-11-16 恢复加固：当前录音会话 ID

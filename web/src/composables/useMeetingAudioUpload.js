@@ -30,6 +30,7 @@
  * 且断点可重试、失败有明确中文提示。
  */
 
+import { ElMessageBox } from 'element-plus'
 import axios from 'axios'
 
 /** 单次一次性上传的体积安全线：超过就走分片（40MB，给 nginx 上限留足余量） */
@@ -189,6 +190,7 @@ async function finalizeMeetingAudioUploadCore({
   liveStats = {},
   onNotice,
   onProgress,
+  reconcile,
 } = {}) {
   if (!meetingId) throw new Error('会议未创建，无法上传')
 
@@ -260,17 +262,52 @@ async function finalizeMeetingAudioUploadCore({
 
   // ---- 路径 A：实时分片完整（桌面 Chrome 的正常情况）----
   if (isComplete(stats)) {
-    const res = await axios.post(
-      `/api/v1/meetings/${meetingId}/merge-chunks?mode=auto&auto_stop=true`,
+    const doMerge = (allowGaps) => axios.post(
+      `/api/v1/meetings/${meetingId}/merge-chunks?mode=auto&auto_stop=true${allowGaps ? '&allow_gaps=true' : ''}`,
       {},
       { timeout: MERGE_TIMEOUT_MS }
     )
-    return {
+    const liveResult = (res) => ({
       mode: 'live-chunks',
       chunks: stats.totalChunks,
       mergeMode: res?.data?.merge_mode,
       mediaDuration: stats.mediaDuration,
       processingStarted: Boolean(res?.data?.processing_started),
+    })
+    try {
+      return liveResult(await doMerge(false))
+    } catch (err) {
+      const status = err?.response?.status
+      const detail = err?.response?.data?.detail
+      const detailStr = typeof detail === 'string' ? detail : (detail ? JSON.stringify(detail) : '')
+      if (status === 400 && /missing|缺|gap/i.test(detailStr)) {
+        // 先尝试 reconcile 补传缺口，再重试一次不带 allow_gaps 的 merge
+        if (typeof reconcile === 'function') {
+          try {
+            const r = await reconcile(meetingId)
+            if (r && r.resent > 0) {
+              await new Promise((res) => setTimeout(res, 1500))
+              return liveResult(await doMerge(false))
+            }
+          } catch (recErr) {
+            console.warn('[audioUpload] reconcile 后重试 merge 失败:', recErr?.message || recErr)
+          }
+        }
+        // 仍失败：让用户确认接受缺口
+        const m = detailStr.match(/(\d+)/)
+        const missingCount = m ? m[1] : '若干'
+        try {
+          await ElMessageBox.confirm(
+            `检测到 ${missingCount} 个音频分片缺失，继续合并会丢失这段音频。是否继续？`,
+            '分片缺失',
+            { type: 'warning', confirmButtonText: '继续合并', cancelButtonText: '取消' }
+          )
+        } catch (cancelErr) {
+          throw err
+        }
+        return liveResult(await doMerge(true))
+      }
+      throw err
     }
   }
 

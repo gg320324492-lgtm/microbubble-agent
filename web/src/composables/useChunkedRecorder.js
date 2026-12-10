@@ -19,11 +19,34 @@
  */
 
 import { ref, readonly, onUnmounted, watch, isRef, unref } from 'vue'
+import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { useGlobalRecorder } from '@/composables/useGlobalRecorder'
 import { useChunkedUploader } from '@/composables/useChunkedUploader'
 import { useRecordingState } from '@/composables/useRecordingState'
 import * as idbStore from '@/utils/idbStore'
+
+/**
+ * 计算「需要补传的分片」—— 供 reconcileFromServer 使用。
+ * @param {Array<{index:number, uploaded:boolean}>} localChunks  IDB 中本会议的分片
+ * @param {{lastChunkIndex:number, totalChunks:number}} serverStatus  服务端 upload-status
+ * @returns {number[]} 需要重新分配序号并重传的本地分片 index 列表（空数组 = 无缺口）
+ */
+export function computeResendPlan(localChunks, serverStatus) {
+  const last = Number(serverStatus?.lastChunkIndex)
+  const total = Number(serverStatus?.totalChunks)
+  const chunks = Array.isArray(localChunks) ? localChunks : []
+  // 服务端没有任何分片：本地所有未上传的都值得补传
+  if (!Number.isFinite(last) || last < 0) {
+    return chunks.filter((c) => !c.uploaded).map((c) => c.chunk_index).sort((a, b) => a - b)
+  }
+  // 缺口存在 ⇔ 收到的分片不连续：totalChunks < lastChunkIndex + 1
+  if (!Number.isFinite(total) || total >= last + 1) return []
+  return chunks
+    .filter((c) => !c.uploaded && c.chunk_index <= last)
+    .map((c) => c.chunk_index)
+    .sort((a, b) => a - b)
+}
 
 /**
  * @param {number|import('vue').Ref<number|null>} meetingIdRef  当前录音关联的会议 ID（可传 ref，初始为 null 时 buffer）
@@ -302,6 +325,47 @@ export function useChunkedRecorder(meetingIdRef, opts = {}) {
     onUnmounted(() => window.removeEventListener('beforeunload', handleBeforeUnload))
   }
 
+  /**
+   * 以服务端 upload-status 为准做一次缺口对齐：
+   *  - 若 total_chunks < last_chunk_index+1（存在空洞），把本地 index<=last 且未上传的分片重传；
+   *  - 把全局起始序号强制设为 max(server.last+1, 本地最大+1)，允许回退去填补空洞。
+   */
+  async function reconcileFromServer(meetingId) {
+    const mid = meetingId || getMid()
+    if (!mid) return { gapDetected: false, resent: 0, serverLast: -1 }
+    let lastChunkIndex = -1
+    let totalChunks = 0
+    try {
+      const res = await axios.get(`/api/v1/meetings/${mid}/upload-status`, { timeout: 15000 })
+      lastChunkIndex = Number(res.data?.last_chunk_index)
+      totalChunks = Number(res.data?.total_chunks)
+    } catch (err) {
+      console.warn('[useChunkedRecorder] reconcile 读 upload-status 失败:', err?.message || err)
+      return { gapDetected: false, resent: 0, serverLast: -1 }
+    }
+    const local = await idbStore.getAllChunks(mid)
+    const plan = computeResendPlan(local, { lastChunkIndex, totalChunks })
+    const gapDetected = !(Number.isFinite(totalChunks) && totalChunks >= lastChunkIndex + 1)
+    if (plan.length) {
+      const byIndex = new Map(local.map((c) => [c.chunk_index, c]))
+      const items = plan
+        .map((i) => ({ chunk_index: i, blob: byIndex.get(i)?.blob }))
+        .filter((x) => x.blob)
+      if (items.length) {
+        console.log(`[useChunkedRecorder] reconcile 补传 ${items.length} 个缺口分片 (server last=${lastChunkIndex}, total=${totalChunks})`)
+        uploader.enqueue(mid, items)
+      }
+    }
+    const maxLocal = local.reduce((m, c) => Math.max(m, Number(c.chunk_index)), -1)
+    const next = Math.max(lastChunkIndex + 1, maxLocal + 1, 0)
+    try {
+      useGlobalRecorder().forceChunkStartIndex(next)
+    } catch (err) {
+      console.warn('[useChunkedRecorder] forceChunkStartIndex 失败:', err?.message || err)
+    }
+    return { gapDetected, resent: plan.length, serverLast: lastChunkIndex }
+  }
+
   return {
     drain,
     uploadedCount: readonly(uploadedCount),
@@ -310,5 +374,6 @@ export function useChunkedRecorder(meetingIdRef, opts = {}) {
     totalChunks: readonly(totalChunks),
     status: readonly(status),
     stop,
+    reconcileFromServer,
   }
 }
