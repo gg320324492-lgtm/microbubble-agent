@@ -1,5 +1,5 @@
 # Web框架
-fastapi>=0.109.0
+fastapi>=0.109.0,<0.164
 # 2026-10-12 L-8 R5: uvicorn 0.24.0 -> 0.31.1, 为解除 mcp 的 3 条 CVE 阻塞。
 #
 # ⚠️ **本行此前被误判为"连带 websockets / SSE / WS 链路的栈级改造"**, 实测证伪:
@@ -60,9 +60,9 @@ sentry-sdk[fastapi]==2.13.0
 minio==7.2.0
 
 # AI相关
-anthropic>=0.39.0
+anthropic>=1.13.0,<2
 # 2026-07-02 openai_compat backend (切 mimo /v1 抗 429 限流)
-openai>=1.0.0,<2.0.0
+openai>=1.109.1,<2
 # 2026-10-12 L-8: mcp 升 1.28.1 —— 原判断"被 uvicorn 阻塞、必须动 ASGI 栈"。
 #   2026-10-11 复核: **该断言的适用范围被修正如下** (证伪的是 Dockerfile.mcp 路径,
 #   **不是**本文件路径)。本行 `mcp>=0.9.0` 本轮仍不动。
@@ -133,14 +133,14 @@ mcp>=1.28.1,<2
 
 # 语音识别
 pilk>=0.2.4
-faster-whisper>=1.0.0
+faster-whisper==1.2.1
 # 2026-06-30 ASR benchmark: FunASR (Paraformer / SenseVoice) + jiwer (CER/WER 评估)
-funasr>=1.3.0
+funasr==1.4.16
 jiwer>=4.0.0
 
 # 声纹识别 + VAD
-modelscope>=1.14.0
-torch>=2.0.0
+modelscope==1.40.2
+torch==2.14.1
 torchaudio>=2.0.0
 # 2026-10-12 钉版本(不是删 —— 见下, 删会静默打断声纹识别)。
 #   **与本段下方 `datasets` 完全同型**: 同属 modelscope 的上游打包 bug, 静态
@@ -220,7 +220,7 @@ edge-tts>=7.2.8,<8.0.0
 # 向量数据库
 # 2026-07-31 RAG-FW-DEPLOY 修复: pgvector==0.2.4 过老, llama-index-vector-stores-postgres 要求 >=0.3.6
 # (0.3.6~0.5.0 wheel 实测: pgvector/sqlalchemy/vector.py 模块 + Vector(dim) API 均保留, 兼容)
-pgvector>=0.3.6,<1.0.0
+pgvector>=0.5.1,<0.7
 sentence-transformers==5.6.0
 # optimum 不装：实测 ONNX 在 GPU 上慢 12-22x（无收益）
 # optimum[onnxruntime]>=1.20.0
@@ -242,12 +242,15 @@ numpy==1.26.2
 #             "module 'app.services' has no attribute 'embedding_service'"。
 #   那些连带红灯**不是** patch 目标漂移(类 20.181), 而是同一条链的下游症状。
 #
-#   **2026-10-12 追加: `datasets` 已删, 本行随之变成显式顶层依赖**
-#   (pyarrow 的唯一 Required-by 就是那个被删的 datasets)。保留本行有两个理由:
+#   **2026-12-10 订正: `datasets` 并未删除 —— 2026-10-12 的那次删除已被
+#   `3247085c5` 撤销** (modelscope 有一条 metadata 未声明的顶层硬 import,
+#   见本文件上文 `datasets==5.0.1` 段落), 它仍是 pyarrow 的 Required-by。
+#   本行因此仍是**有意的顶层钉**: datasets 5.0.1 只声明 pyarrow>=21.0.0,
+#   裸解析会漂到 pyarrow 26 (硬性要求 numpy>=2), 钉住才能掐断漂移链。
+#   另有两个保留理由:
 #   ① pandas 的可选快路径用 pyarrow, 生产容器实测 pandas 2.3.3 + 本行共存正常;
 #   ② pandas 源码对该依赖是软 import, 删本行不会立刻炸, 但会让 pandas 退到
 #      纯 numpy 路径 (性能与 dtype 行为有差异), 属独立议题不在本次范围。
-#   ⇒ 本行现在是**有意的顶层钉**, 不是任何包的传递物。
 #
 #   钉 25.0.1 的依据 = 与生产容器一致(实测 microbubble-agent-app-1:
 #   pyarrow 25.0.1 + numpy 1.26.2 共存且 import 正常), 该版未引入 numpy>=2 硬约束。
@@ -271,8 +274,8 @@ python-dotenv>=1.0.0,<2  # 2026-11-04: PYSEC-2026-2270 => 升到 >=1.2.2 (pip-au
 #   ⚠️ 2026-10-12 订正: 本句"与 langchain 冲突"那半边**理由已失效** —— langchain
 #     四个包已整体移除(见下方 LangChain 家族段)。llama-index 那半边**仍成立**
 #     (`llama-index>=0.13.0,<0.14.0` 仍在, 其 core 仍要 pydantic>=2.8.0)。保留原文留档。
-pydantic-settings>=2.4.0
-pydantic[email]>=2.8.0,<3.0.0
+pydantic-settings>=2.4.0,<3
+pydantic[email]>=2.9,<3
 # 2026-10-12 L-8: 3.4.0 -> 3.5.0 (次新版, 单点 minor 跳), **唯一目的是放开 pyasn1 上界**。
 #   image-scan 报 pyasn1 0.4.8 命中 4 条 HIGH (CVE-2026-30922/59884/59885/59886,
 #   修复版 0.6.3 / 0.6.4)。根因**不在 pyasn1 自身, 在本行的传递约束** ——
@@ -296,7 +299,7 @@ bcrypt==4.2.1
 #   ⚠️ 2026-10-12 订正: "langchain-core 0.3"那半边**理由已失效** —— langchain 四个包
 #     已整体移除(见下方 LangChain 家族段)。llama-index-core 0.12 与 langfuse 两半
 #     **仍成立**(两个包都还在 requirements 里, 仍约束 httpx)。保留原文留档。
-httpx>=0.28.0
+httpx>=0.28.0,<1
 # 2026-10-09 L-8 安全修复: urllib3 为传递依赖 (requests/minio/modelscope 拉入), trivy 报 2.7.0 有 2 条 HIGH,
 # 加下限约束消高危。实测 requests(<3,>=1.26)/minio(无上限)/modelscope(>=1.26) 均兼容, 全 requirements 可解析。
 urllib3>=2.8.0
@@ -388,14 +391,14 @@ pytest-asyncio>=0.25,<1.0
 # 2026-07-31 RAG-FW-DEPLOY 修复: llama-index-vector-stores-pgvector 在 PyPI 404 (包名笔误),
 # 真实包名 llama-index-vector-stores-postgres (模块路径 llama_index.vector_stores.postgres)
 # 且其所有版本要求 llama-index-core>=0.13.0, 故 llama-index 家族统一升到 0.13 系列
-llama-index>=0.13.0,<0.14.0
+llama-index>=0.13.6,<0.14
 llama-index-core>=0.13.0,<0.14.0
 llama-index-vector-stores-postgres>=0.6.0,<0.9.0
 llama-index-readers-file>=0.5.0,<0.7.0
 llama-index-embeddings-langchain>=0.4.0,<0.6.0
 
 # === LangFuse (开源 Tracing, 替代 LangSmith) ===
-langfuse>=2.0.0,<3.0.0
+langfuse>=2.60.10,<3
 
 # === Drive v2 PR10 协同编辑 (2026-09-30 S1.2 收敛补装) ===
 # pycrdt: 生产 drive_collab_service 为函数内懒 import (未装时静默降级), 但
@@ -413,25 +416,15 @@ fakeredis>=2.20.0
 #   - anthropic/openai/huggingface-hub/llama-index/langfuse 的下一个大版本都是
 #     breaking major, 本 pass 不吃, 先帽住;
 #   - celery/asyncpg/redis/datasets 维持现钉 (队列/驱动主干, 不与本次同车)。
-torch==2.14.1
+#
+# 2026-12-10 去重: 下列 18 个包此前在正文与本段各声明一次(pip 实际取两处约束的
+# 交集), 现合并为**正文单处声明**, 约束取交集 ⇒ 解析结果逐字不变。它们仍受本
+# pass 冻结, 只是钉版写在各自正文段落里, 勿在正文里放宽:
+#   torch / sentence-transformers / modelscope / funasr / faster-whisper /
+#   anthropic / openai / llama-index / langfuse / sqlalchemy / fastapi /
+#   uvicorn / httpx / pydantic / pydantic-settings / alembic / edge-tts / pgvector
+# 本段只保留正文未声明的冻结项:
 transformers==5.19.0
-sentence-transformers==5.6.0
-modelscope==1.40.2
-funasr==1.4.16
-faster-whisper==1.2.1
 ctranslate2==4.8.2
-anthropic>=1.13.0,<2
-openai>=1.109.1,<2
 huggingface-hub>=1.19,<2
-llama-index>=0.13.6,<0.14
-langfuse>=2.60.10,<3
-sqlalchemy>=2.0.23,<2.1
-fastapi>=0.109.0,<0.164
-uvicorn[standard]>=0.31.1,<1
 anyio>=4,<5
-httpx>=0.27,<1
-pydantic>=2.9,<3
-pydantic-settings>=2,<3
-alembic>=1.13,<1.22
-edge-tts>=7.2.8,<8
-pgvector>=0.5.1,<0.7
