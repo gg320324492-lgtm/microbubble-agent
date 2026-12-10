@@ -551,3 +551,284 @@ async def test_list_my_reactions_returns_emoji_list():
     )
 
     assert sorted(emojis) == ["❤️", "👍"]
+
+
+# ==========================================================================
+# 2026-12-10 统一契约补充 — 按 target 删除 / 批量读 / API 契约形状
+# ==========================================================================
+
+
+def _db_with_execute_results(*results):
+    """构造 mock db, db.execute 依次返回 results"""
+    db = _make_mock_db()
+    db.execute = AsyncMock(side_effect=list(results))
+    return db
+
+
+def _reaction_row(target_id: int, member_id: int, emoji: str, rid: int = 1):
+    r = MagicMock()
+    r.id = rid
+    r.target_type = "comment"
+    r.target_id = target_id
+    r.member_id = member_id
+    r.emoji = emoji
+    r.created_at = datetime(2026, 12, 10, 12, 0, 0)
+    r.updated_at = datetime(2026, 12, 10, 12, 0, 0)
+    return r
+
+
+def _scalars_all(values):
+    res = MagicMock()
+    res.scalars.return_value.all.return_value = values
+    return res
+
+
+def _scalar_one_or_none(value):
+    res = MagicMock()
+    res.scalar_one_or_none.return_value = value
+    return res
+
+
+@pytest.mark.asyncio
+async def test_remove_reaction_for_target_deletes_existing():
+    """按 target+emoji 删除本人反应 → 返回 True, 并真的 delete"""
+    from app.services.drive_reaction_service import DriveReactionService
+
+    row = _reaction_row(target_id=10, member_id=100, emoji="👍")
+    db = _db_with_execute_results(_scalar_one_or_none(row))
+
+    svc = DriveReactionService(db)
+    ok = await svc.remove_reaction_for_target(
+        target_type="comment", target_id=10, member_id=100, emoji="👍"
+    )
+
+    assert ok is True
+    db.delete.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_remove_reaction_for_target_absent_is_idempotent():
+    """删除不存在的反应 → 返回 False 且不抛错 (幂等)"""
+    from app.services.drive_reaction_service import DriveReactionService
+
+    db = _db_with_execute_results(_scalar_one_or_none(None))
+    svc = DriveReactionService(db)
+
+    ok = await svc.remove_reaction_for_target(
+        target_type="comment", target_id=10, member_id=100, emoji="👍"
+    )
+
+    assert ok is False
+    db.delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_remove_reaction_for_target_rejects_bad_emoji():
+    """非法 emoji → 400 (即使行不存在)"""
+    from app.services.drive_reaction_service import (
+        DriveReactionService,
+        DriveReactionServiceError,
+    )
+
+    svc = DriveReactionService(_make_mock_db())
+    with pytest.raises(DriveReactionServiceError) as ei:
+        await svc.remove_reaction_for_target(
+            target_type="comment", target_id=10, member_id=100, emoji="🦄"
+        )
+    assert ei.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_get_emoji_summary_reports_reacted_by_me():
+    """get_emoji_summary → count + reacted_by_me 由 members 推出"""
+    from app.services.drive_reaction_service import DriveReactionService
+
+    svc = DriveReactionService(_make_mock_db())
+    svc.list_reactions = AsyncMock(return_value=[
+        {"emoji": "👍", "count": 2, "members": [
+            {"id": 100, "name": "我", "avatar_url": None},
+            {"id": 200, "name": "别人", "avatar_url": None},
+        ]},
+    ])
+
+    summary = await svc.get_emoji_summary(
+        target_type="comment", target_id=10, member_id=100, emoji="👍"
+    )
+    assert summary["count"] == 2
+    assert summary["reacted_by_me"] is True
+
+
+@pytest.mark.asyncio
+async def test_get_emoji_summary_absent_returns_zero():
+    """未出现过的 emoji → count=0 / reacted_by_me=False"""
+    from app.services.drive_reaction_service import DriveReactionService
+
+    svc = DriveReactionService(_make_mock_db())
+    svc.list_reactions = AsyncMock(return_value=[])
+
+    summary = await svc.get_emoji_summary(
+        target_type="comment", target_id=10, member_id=100, emoji="🎉"
+    )
+    assert summary == {
+        "emoji": "🎉", "count": 0, "reacted_by_me": False, "members": [],
+    }
+
+
+@pytest.mark.asyncio
+async def test_list_reactions_batch_groups_and_filters():
+    """批量读: 按 target 分组, 无权/不存在 target 返回空"""
+    from app.services.drive_reaction_service import DriveReactionService
+
+    # reactions 查询返回: target 1 上两人 👍, target 2 上一人 ❤️
+    reactions = [
+        _reaction_row(target_id=1, member_id=100, emoji="👍", rid=1),
+        _reaction_row(target_id=1, member_id=200, emoji="👍", rid=2),
+        _reaction_row(target_id=2, member_id=200, emoji="❤️", rid=3),
+    ]
+    member_a = MagicMock(); member_a.id = 100; member_a.name = "A"; member_a.avatar_url = None
+    member_b = MagicMock(); member_b.id = 200; member_b.name = "B"; member_b.avatar_url = "u"
+    db = _db_with_execute_results(
+        _scalars_all(reactions),
+        _scalars_all([member_a, member_b]),
+    )
+    svc = DriveReactionService(db)
+
+    async def _exists(_db, _type, tid):
+        return tid in (1, 2, 3)  # 3 存在但下面无权限
+
+    async def _perm(_db, _type, tid, _uid):
+        return tid in (1, 2)  # 3 无权限 → 空
+
+    with patch(
+        "app.services.drive_reaction_service._validate_target_exists", AsyncMock(side_effect=_exists)
+    ), patch(
+        "app.services.drive_reaction_service._check_target_read_authority", AsyncMock(side_effect=_perm)
+    ):
+        grouped = await svc.list_reactions_batch(
+            target_type="comment", target_ids=[1, 2, 3], member_id=100
+        )
+
+    assert grouped["1"][0]["emoji"] == "👍"
+    assert grouped["1"][0]["count"] == 2
+    assert grouped["1"][0]["reacted_by_me"] is True
+    assert grouped["2"][0]["count"] == 1
+    assert grouped["2"][0]["reacted_by_me"] is False
+    assert grouped["3"] == []
+
+
+@pytest.mark.asyncio
+async def test_list_reactions_batch_rejects_bad_target_type():
+    from app.services.drive_reaction_service import (
+        DriveReactionService,
+        DriveReactionServiceError,
+    )
+
+    svc = DriveReactionService(_make_mock_db())
+    with pytest.raises(DriveReactionServiceError) as ei:
+        await svc.list_reactions_batch(
+            target_type="bogus", target_ids=[1], member_id=100
+        )
+    assert ei.value.status_code == 400
+
+
+# --------------------------------------------------------------------------
+# API 层: 统一契约形状 + 异常 envelope
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_api_add_returns_toggle_shape():
+    """POST 返回 target_type/target_id/emoji/count/reacted_by_me"""
+    from app.api.v1 import drive_reactions as api
+
+    user = MagicMock(); user.id = 100
+    payload = api.ReactionCreate(target_type="comment", target_id=3, emoji="👍")
+    with patch.object(
+        api.DriveReactionService, "add_reaction", AsyncMock(return_value=_reaction_row(3, 100, "👍"))
+    ), patch.object(
+        api.DriveReactionService, "get_emoji_summary",
+        AsyncMock(return_value={"emoji": "👍", "count": 2, "reacted_by_me": True, "members": []}),
+    ):
+        resp = await api.add_reaction(payload, db=_make_mock_db(), current_user=user)
+
+    assert resp.target_type == "comment"
+    assert resp.target_id == 3
+    assert resp.emoji == "👍"
+    assert resp.count == 2
+    assert resp.reacted_by_me is True
+
+
+@pytest.mark.asyncio
+async def test_api_remove_absent_is_idempotent_200():
+    """DELETE 不存在 → 200 + reacted_by_me False (不抛 404)"""
+    from app.api.v1 import drive_reactions as api
+
+    user = MagicMock(); user.id = 100
+    payload = api.ReactionDelete(target_type="comment", target_id=3, emoji="🎉")
+    with patch.object(
+        api.DriveReactionService, "remove_reaction_for_target", AsyncMock(return_value=False)
+    ), patch.object(
+        api.DriveReactionService, "get_emoji_summary",
+        AsyncMock(return_value={"emoji": "🎉", "count": 0, "reacted_by_me": False, "members": []}),
+    ):
+        resp = await api.remove_reaction(payload=payload, db=_make_mock_db(), current_user=user)
+
+    assert resp.count == 0
+    assert resp.reacted_by_me is False
+
+
+@pytest.mark.asyncio
+async def test_api_add_maps_403_and_404_to_envelope():
+    """service 403/404 → AppException FORBIDDEN / RESOURCE_NOT_FOUND"""
+    from app.api.v1 import drive_reactions as api
+    from app.core.exceptions import AppException
+    from app.services.drive_reaction_service import DriveReactionServiceError
+
+    user = MagicMock(); user.id = 100
+    payload = api.ReactionCreate(target_type="comment", target_id=3, emoji="👍")
+
+    for status, code in ((403, "FORBIDDEN"), (404, "RESOURCE_NOT_FOUND")):
+        with patch.object(
+            api.DriveReactionService, "add_reaction",
+            AsyncMock(side_effect=DriveReactionServiceError("boom", status)),
+        ):
+            with pytest.raises(AppException) as ei:
+                await api.add_reaction(payload, db=_make_mock_db(), current_user=user)
+        assert ei.value.status_code == status
+        assert ei.value.code == code
+
+
+@pytest.mark.asyncio
+async def test_api_get_batch_shape():
+    """GET 批量 → items 按 target_id 分组, 字段 reacted_by_me"""
+    from app.api.v1 import drive_reactions as api
+
+    user = MagicMock(); user.id = 100
+    grouped = {
+        "1": [{"emoji": "👍", "count": 2, "reacted_by_me": True, "members": []}],
+        "2": [],
+    }
+    with patch.object(
+        api.DriveReactionService, "list_reactions_batch", AsyncMock(return_value=grouped)
+    ):
+        resp = await api.list_reactions(
+            target_type="comment", target_ids="1,2", db=_make_mock_db(), current_user=user
+        )
+
+    assert resp.target_type == "comment"
+    assert resp.items["1"][0].reacted_by_me is True
+    assert resp.items["2"] == []
+
+
+@pytest.mark.asyncio
+async def test_api_get_batch_bad_target_ids_422():
+    """target_ids 含非法整数 → 422 VALIDATION_ERROR"""
+    from app.api.v1 import drive_reactions as api
+    from app.core.exceptions import AppException
+
+    user = MagicMock(); user.id = 100
+    with pytest.raises(AppException) as ei:
+        await api.list_reactions(
+            target_type="comment", target_ids="1,x", db=_make_mock_db(), current_user=user
+        )
+    assert ei.value.status_code == 422

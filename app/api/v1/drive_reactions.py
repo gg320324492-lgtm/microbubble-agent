@@ -1,33 +1,48 @@
-"""Drive v2 PR12 — 表情反应 (Emoji Reactions) REST API (2026-07-24, W68 第 8 批 B-2)
+"""Drive v2 PR12 — 表情反应 (Emoji Reactions) REST API
 
-端点:
-  POST   /api/v1/drive/reactions                  → 增 (body: target_type/target_id/emoji) — 幂等
-  DELETE /api/v1/drive/reactions/{id}             → 删 (按 id — 仅本人)
-  GET    /api/v1/drive/reactions?target_type=&target_id=  → 聚合列表
+统一契约 (2026-12-10 修订 — 与前端 useCommentReactions 对齐, 修复三套契约并存):
+
+  POST   /api/v1/drive/reactions
+         body: {target_type, target_id, emoji}
+         → 200 {target_type, target_id, emoji, count, reacted_by_me, members}
+         (幂等: 重复添加返回当前状态, count 不变)
+
+  DELETE /api/v1/drive/reactions
+         body: {target_type, target_id, emoji}
+         → 200 {target_type, target_id, emoji, count, reacted_by_me, members}
+         (幂等: 删除当前用户在该 target 上的该 emoji; 不存在也返回 200)
+
+  GET    /api/v1/drive/reactions?target_type=comment&target_ids=1,2,3
+         → 200 {target_type, items: {"1": [{emoji,count,reacted_by_me,members}], ...}}
+         (批量读; 不存在/无权限的 target 返回空列表, 批量容错)
+
+  DELETE /api/v1/drive/reactions/{reaction_id}
+         → 204 (旧路由保留兼容; 前端不再依赖 reaction id)
 
 设计:
-- add 幂等: 重复加同一 emoji 返 200 OK + 当前 reactions (不抛错, 体验更平滑)
-- remove 仅本人: admin 不 override (与 comment author 主权一致)
-- list 聚合: 返回 [{emoji, count, members, my_reacted}] 按 count desc
+- target_type: 'comment' / 'file' / 'note' (note 暂未建表 → 空/404)
+- add/remove 幂等: 前端乐观更新后刷新会拿到权威状态, 不会丢
+- remove 仅本人: 按 (target_type, target_id, emoji, member_id) 定位, 天然只删本人
+- 字段名统一为 reacted_by_me (旧字段 my_reacted 已废弃)
 
 限流:
-- POST/DELETE: drive_upload tier (50/min, app/core/rate_limit.py:285)
-- GET: drive_list tier (300/min, app/core/rate_limit.py:287)
+- POST/DELETE: drive_upload tier (50/min)
+- GET: drive_list tier (300/min)
 
 锚点范式第 94 守恒.
 """
 from __future__ import annotations
 
 import logging
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Body, Depends, Query, Response
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.exceptions import AppException
 from app.core.security import get_current_user
-from app.models.drive_reaction import ALLOWED_EMOJIS, DriveReaction
 from app.models.member import Member
 from app.services.drive_reaction_service import (
     DriveReactionService,
@@ -60,46 +75,52 @@ def _reraise_reaction_service_error(e: DriveReactionServiceError) -> None:
 
 
 # ==========================================================================
-# ReactionCreate Pydantic (本地定义, 避免新增 schema 文件)
+# Pydantic schemas (本地定义, 避免新增 schema 文件)
 # ==========================================================================
-
-from pydantic import BaseModel, Field  # noqa: E402
 
 
 class ReactionCreate(BaseModel):
     """POST /drive/reactions 请求体"""
-    target_type: str = Field(
-        ..., description="目标类型: 'comment' / 'file' / 'note'"
-    )
+    target_type: str = Field(..., description="目标类型: 'comment' / 'file' / 'note'")
     target_id: int = Field(..., gt=0, description="polymorphic target ID")
-    emoji: str = Field(..., min_length=1, max_length=16, description="emoji 字面值 (12 个内置白名单)")
+    emoji: str = Field(..., min_length=1, max_length=16, description="emoji 字面值")
+
+
+class ReactionDelete(BaseModel):
+    """DELETE /drive/reactions 请求体 (按 target + emoji 取消, 前端拿不到 reaction id)"""
+    target_type: str = Field(..., description="目标类型: 'comment' / 'file' / 'note'")
+    target_id: int = Field(..., gt=0, description="polymorphic target ID")
+    emoji: str = Field(..., min_length=1, max_length=16, description="emoji 字面值")
+
+
+class ReactionMember(BaseModel):
+    id: int
+    name: str
+    avatar_url: Optional[str] = None
 
 
 class ReactionSummaryItem(BaseModel):
-    """GET /drive/reactions 列表元素 (单个 emoji 聚合)"""
+    """单个 emoji 聚合 (列表元素 / toggle 响应共用)"""
     emoji: str
     count: int
-    members: List[dict] = Field(default_factory=list)
-    my_reacted: bool = False
+    reacted_by_me: bool = False
+    members: List[ReactionMember] = Field(default_factory=list)
 
 
-class ReactionListResponse(BaseModel):
-    """GET /drive/reactions 列表响应"""
+class ReactionBatchResponse(BaseModel):
+    """GET /drive/reactions 批量响应 (按 target_id 分组)"""
+    target_type: str
+    items: Dict[str, List[ReactionSummaryItem]] = Field(default_factory=dict)
+
+
+class ReactionToggleResponse(BaseModel):
+    """POST / DELETE 响应 — 该 emoji 的权威状态"""
     target_type: str
     target_id: int
-    items: List[ReactionSummaryItem] = Field(default_factory=list)
-    total: int
-
-
-class ReactionRead(BaseModel):
-    """POST /drive/reactions 单条响应 (新建的反应)"""
-    id: int
-    target_type: str
-    target_id: int
-    member_id: int
     emoji: str
-    created_at: str
-    updated_at: str
+    count: int
+    reacted_by_me: bool
+    members: List[ReactionMember] = Field(default_factory=list)
 
 
 # ==========================================================================
@@ -107,13 +128,13 @@ class ReactionRead(BaseModel):
 # ==========================================================================
 
 
-@router.post("", response_model=ReactionRead, status_code=201)
+@router.post("", response_model=ReactionToggleResponse)
 async def add_reaction(
     payload: ReactionCreate,
     db: AsyncSession = Depends(get_db),
     current_user: Member = Depends(get_current_user),
 ):
-    """v2 PR12: 添加表情反应 (幂等)
+    """添加表情反应 (幂等)
 
     Body:
       target_type: 'comment' / 'file' / 'note'
@@ -121,11 +142,8 @@ async def add_reaction(
       emoji:       12 个内置白名单之一 (👍❤️🎉😂😮😢🔥💯✨🙏🤔👀)
 
     幂等:
-      同一 user 对同一 target 同一 emoji 重复调用返 200 OK + 已存在 reaction
+      同一 user 对同一 target 同一 emoji 重复调用返回 200 + 当前状态
       (不抛错, 前端 toggle 体验平滑)
-
-    权限:
-      target 的 read 权限 (任何能访问 target 都能 add)
     """
     svc = DriveReactionService(db)
     try:
@@ -137,61 +155,94 @@ async def add_reaction(
         )
     except DriveReactionServiceError as e:
         _reraise_reaction_service_error(e)
+        raise  # pragma: no cover — _reraise 必抛
 
-    # 幂等命中 → 查已存在的 reaction (service 返 None 时)
-    if reaction is None:
-        existing = (await db.execute(
-            __import__("sqlalchemy").select(DriveReaction).where(
-                DriveReaction.target_type == payload.target_type,
-                DriveReaction.target_id == payload.target_id,
-                DriveReaction.member_id == current_user.id,
-                DriveReaction.emoji == payload.emoji,
-            )
-        )).scalar_one_or_none()
-        if existing is None:
-            # 极小概率: UNIQUE 冲突但又查不到 (DB 不一致) → 返通用响应
-            raise AppException(
-                code="DRIVE_REACTION_ERROR",
-                message="反应已存在但无法定位",
-                status_code=500,
-            )
-        reaction = existing
-
-    if payload.target_type == "comment":
+    # 幂等命中 → service 返 None; 消息通知只在真正新建时发
+    if reaction is not None and payload.target_type == "comment":
         try:
-            from app.services.drive_event_publisher import publish_combined_notification
-            from app.services.drive_event_publisher import _resolve_reaction_target_owner
-            target_user = await _resolve_reaction_target_owner(db, "comment", payload.target_id)
+            from app.services.drive_event_publisher import (
+                _resolve_reaction_target_owner,
+                publish_combined_notification,
+            )
+            target_user = await _resolve_reaction_target_owner(
+                db, "comment", payload.target_id
+            )
             if target_user is not None:
-                await publish_combined_notification(db, target_user_id=target_user, combined_actions=[f"reacted_{payload.emoji}"], source_comment_id=payload.target_id, actor_id=current_user.id)
-        except Exception as exc:
+                await publish_combined_notification(
+                    db,
+                    target_user_id=target_user,
+                    combined_actions=[f"reacted_{payload.emoji}"],
+                    source_comment_id=payload.target_id,
+                    actor_id=current_user.id,
+                )
+        except Exception as exc:  # noqa: BLE001 — 通知失败不得影响反应本身
             logger.error(
                 "reaction notification failed; reaction persisted without notification: %s",
                 exc,
                 exc_info=True,
             )
 
-    return ReactionRead(
-        id=reaction.id,
-        target_type=reaction.target_type,
-        target_id=reaction.target_id,
-        member_id=reaction.member_id,
-        emoji=reaction.emoji,
-        created_at=reaction.created_at.isoformat(),
-        updated_at=reaction.updated_at.isoformat(),
+    summary = await svc.get_emoji_summary(
+        target_type=payload.target_type,
+        target_id=payload.target_id,
+        member_id=current_user.id,
+        emoji=payload.emoji,
+    )
+    return ReactionToggleResponse(
+        target_type=payload.target_type,
+        target_id=payload.target_id,
+        emoji=payload.emoji,
+        count=summary["count"],
+        reacted_by_me=summary["reacted_by_me"],
+        members=summary["members"],
+    )
+
+
+@router.delete("", response_model=ReactionToggleResponse)
+async def remove_reaction(
+    payload: ReactionDelete = Body(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: Member = Depends(get_current_user),
+):
+    """删除当前用户在 target 上的某个 emoji 反应 (幂等)
+
+    前端拿不到 reaction 主键 id, 只能按 (target_type, target_id, emoji) 取消。
+    不存在时也返回 200 + 当前状态 (幂等), 不抛 404。
+    """
+    svc = DriveReactionService(db)
+    try:
+        await svc.remove_reaction_for_target(
+            target_type=payload.target_type,
+            target_id=payload.target_id,
+            member_id=current_user.id,
+            emoji=payload.emoji,
+        )
+    except DriveReactionServiceError as e:
+        _reraise_reaction_service_error(e)
+
+    summary = await svc.get_emoji_summary(
+        target_type=payload.target_type,
+        target_id=payload.target_id,
+        member_id=current_user.id,
+        emoji=payload.emoji,
+    )
+    return ReactionToggleResponse(
+        target_type=payload.target_type,
+        target_id=payload.target_id,
+        emoji=payload.emoji,
+        count=summary["count"],
+        reacted_by_me=summary["reacted_by_me"],
+        members=summary["members"],
     )
 
 
 @router.delete("/{reaction_id}", status_code=204)
-async def remove_reaction(
+async def remove_reaction_by_id(
     reaction_id: int,
     db: AsyncSession = Depends(get_db),
     current_user: Member = Depends(get_current_user),
 ):
-    """v2 PR12: 删除 reaction (仅本人)
-
-    仅反应者本人可删除 (admin 不 override, 与 comment author 主权一致)
-    """
+    """旧路由: 按 reaction id 删除 (仅本人) — 保留兼容, 前端不再使用"""
     svc = DriveReactionService(db)
     try:
         ok = await svc.remove_reaction_by_id(
@@ -200,6 +251,7 @@ async def remove_reaction(
         )
     except DriveReactionServiceError as e:
         _reraise_reaction_service_error(e)
+        raise  # pragma: no cover — _reraise 必抛
 
     if not ok:
         raise AppException(
@@ -210,74 +262,78 @@ async def remove_reaction(
     return Response(status_code=204)
 
 
-@router.get("", response_model=ReactionListResponse)
+@router.get("", response_model=ReactionBatchResponse)
 async def list_reactions(
     target_type: str = Query(..., description="目标类型: 'comment' / 'file' / 'note'"),
-    target_id: int = Query(..., gt=0, description="polymorphic target ID"),
+    target_ids: str = Query(
+        ..., description="逗号分隔的 target id 列表, 如 '1,2,3'"
+    ),
     db: AsyncSession = Depends(get_db),
     current_user: Member = Depends(get_current_user),
 ):
-    """v2 PR12: 列 target 的全部 reactions (聚合)
+    """批量列多个 target 的 reactions (聚合, 按 target_id 分组)
 
     返回:
-      items: [{emoji, count, members: [{id, name, avatar_url}], my_reacted}, ...]
-      按 count desc 排序 (最热门在前)
-      total: items 长度 (= emoji 种类数, 不是 reaction 总数)
+      items: { "<target_id>": [{emoji, count, reacted_by_me, members}, ...] }
+      - 每个 target 的各项按 emoji count desc 排序
+      - 不存在 / 无权限的 target 返回空列表 (批量容错)
 
-    权限:
-      调用方应已校验 target 的 read 权限 (service 入口强制, 此处冗余校验)
+    权限: 每个 target 单独校验 read 权限, 无权者按空处理。
     """
+    ids: List[int] = []
+    for token in (target_ids or "").split(","):
+        token = token.strip()
+        if not token:
+            continue
+        try:
+            parsed = int(token)
+        except ValueError:
+            raise AppException(
+                code="VALIDATION_ERROR",
+                message=f"target_ids 含非法整数: '{token}'",
+                status_code=422,
+            )
+        if parsed > 0:
+            ids.append(parsed)
+
+    if not ids:
+        raise AppException(
+            code="VALIDATION_ERROR",
+            message="target_ids 不能为空",
+            status_code=422,
+        )
+
     svc = DriveReactionService(db)
-    # 复用 service 权限校验 (返 403 时 reraise)
-    from app.services.drive_reaction_service import (
-        _validate_target_exists,
-        _check_target_read_authority,
-    )
-    if not await _validate_target_exists(db, target_type, target_id):
-        raise AppException(
-            code="RESOURCE_NOT_FOUND",
-            message=f"Target {target_type}:{target_id} 不存在",
-            status_code=404,
+    try:
+        grouped = await svc.list_reactions_batch(
+            target_type=target_type,
+            target_ids=ids,
+            member_id=current_user.id,
         )
-    if not await _check_target_read_authority(db, target_type, target_id, current_user.id):
-        raise AppException(
-            code="FORBIDDEN",
-            message=f"无权访问 {target_type}:{target_id} 的 reactions",
-            status_code=403,
-        )
+    except DriveReactionServiceError as e:
+        _reraise_reaction_service_error(e)
+        raise  # pragma: no cover
 
-    items = await svc.list_reactions(
-        target_type=target_type,
-        target_id=target_id,
-    )
-    my_emojis = set(await svc.list_my_reactions(
-        target_type=target_type,
-        target_id=target_id,
-        member_id=current_user.id,
-    ))
+    items: Dict[str, List[ReactionSummaryItem]] = {}
+    for tid, entries in grouped.items():
+        items[tid] = [
+            ReactionSummaryItem(
+                emoji=entry["emoji"],
+                count=entry["count"],
+                reacted_by_me=entry.get("reacted_by_me", False),
+                members=entry.get("members", []),
+            )
+            for entry in entries
+        ]
 
-    # 拼装响应 + 标 my_reacted
-    response_items: List[ReactionSummaryItem] = []
-    for entry in items:
-        response_items.append(ReactionSummaryItem(
-            emoji=entry["emoji"],
-            count=entry["count"],
-            members=entry["members"],
-            my_reacted=entry["emoji"] in my_emojis,
-        ))
-
-    return ReactionListResponse(
-        target_type=target_type,
-        target_id=target_id,
-        items=response_items,
-        total=len(response_items),
-    )
+    return ReactionBatchResponse(target_type=target_type, items=items)
 
 
 __all__ = [
     "router",
     "ReactionCreate",
-    "ReactionRead",
-    "ReactionListResponse",
+    "ReactionDelete",
+    "ReactionToggleResponse",
+    "ReactionBatchResponse",
     "ReactionSummaryItem",
 ]
