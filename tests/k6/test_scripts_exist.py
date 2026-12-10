@@ -126,9 +126,7 @@ def test_npm_load_script_exists(load_script: str, package_json: dict):
 EXPECTED_OLD_SCRIPTS = {
     "dev",
     "build",
-    "build:raw",
-    "build:pwa",
-    "postbuild:fix-manifest",
+    # PWA 已永久下线 (2026-12-10): build:raw / build:pwa / postbuild:fix-manifest 已删除
     "preview",
     "test:unit",
     "test:watch",

@@ -31,8 +31,8 @@ import { execFileSync, execSync } from 'child_process'
 //   - vite.config.js                     构建配置本体 (define/patch/postcss/manualChunks)
 //   - scripts/build-id.mjs               本文件: SOURCE_INPUTS 与哈希算法自身即构建输入
 //                                        (vite.config import 它 → 改它会改 BUILD_ID → 改产物)
-//   - scripts/postbuild-fix-manifest.js  npm run build 命令链的后半段
 //   - package.json / package-lock.json   依赖锁定版本 (npm ci 安装的 node_modules 代理)
+//   (PWA 已永久下线 2026-12-10: 原 scripts/postbuild-fix-manifest.js 已删除, 不再入清单)
 // 明确**不**入清单 (别加):
 //   - dist/                    自身入库, 入清单即哈希循环 (见 vite.config.js 反循环论证)
 //   - src/**/__tests__/, *.test.* / *.spec.* — vitest 用, 不进 build 产物
@@ -45,7 +45,6 @@ export const SOURCE_INPUTS = [
   'package-lock.json',
   'public',
   'scripts/build-id.mjs',
-  'scripts/postbuild-fix-manifest.js',
   'src',
   'vite.config.js',
 ]

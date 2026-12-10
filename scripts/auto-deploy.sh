@@ -2,7 +2,7 @@
 # MicroBubble Agent - 自动部署脚本（merge 到 main 后触发）
 #
 # 完整部署链:
-#   1. web/build (PWA dist 必须 force-add 到 git, 服务器不构建)
+#   1. web/build (dist 必须 force-add 到 git, 服务器不构建)
 #   2. alembic check (schema 改动验证)
 #   3. git add -f + git commit (合并 commit 含 web/dist)
 #   4. git push origin main (触发服务器 webhook → 自动 git pull + Nginx reload)
@@ -21,7 +21,7 @@
 #   bash scripts/auto-deploy.sh --dry-run          # 演练, 不执行任何写操作
 #
 # 关联铁律:
-#   - CLAUDE.md 2026-06-13 "PWA manifest 410 回归": npm run build 是唯一合法 build 命令
+#   - CLAUDE.md "PWA 已永久下线" (2026-12-10): dist 不得含任何 PWA 产物, build 后自检
 #   - CLAUDE.md 2026-06-13 "Vue 3.5 bum null bug": build 后必须过健全性自检
 #   - CLAUDE.md 2026-07-14 "deploy-auto.sh git clean 排除 web/dist": 服务器依赖 git 里的 dist
 #   - CLAUDE.md 752 行铁律: "docker cp + __pycache__ clear + docker restart"
@@ -141,23 +141,26 @@ else
         fi
     fi
 
-    info "构建前端 (PWA + 健全性自检)..."
+    info "构建前端 (vite build + PWA 产物自检)..."
     if [ "$DRY_RUN" = "1" ]; then
         info "  [DRY-RUN] cd web && npm run build"
-        info "  [DRY-RUN] (postbuild-fix-manifest.js 自动 hash 化 manifest)"
+        info "  [DRY-RUN] (自检 dist 不含任何 PWA 产物)"
     else
         cd web
-        # npm run build 内部已经包含: vite build && node scripts/postbuild-fix-manifest.js
+        # npm run build = cross-env NODE_ENV=production vite build
+        # (PWA 已于 2026-12-10 永久下线, 不再有 postbuild-fix-manifest.js)
         npm run build
         cd ..
 
-        # 健全性自检 (沿用 deploy-auto.sh:170-178 的检查)
-        if [ -f "web/dist/sw.js" ]; then
-            if grep -qE '"url":"manifest\.webmanifest"' web/dist/sw.js 2>/dev/null; then
-                error "dist/sw.js 仍引用 unhashed manifest.webmanifest (postbuild-fix-manifest.js 未生效)"
-            fi
-            info "✓ PWA SW precache 检查通过 (sw.js 不含 unhashed manifest 引用)"
+        # 健全性自检: dist 不得含任何 PWA 产物（与 pre-commit hook 5 同判据）
+        PWA_LEFTOVER=""
+        for f in sw.js manifest.webmanifest registerSW.js offline.html pwa-192.png pwa-512.png pwa-512-maskable.png; do
+            [ -e "web/dist/$f" ] && PWA_LEFTOVER="$PWA_LEFTOVER $f"
+        done
+        if [ -n "$PWA_LEFTOVER" ]; then
+            error "dist 含 PWA 产物:$PWA_LEFTOVER —— PWA 已永久下线, 请确认 vite.config.js 无 VitePWA 后重新构建"
         fi
+        info "✓ dist 无 PWA 产物"
         info "✓ 前端构建完成"
     fi
 fi

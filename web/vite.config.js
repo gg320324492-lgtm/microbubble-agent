@@ -5,7 +5,6 @@ import { execSync } from 'child_process'
 import Components from 'unplugin-vue-components/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import NutUIResolver from '@nutui/nutui/dist/resolver'
-import { VitePWA } from 'vite-plugin-pwa'
 // SOURCE_INPUTS 清单 + BUILD_ID sha256 算法的单一真源 (与 pre-commit 两段式校验共用,
 // 严禁再写第二份) — 见 web/scripts/build-id.mjs 顶部说明。
 import { SOURCE_INPUTS, deriveSourceTreeHash } from './scripts/build-id.mjs'
@@ -201,19 +200,6 @@ console.log(
   `BUILD_TIMESTAMP=${BUILD_TIMESTAMP} (${HAS_ENV_BUILD_TIMESTAMP ? '固定输入 VITE_BUILD_TIMESTAMP' : 'source-derived'}) ` +
   '(反循环: dist 不入哈希)'
 )
-
-// webhint cache-busting 修复：vite-plugin-pwa 输出的 manifest.webmanifest
-// 不参与 Vite rollup hash 流程，文件名固定 → webhint cache-busting 永远报警告。
-// 修复路径：**完全在 postbuild Node 脚本里处理** (`scripts/postbuild-fix-manifest.js`)。
-// Vite plugin (`manifestHashPlugin`) 2026-07-10 已删除，原因：
-//   1. setImmediate + 100ms×20 重试是脆弱时序竞态 — vite-plugin-pwa 内部用
-//      workbox-build 异步生成 sw.js，写盘时机跟 Vite plugin 钩子不同步，
-//      极个别 build 会出现 sw.js 已被 patch 但又被覆写回旧 URL 的情况。
-//   2. `npm run build` 末尾的 && 链 `vite build && node scripts/postbuild-fix-manifest.js`
-//      postbuild 跑在 vite 进程退出**之后**，是独立 Node 进程，对 sw.js 的改写
-//      不可能被 Vite plugin 钩子再覆写，更可靠。
-// 任何走 `vite build`（绕开 postbuild）的 build 都会被 `scripts/deploy-auto.sh`
-// 的健全性检查拦下，提示重跑 `npm run build`。
 
 // Vue 3.5 'bum' null 解构 bug patch（已确认 3.5.34 / 3.5.38 都没修）
 // renderer.ts unmountComponent 函数签名：
@@ -415,52 +401,9 @@ export default defineConfig({
       dts: false,  // 不生成类型声明文件
     }),
 
-    // PR #9: PWA 配置
-    // - registerType: 'autoUpdate' 自动更新（新版本部署后下次访问自动应用）
-    // - strategies: 'injectManifest' 自定义 SW（src/sw.js），修复 generateSW 模式
-    //   下 navigateFallback 把 offline.html 当 SPA shell 永远返回的 bug
-    // - injectRegister: null → 不自动注入 /registerSW.js，改在 main.js 用
-    //   useRegisterSW Vue composable 注册，避免 webhint 报 registerSW.js 缺 cache-busting
-    // - manifest: 应用元信息（添加到桌面用），文件名带 hash 由上面 manifestHashPlugin 处理
-    VitePWA({
-      disable: true,  // W68 第 14 批 H-3: 强制禁用 PWA (主指挥浏览器老 SW 仍 active 致持续刷新)
-      registerType: 'autoUpdate',
-      injectRegister: null,
-      strategies: 'injectManifest',
-      srcDir: 'src',
-      filename: 'sw.js',
-      manifest: {
-        name: '微纳米气泡课题组智能助手',
-        short_name: '小气助手',
-        description: '任务/会议/知识一体化智能 Agent',
-        theme_color: '#FF7A5C',
-        background_color: '#F5F7FA',
-        display: 'standalone',
-        orientation: 'portrait',
-        scope: '/',
-        start_url: '/',
-        icons: [
-          { src: '/pwa-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/pwa-512.png', sizes: '512x512', type: 'image/png' },
-          { src: '/pwa-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        ],
-      },
-      injectManifest: {
-        // 预缓存：JS/CSS/SVG/PNG/字体 + offline.html（真离线兜底）
-        // 不预缓存 index.html：HTML 总走 NetworkFirst 拿最新
-        // v28 step 80: 不预缓存 .webmanifest（manifest 文件不需要离线缓存 + 服务器 410 拦截会触发 bad-precaching-response）
-        globPatterns: ['**/*.{js,css,svg,png,ico,woff,woff2}', 'offline.html'],
-        globIgnores: ['**/*.webmanifest'],
-      },
-      devOptions: {
-        // 开发模式禁用 service worker（避免缓存干扰调试）
-        enabled: false,
-      },
-    }),
-
-    // webhint cache-busting 修复：manifest.webmanifest → manifest.{hash}.webmanifest
-    // 2026-07-10: 删 manifestHashPlugin，统一在 scripts/postbuild-fix-manifest.js 处理。
-    // 见上方 import 块的注释（setImmediate 竞态根因 + postbuild 更可靠）
+    // PWA 已永久下线（2026-07-27 强制注销 → 2026-12-10 彻底移除）：
+    // VitePWA 插件、src/sw.js、manifest、离线页与图标均已删除；
+    // 浏览器端老 SW 的注销仍在 src/main.js 顶部执行。不要重新引入。
 
     // Vue 3.5 'bum' null 解构 bug patch — 见上面 vueBumNullPatchPlugin 注释
     vueBumNullPatchPlugin(),

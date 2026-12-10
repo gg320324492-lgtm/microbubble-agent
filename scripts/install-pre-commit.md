@@ -12,7 +12,7 @@
 | 2 | CLAUDE.md 永久纪律 (Trivy) | `dockerfile-pinning` | Dockerfile / docker-compose base image 必须含具体次版本号 |
 | 3 | CLAUDE.md §2.3 (alembic 串单链, commit 1852468a6) | `alembic-chain` | alembic migration 链不能多 head |
 | 4 | CLAUDE.md 641 行 (check_typing_imports.sh) | `typing-imports` | Python typing import 必须齐全 (Dict/List/Optional 等) |
-| 5 | CLAUDE.md 永久纪律 (manifest 410 教训) | `dist-manifest-hash` | web/dist 不能有 unhashed `manifest.webmanifest` 引用 |
+| 5 | CLAUDE.md「PWA 已永久下线」(2026-12-10) | `dist-manifest-hash` | web/dist 不得含任何 PWA 产物 (`sw.js` / `manifest*.webmanifest` / `offline.html` / `pwa-*.png`) |
 
 **pre-commit 框架** ([pre-commit.com](https://pre-commit.com/)) 是 Python 写的 git hook 管理器, 用 YAML 配置, 自动管理 hook 安装/升级/缓存. 我们用它把这 5 条纪律机械化.
 
@@ -59,7 +59,7 @@ git commit -m "feat: ..."
 #   - dockerfile-pinning (扫 Dockerfile*)
 #   - alembic-chain (扫 alembic/versions/*.py)
 #   - typing-imports (扫 app/*.py)
-#   - dist-manifest-hash (扫 web/dist/)
+#   - dist-manifest-hash (扫 web/dist/, PWA 产物不得存在)
 # 任一失败 → commit 阻止.
 
 # 临时跳过单个 hook (e.g. 紧急 hot-fix 急着 commit)
@@ -78,7 +78,7 @@ git commit --no-verify -m "..."
 | `dockerfile-pinning` | 把 `:latest` 改成具体次版本 (e.g. `python:3.11-slim-bookworm`) |
 | `alembic-chain` | 见 [scripts/alembic/check_single_head.sh](../alembic/check_single_head.sh) 输出, 改 down_revision + clear `__pycache__` |
 | `typing-imports` | 在文件顶部加 `from typing import Dict, List, Optional, ...` |
-| `dist-manifest-hash` | 删 `web/dist/manifest.webmanifest`, 跑 `cd web && npm run build` 重新生成 hashed manifest |
+| `dist-manifest-hash` | 删掉 `web/dist/` 下的 PWA 产物 (`sw.js` / `manifest*.webmanifest` / `offline.html` / `pwa-*.png`), 确认 `vite.config.js` 无 VitePWA 后跑 `cd web && npm run build` 重建 |
 
 ## 验证 (W86-D-1 硬门禁)
 
