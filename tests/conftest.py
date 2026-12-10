@@ -142,6 +142,8 @@ if not SKIP_DB_SETUP:
     # research_user_profiles / research_workspaces）⇒ 任何碰它们的测试在测试库里
     # 都会拿到 UndefinedTableError，而那看起来像「代码坏了」而不是「测试库缺表」。
     # 这里补全导入，让测试库 schema 与生产一致。
+    # 2026-12-11: research_user_profiles / research_workspaces 两个 ORM 模型已删除
+    # （import blocker 实测零调用），剩余 5 张活跃表仍靠本循环补注册。
     import importlib as _importlib
     import os as _os
 
