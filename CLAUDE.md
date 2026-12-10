@@ -3590,13 +3590,19 @@ import blocker 屏蔽它再全扫 import，若把**被屏蔽模块自身**也算
 
 > **铁律**: 0.7 / 0.55 / 90% **三层语义完全不同**, 历史 MEMORY 自报曾经把它们混写成同一个常量，导致假 "60 百分点差距". 必须在所有声纹相关讨论/代码/文档同时区分三层指标。
 
+> ⚠️ **2026-12-10 审计订正（必读）**：`voiceprint_quality_gate.py` / `voiceprint_cross_meeting_regression.py` /
+> `voiceprint_quality_monitor.py` 在 `app/` 内**零 import**、也不在 `celery_app.conf.imports` 里；
+> monitor 的 beat 入口还指向一个**不存在的** `run_quality_gate_monitor` task ⇒ 三件套
+> **从未接入生产**（W75 的「质量门 + 30min 监控」实际一次都没跑过）。三件套与对应测试已于本日删除；
+> 下列三层口径与 5 条铁律仅保留为历史口径，**不要再当作现役机制引用**。
+
 ### 三层指标语义对齐 (C 方案文档口径修正, 必读)
 
 | 指标 | 数值 | 语义 | 谁用 | 文件 |
 |------|------|------|------|------|
 | **单段 cosine distance 上限** | **0.65** | 在线 matcher 接受阈值 (越小越相似, `<MATCH_THRESHOLD>` 才返成员) | `app/services/voiceprint_service.py:27` (常量, **不动**) | 生产 |
 | **跨会议单段命中阈值** | **0.55** | strict merge 验证: `cos_dist ≤ 0.55` 视为该段命中 | `docs/CLAUDE-history.md:5459-5464` | 历史 |
-| **跨会议总体识别率门禁** | **90%** | 新 embedding/变更**前自动跑**跨会议回归, 加权识别率 ≥ 90% 才接受; < 90% 自动 rollback | B 方案 `voiceprint_cross_meeting_regression.py` 自动化 | W75 B-1 |
+| **跨会议总体识别率门禁** | **90%** | 新 embedding/变更**前自动跑**跨会议回归, 加权识别率 ≥ 90% 才接受; < 90% 自动 rollback | B 方案（原 `voiceprint_cross_meeting_regression.py`，2026-12-10 已删除） | W75 B-1（历史） |
 
 > ⚠️ **2026-10-13 订正 —— 本表第一行的数值曾漂移**: 实际常量是
 > `**MATCH_THRESHOLD = 0.65`**（`voiceprint_service.py:27`，2026-09-07 由 0.7 收紧），
@@ -3613,6 +3619,8 @@ import blocker 屏蔽它再全扫 import，若把**被屏蔽模块自身**也算
 - **王天志 #151 rollback 真实锚点**: 跨会议加权识别率 88.1% (#135 94.6% + #151 83.5%) < 90% → 自动 rollback sample_count 583→384. 历史锚点永久保留.
 
 ### W75 B-1 实施交付 (锚点范式第 253 守恒 +1)
+
+> ⚠️ 下表为历史交付记录；模块三件套与 `tests/test_voiceprint_quality_gate_e2e.py` 已于 2026-12-10 删除（从未接线）。
 
 | 模块 | 路径 | 作用 |
 |------|------|------|

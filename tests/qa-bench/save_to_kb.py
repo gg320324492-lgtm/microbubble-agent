@@ -59,6 +59,13 @@ from observer import (
     record_intake,
 )
 
+# 2026-12-10: 接入 app/utils/safe_minio_intake —— W62 D2 事故的安全守卫
+# （test/ci 环境即使 grayscale=100 也强制降级为 0，避免污染生产 KB）
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from app.utils.safe_minio_intake import SafeIntakeContext
+
 if sys.platform == "win32":
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -221,6 +228,8 @@ def main():
                    help="W5 防线 4: 显式启用全自动入库 (灰度 100%, 等价 --grayscale 100)")
     p.add_argument("--grayscale", type=int, default=None,
                    help="W62 D2: 灰度百分比 0-100 (与 --enable-intake / AUTO_KB_INTAKE_ENABLED 互斥时取大者)")
+    p.add_argument("--intake-env", choices=["test", "ci", "prod"], default="test",
+                   help="安全守卫环境 (默认 test: 强制 grayscale=0 只 dry-run; 生产入库须显式传 prod)")
     args = p.parse_args()
 
     # W62 D2: 计算最终 grayscale (优先级: --grayscale > env KB_INTAKE_GRAYSCALE > --enable-intake 隐含 100 > env AUTO_KB_INTAKE_ENABLED 隐含 100)
@@ -231,6 +240,20 @@ def main():
         grayscale = KB_INTAKE_GRAYSCALE_ENV
     elif args.enable_intake or AUTO_KB_INTAKE_ENABLED:
         grayscale = 100
+
+    # 2026-12-10: 安全守卫 —— env 显式传入（默认 test），test/ci 下强制降级为 0。
+    # 生产入库必须显式 `--intake-env prod`，防止脚本在测试环境误写生产 KB。
+    try:
+        intake_decision = SafeIntakeContext(env=args.intake_env).check_intake_allowed(
+            grayscale_pct=grayscale,
+        )
+    except ValueError as e:
+        print(f"⛔ intake 环境非法: {e}")
+        return 2
+    if not intake_decision.allowed:
+        print(f"⚠️  安全守卫拒绝入库: {intake_decision.reason} "
+              f"(env={intake_decision.env}, effective={intake_decision.effective_pct}%)")
+        grayscale = intake_decision.effective_pct
 
     # 灰度 = 0 → dry-run (兼容旧行为)
     if grayscale <= 0:

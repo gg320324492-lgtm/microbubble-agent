@@ -1,5 +1,11 @@
 # 声纹 B+C 方案 Runbook (W75 第 1 批 B-1)
 
+> ⚠️ **2026-12-10 审计结论（本文档已归档）**：本文描述的质量门三件套
+> （quality_gate / cross_meeting_regression / quality_monitor）在 `app/` 内零 import、
+> 不在 Celery imports 里，monitor 的 beat 入口指向不存在的 task ⇒ **从未接入生产**。
+> 三件套与对应测试已于 2026-12-10 删除；本文仅作为历史设计存档，不要再据此
+> 认为质量门/30min 监控在运行。
+
 > 日期: 2026-07-27  
 > 性质: B+C 方案完整 runbook (确定性渐进质量门 + 文档口径修正)  
 > 依据: A-2 W74 调研 §5 主拍必拍 (B+C 方案, 拒绝方案 A 字面改 0.9)  

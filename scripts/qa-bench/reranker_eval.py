@@ -1,6 +1,6 @@
 """W100-RAG-4 Reranker acceptance gate evaluation
 
-沿用 W75 B-1 voiceprint_cross_meeting_regression.py 模式 + W99-RAG-1 qa-bench 模式.
+沿用 W75 B-1 跨会议回归门禁的历史设计（原模块已于 2026-12-10 删除）+ W99-RAG-1 qa-bench 模式.
 跑 20 题子集 (派工 brief 估), 验证 reranker 升级 ≥ 92% (W75 93.5% baseline +0.5pp 缓冲).
 
 类 20.127: 失败必 raise RuntimeError, 不静默降级.

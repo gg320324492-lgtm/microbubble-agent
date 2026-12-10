@@ -38,7 +38,7 @@ TWELVE_MEETINGS: List[Tuple[int, str]] = [
     (227, "会议 #227 m4a replay"),
 ]
 
-# 4 子门禁阈值 (W75 B-1 voiceprint_quality_gate.py)
+# 4 子门禁阈值 (历史 W75 B-1；原 voiceprint_quality_gate.py 已于 2026-12-10 删除)
 GATE_SINGLE_DISTANCE_MAX = 0.7
 GATE_TOP1_TOP2_MARGIN_MIN = 0.05
 GATE_CLUSTER_VOTES_MIN = 3
