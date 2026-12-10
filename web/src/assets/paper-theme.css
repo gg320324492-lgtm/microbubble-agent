@@ -699,3 +699,21 @@ html .el-button.is-plain:hover {
   background: var(--color-bg-secondary) !important;
   color: var(--color-text-secondary) !important;
 }
+
+/* danger 实心按钮：补白字与悬停/禁用态（此前只有底色，文字仍是红色 ⇒ 红底红字不可读） */
+html .el-button--danger:not(.is-text):not(.is-link):not(.is-plain) {
+  background-color: #a8261c !important;
+  border-color: #a8261c !important;
+  color: #fff !important;
+}
+html .el-button--danger:not(.is-text):not(.is-link):not(.is-plain):hover {
+  background-color: #8f1f17 !important;
+  border-color: #8f1f17 !important;
+  color: #fff !important;
+}
+html .el-button--danger:not(.is-text):not(.is-link):not(.is-plain).is-disabled,
+html .el-button--danger:not(.is-text):not(.is-link):not(.is-plain):disabled {
+  background-color: rgba(168, 38, 28, 0.35) !important;
+  border-color: transparent !important;
+  color: rgba(255, 255, 255, 0.8) !important;
+}
