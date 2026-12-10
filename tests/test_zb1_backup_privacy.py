@@ -182,7 +182,7 @@ class TestCreateFileReservedExemption:
     @pytest.mark.asyncio
     async def test_chunked_complete_reuses_create_file(self, zb_users, db_session):
         """chunked complete 复用 create_file (同一收口点, 保留区豁免自动覆盖)——
-        这里直接以 create_file 为被测对象 (complete_chunked_upload L2681 调用点走查确认)"""
+        这里直接以 create_file 为被测对象 (旧 complete_chunked_upload 已删除, 分片合并同样走 create_file)"""
         session, _ = db_session
         root, sub = await _mk_reserved_tree(session, zb_users["a"].id)
         svc = DriveService(session)

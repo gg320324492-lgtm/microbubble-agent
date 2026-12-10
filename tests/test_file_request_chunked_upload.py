@@ -632,24 +632,6 @@ def test_file_size_limits_are_settings_driven():
     assert ds.MAX_DRIVE_FILE_SIZE_BYTES >= 10 * 1024 ** 3, "至少要容得下 10 GiB"
 
 
-def test_chunked_upload_schema_no_longer_caps_at_two_gib():
-    """旧版 drive init 的 Pydantic 也一并抬 (原先 le=2GiB / total_chunks<=2000)。"""
-    from app.api.v1.drive_files import ChunkedUploadInitRequest as M
-
-    fields = M.model_fields
-    size_le = [getattr(c, "le", None) for c in (fields["file_size"].metadata or [])]
-    size_le = [v for v in size_le if v is not None]
-    assert size_le, "file_size 必须仍有上限 (否则 DoS 面无限)"
-    assert max(size_le) >= 10 * 1024 ** 3, (
-        f"file_size 上限 {max(size_le)} 容不下 10 GiB"
-    )
-    chunk_le = [getattr(c, "le", None) for c in (fields["total_chunks"].metadata or [])]
-    chunk_le = [v for v in chunk_le if v is not None]
-    assert max(chunk_le) >= 10000, (
-        "5 MiB × 2000 = 9.77 GiB, 连 10 GiB 都进不来"
-    )
-
-
 def test_chunk_put_rate_limit_is_not_write_tier():
     """⭐ 分片 PUT 必须落 chunked_upload tier (120/min), 不能落 write (30/min)。
 

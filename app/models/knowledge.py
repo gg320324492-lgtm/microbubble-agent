@@ -125,7 +125,7 @@ class Knowledge(Base, TimestampMixin):
     # ==================== v2 PR6-P19 团队共享盘隔离 2026-07-11 ====================
     # is_team_shared: 【2026-09 单一团队空间: 退役, 服务端恒 True】
     #   历史语义 (用户上传时所在视图 personal/team 决定 list 隔离) 已废除:
-    #   - create_file / create_instant_upload / complete_chunked_upload 恒写 True
+    #   - create_file / create_instant_upload 恒写 True (分片上传合并也走 create_file)
     #   - 存量行由 alembic 133_single_team_workspace 回填 true
     #   - list API 的 view=personal|team|all 继续接受但不再按本列过滤
     #   列保留 (partial 索引 ix_knowledge_team_shared 亦保留), 未来另立 PR 删列。
