@@ -1,0 +1,595 @@
+
+/* ==========================================================================
+ * 任务区 v2（2026-12-18）—— 原生对齐「课题组网盘」工作台语言
+ *
+ * 不再沿用旧的「报纸档案」皮肤（段落符号 / 全大写英文标签 / 衬线标题 / 虚线 / 草线色）。
+ * 令牌全部在根节点 .task-view 原生定义（不依赖 Dashboard 的覆盖层）：
+ *   底 #f4f2ea / 卡 #fbf9f3 / 线 #e5e1d8 / 浅线 #ece9e0
+ *   墨 #151e28 / 正文 #333d49 / 次要 #4a5563
+ *   主色墨绿 #0e766e（深 #0b5d56）、危险 #c0562f、圆角 3px。
+ * 列表形态照网盘表格：整块一张白卡，表头 sticky，行按同一套 grid 列定义对齐。
+ * ========================================================================== */
+.task-view[data-v-3b9fe604] {
+  /* ---- 工作台令牌（与网盘页 / 仪表盘同源，原生定义） ---- */
+  --tv-paper: #f4f2ea;
+  --tv-card: #fbf9f3;
+  --tv-line: #e5e1d8;
+  --tv-line-soft: #ece9e0;
+  --tv-ink: #151e28;
+  --tv-ink-regular: #333d49;
+  --tv-ink-secondary: #4a5563;
+  --tv-primary: #0e766e;
+  --tv-primary-dark: #0b5d56;
+  --tv-primary-bg: rgba(14, 118, 110, 0.09);
+  --tv-primary-border: rgba(14, 118, 110, 0.35);
+  --tv-danger: #c0562f;
+  --tv-danger-bg: rgba(192, 86, 47, 0.09);
+  --tv-danger-border: rgba(192, 86, 47, 0.3);
+  --tv-amber: #8a5a12;
+  --tv-amber-bg: #f4e8d3;
+  --tv-neutral: #4a5563;
+  --tv-neutral-bg: #ece9e0;
+  --tv-on-primary: var(--el-color-white, #fff);
+  --tv-radius: 3px;
+  --tv-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
+  --tv-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+
+  /* ---- 作用域重映射：让子组件 / Element Plus 同肤 ---- */
+  --color-primary: var(--tv-primary);
+  --color-primary-dark: var(--tv-primary-dark);
+  --color-primary-strong: var(--tv-primary);
+  --color-primary-bg: var(--tv-primary-bg);
+  --color-primary-border: var(--tv-primary-border);
+  --color-primary-rgb: 14, 118, 110;
+  --color-bg-page: var(--tv-paper);
+  --color-bg-card: var(--tv-card);
+  --color-border: var(--tv-line);
+  --color-border-light: var(--tv-line-soft);
+  --color-text-primary: var(--tv-ink);
+  --color-text-secondary: var(--tv-ink-secondary);
+  --color-text-placeholder: var(--tv-ink-secondary);
+  --color-danger: var(--tv-danger);
+  --color-danger-rgb: 192, 86, 47;
+  --el-color-primary: var(--tv-primary);
+  --el-color-danger: var(--tv-danger);
+  --el-border-color: var(--tv-line);
+  --el-border-color-light: var(--tv-line-soft);
+  --el-border-radius-base: var(--tv-radius);
+
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--tv-paper);
+  border-radius: 14px;
+  padding: 4px;
+  font-family: var(--tv-font);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--tv-ink-regular);
+}
+
+/* ---- 标题区（非嵌入）---- */
+.dossier-head[data-v-3b9fe604] {
+  background: var(--tv-card);
+  border: 1px solid var(--tv-line);
+  border-radius: var(--tv-radius);
+  padding: 16px 18px;
+}
+.dh-title[data-v-3b9fe604] {
+  font-family: var(--tv-font);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--tv-ink);
+  margin: 0;
+}
+.dh-meta[data-v-3b9fe604] {
+  margin-top: 6px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--tv-ink-secondary);
+}
+.dh-count b[data-v-3b9fe604] {
+  font-family: var(--tv-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tv-ink);
+}
+.dh-count b.ok[data-v-3b9fe604] { color: var(--tv-primary);
+}
+.dh-sep[data-v-3b9fe604] { color: var(--tv-line);
+}
+
+/* ---- 紧凑统计行（嵌入仪表盘）---- */
+/* 2026-12-18: 页签条与筛选并排成一行工具条；页签不再显示 01/02 编号
+   （与网盘页一致：编号只用于内容分区，不用于切换控件）。 */
+.task-toolbar[data-v-3b9fe604] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 2px;
+  flex-wrap: wrap;
+}
+.task-toolbar-filters[data-v-3b9fe604] { flex: 1; min-width: 420px;
+}
+.task-toolbar-filters[data-v-3b9fe604] .el-select { width: 100%;
+}
+.task-toolbar-filters[data-v-3b9fe604] .create-task-btn { width: 100%;
+}
+.task-tabs[data-v-3b9fe604] { margin: 0; flex-shrink: 0;
+}
+.task-tabs[data-v-3b9fe604] .tab-strip__no { display: none;
+}
+.task-tabs[data-v-3b9fe604] .tab-strip { gap: 4px;
+}
+.task-tabs[data-v-3b9fe604] .tab-strip {
+  --ts-ink: var(--tv-ink);
+  --ts-steel: var(--tv-ink-secondary);
+  --ts-fog: var(--tv-ink-secondary);
+  --ts-hair: var(--tv-line);
+  --ts-teal: var(--tv-primary);
+  --ts-mono: var(--tv-mono);
+  border-radius: var(--tv-radius);
+  background: var(--tv-card);
+}
+.task-tabs[data-v-3b9fe604] .tab-strip__item {
+  border-radius: var(--tv-radius);
+  font-family: var(--tv-font);
+  font-size: 13px;
+  letter-spacing: 0;
+  padding: 6px 14px;
+}
+.task-tabs[data-v-3b9fe604] .tab-strip__item.is-active {
+  background: var(--tv-primary-bg);
+  color: var(--tv-primary-dark);
+  font-weight: 600;
+}
+.task-tabs[data-v-3b9fe604] .tab-strip__item.is-active .tab-strip__no {
+  color: var(--tv-primary);
+}
+
+/* ===== 卡片（筛选栏 / 列表）===== */
+.filter-card[data-v-3b9fe604],
+.task-list-card[data-v-3b9fe604] {
+  margin-bottom: 0;
+  border-radius: var(--tv-radius) !important;
+  border: 1px solid var(--tv-line) !important;
+  box-shadow: none !important;
+  background: var(--tv-card) !important;
+}
+.filter-card[data-v-3b9fe604] .el-card__body,
+.task-list-card[data-v-3b9fe604] .el-card__body {
+  padding: 12px 16px;
+}
+.task-list-card[data-v-3b9fe604] .el-card__body { padding: 0;
+}
+.filter-card .create-task-btn[data-v-3b9fe604] {
+  width: 100%;
+}
+.filter-card[data-v-3b9fe604] .el-button--primary:not(.is-text):not(.is-link) {
+  background-color: var(--tv-primary) !important;
+  border-color: var(--tv-primary) !important;
+  color: var(--tv-on-primary) !important;
+  border-radius: var(--tv-radius) !important;
+  font-weight: 600;
+}
+.filter-card[data-v-3b9fe604] .el-button--primary:not(.is-text):not(.is-link):hover,
+.filter-card[data-v-3b9fe604] .el-button--primary:not(.is-text):not(.is-link):focus {
+  background-color: var(--tv-primary-dark) !important;
+  border-color: var(--tv-primary-dark) !important;
+}
+
+/* ===== 总表头（sticky，压在分组行之上）===== */
+.paired-header[data-v-3b9fe604] {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 16px;
+  background: var(--tv-card);
+  border-bottom: 1px solid var(--tv-line);
+}
+.paired-header-left[data-v-3b9fe604],
+.paired-header-right[data-v-3b9fe604] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.section-title[data-v-3b9fe604] {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tv-ink-secondary);
+  letter-spacing: 0;
+}
+.head-cnt[data-v-3b9fe604] {
+  font-family: var(--tv-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tv-primary);
+  background: var(--tv-primary-bg);
+  border-radius: var(--tv-radius);
+  padding: 0 6px;
+  line-height: 18px;
+}
+.head-cnt.ok[data-v-3b9fe604] {
+  color: var(--tv-neutral);
+  background: var(--tv-neutral-bg);
+}
+.overdue-seal[data-v-3b9fe604] {
+  font-size: 12px;
+  color: var(--tv-danger);
+  background: var(--tv-danger-bg);
+  border: 1px solid var(--tv-danger-border);
+  border-radius: var(--tv-radius);
+  padding: 0 6px;
+  line-height: 18px;
+}
+.edit-mode-btn[data-v-3b9fe604] { margin-left: 4px !important;
+}
+.batch-btn[data-v-3b9fe604] { margin-left: 4px !important;
+}
+
+/* ===== 负责人分组 ===== */
+.paired-row[data-v-3b9fe604] {
+  border-bottom: 1px solid var(--tv-line);
+}
+.paired-row[data-v-3b9fe604]:last-child { border-bottom: none;
+}
+.paired-avatar-col[data-v-3b9fe604] { flex-shrink: 0;
+}
+/* 与 .task-row 同一套列定义 ⇒ 头像对齐完成按钮列、姓名对齐标题列、计数落到日期列 */
+.group-header[data-v-3b9fe604] {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 72px 96px 64px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  cursor: pointer;
+  background: var(--tv-card);
+  transition: background-color 0.15s ease;
+}
+.group-header[data-v-3b9fe604]:hover { background: var(--tv-paper);
+}
+.group-header[data-v-3b9fe604] .el-avatar {
+  border-radius: 50% !important;
+  border: 1px solid var(--tv-line);
+  flex-shrink: 0;
+}
+.group-name[data-v-3b9fe604] {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tv-ink);
+}
+.group-cnt[data-v-3b9fe604] {
+  font-family: var(--tv-mono);
+  font-size: 12px;
+  color: var(--tv-ink-secondary);
+  white-space: nowrap;
+}
+.group-header .collapse-icon[data-v-3b9fe604] { justify-self: end;
+}
+.collapse-icon[data-v-3b9fe604] {
+  color: var(--tv-ink-secondary);
+  transition: transform 0.2s;
+}
+.collapse-icon.collapsed[data-v-3b9fe604] { transform: rotate(-90deg);
+}
+.paired-content[data-v-3b9fe604] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0;
+  background: var(--tv-card);
+}
+.paired-col[data-v-3b9fe604] { min-width: 0;
+}
+.paired-col-left[data-v-3b9fe604] { border-right: 1px solid var(--tv-line-soft);
+}
+
+/* 两栏共用同一套列定义，左右逐行对齐
+   [状态按钮 28px] [标题 1fr] [优先级 72px] [截止日期 96px] [操作 64px] */
+.paired-col .task-row[data-v-3b9fe604] {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 72px 96px 64px;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--tv-line-soft);
+  transition: background-color 0.15s ease;
+}
+.paired-col .task-row[data-v-3b9fe604]:last-child { border-bottom: none;
+}
+.paired-col .task-row[data-v-3b9fe604]:hover { background: var(--tv-paper);
+}
+.paired-col .task-row.has-checkbox[data-v-3b9fe604] {
+  grid-template-columns: 16px 28px minmax(0, 1fr) 72px 96px 64px;
+}
+.paired-col .task-row.overdue[data-v-3b9fe604] { background: var(--tv-danger-bg);
+}
+
+/* ---- 标题 + 状态 chip（同一行，标题过长省略）---- */
+.task-title-cell[data-v-3b9fe604] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.task-title[data-v-3b9fe604] {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--tv-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.task-title.task-done[data-v-3b9fe604] {
+  color: var(--tv-ink-secondary);
+  font-weight: 400;
+  text-decoration: line-through;
+  text-decoration-color: var(--tv-line);
+}
+
+/* ---- 完成态行 ---- */
+.task-row.done-row[data-v-3b9fe604] { background: var(--tv-card);
+}
+.task-row.done-row.is-selected[data-v-3b9fe604] { background: var(--tv-primary-bg);
+}
+
+/* ---- 优先级 chip：高 / 中 / 低 ---- */
+.task-priority[data-v-3b9fe604] { display: flex; justify-content: flex-start;
+}
+.chip[data-v-3b9fe604] {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--tv-radius);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--tv-neutral);
+  background: var(--tv-neutral-bg);
+}
+.chip.hi[data-v-3b9fe604] {
+  color: var(--tv-danger);
+  background: var(--tv-danger-bg);
+}
+.chip.md[data-v-3b9fe604] {
+  color: var(--tv-amber);
+  background: var(--tv-amber-bg);
+}
+.chip.lo[data-v-3b9fe604] {
+  color: var(--tv-neutral);
+  background: var(--tv-neutral-bg);
+}
+.chip.st[data-v-3b9fe604] {
+  color: var(--tv-primary);
+  background: var(--tv-primary-bg);
+}
+.chip.bl[data-v-3b9fe604] {
+  color: var(--tv-danger);
+  background: var(--tv-danger-bg);
+}
+.chip.dn[data-v-3b9fe604] {
+  color: var(--tv-neutral);
+  background: var(--tv-neutral-bg);
+}
+
+/* ---- 截止日期：等宽数字，逾期为红色 + 前置实心圆点（CSS 画）---- */
+.task-due-inline[data-v-3b9fe604] {
+  font-family: var(--tv-mono);
+  font-size: 12px;
+  color: var(--tv-ink-secondary);
+  white-space: nowrap;
+}
+.task-due-inline--muted[data-v-3b9fe604] { color: var(--tv-ink-secondary);
+}
+.task-due-inline.overdue[data-v-3b9fe604] {
+  color: var(--tv-danger);
+  font-weight: 600;
+}
+.task-due-inline.overdue[data-v-3b9fe604]::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--tv-danger);
+  vertical-align: 1px;
+}
+
+/* ---- 操作按钮：默认隐藏，行 hover / focus-within 出现 ---- */
+.task-actions[data-v-3b9fe604] {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.task-row:hover .task-actions[data-v-3b9fe604],
+.task-row:focus-within .task-actions[data-v-3b9fe604] { opacity: 1;
+}
+@media (hover: none) {
+.task-actions[data-v-3b9fe604] { opacity: 1;
+}
+}
+
+/* 圆钮几何：全局触控规则给 .el-button 加了 min-height:44px，
+   min-height 永远钳制 height，必须 min-* 一并钉死才能成真圆。 */
+.complete-btn[data-v-3b9fe604],
+.task-action-btn[data-v-3b9fe604] {
+  flex-shrink: 0;
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px !important;
+  min-height: 28px !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50% !important;
+  box-shadow: none !important;
+}
+
+/* 状态按钮：未完成 = 空心圆，悬停时勾号浮现 */
+.complete-btn--outline[data-v-3b9fe604] {
+  /* 2026-12-18: 原来每行一个大墨绿圆圈，和「进行中」列语义重复、视觉噪声重。
+     改为：平时几乎不可见（淡描边），行 hover / 聚焦时才明确可点。 */
+  border: 1.5px solid var(--tv-line) !important;
+  background: transparent !important;
+  color: var(--tv-ink-secondary) !important;
+}
+.task-row:hover .complete-btn--outline[data-v-3b9fe604],
+.complete-btn--outline[data-v-3b9fe604]:focus {
+  border-color: var(--tv-primary) !important;
+  color: var(--tv-primary) !important;
+}
+.complete-btn--outline[data-v-3b9fe604] .el-icon {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.complete-btn--outline[data-v-3b9fe604]:hover {
+  background: var(--tv-primary-bg) !important;
+}
+.complete-btn--outline[data-v-3b9fe604]:hover .el-icon,
+.complete-btn--outline[data-v-3b9fe604]:focus .el-icon {
+  opacity: 1;
+}
+
+/* 已完成：小号实心对勾（原为整列大绿圆，重复且抢眼）。
+   仍可点击取消完成，hover 时显示浅底。 */
+.complete-btn--done[data-v-3b9fe604] {
+  border: 1.5px solid transparent !important;
+  background: var(--tv-primary-bg) !important;
+  color: var(--tv-primary) !important;
+  width: 20px !important;
+  height: 20px !important;
+  min-width: 20px !important;
+  min-height: 20px !important;
+}
+.complete-btn--done[data-v-3b9fe604]:hover {
+  background: var(--tv-primary) !important;
+  color: var(--tv-on-primary) !important;
+}
+
+/* 行操作图标按钮 */
+.task-action-btn[data-v-3b9fe604] {
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--tv-ink-secondary) !important;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.task-action-btn--edit[data-v-3b9fe604]:hover {
+  border-color: var(--tv-primary-border) !important;
+  background: var(--tv-primary-bg) !important;
+  color: var(--tv-primary-dark) !important;
+}
+.task-action-btn--delete[data-v-3b9fe604]:hover {
+  border-color: var(--tv-danger-border) !important;
+  background: var(--tv-danger-bg) !important;
+  color: var(--tv-danger) !important;
+}
+.row-checkbox[data-v-3b9fe604] {
+  margin-right: 0;
+  height: 16px;
+}
+.row-checkbox[data-v-3b9fe604] .el-checkbox__inner {
+  border-radius: var(--tv-radius);
+}
+
+/* ---- 空态 ---- */
+.empty-section[data-v-3b9fe604],
+.empty-col[data-v-3b9fe604] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 4px 16px;
+  color: var(--tv-ink-secondary);
+  font-size: 13px;
+}
+.empty-section[data-v-3b9fe604] { min-height: 96px;
+}
+.empty-col[data-v-3b9fe604] { border-bottom: 1px solid var(--tv-line-soft);
+}
+
+/* ===== 响应式：窄屏两栏改上下堆叠 ===== */
+@media (max-width: 900px) {
+.paired-content[data-v-3b9fe604] { grid-template-columns: minmax(0, 1fr);
+}
+.paired-col-left[data-v-3b9fe604] { border-right: none;
+}
+.paired-col .task-row[data-v-3b9fe604] {
+    grid-template-columns: 28px minmax(0, 1fr) 64px 88px;
+}
+.paired-col .task-row.has-checkbox[data-v-3b9fe604] {
+    grid-template-columns: 16px 28px minmax(0, 1fr) 64px 88px;
+}
+.task-priority[data-v-3b9fe604] { display: none;
+}
+}
+@media (max-width: 600px) {
+.task-view[data-v-3b9fe604] { padding: 0; border-radius: 0;
+}
+.paired-col .task-row[data-v-3b9fe604] {
+    grid-template-columns: 28px minmax(0, 1fr) 88px;
+}
+.paired-col .task-row.has-checkbox[data-v-3b9fe604] {
+    grid-template-columns: 16px 28px minmax(0, 1fr) 88px;
+}
+.task-due-inline[data-v-3b9fe604] { display: none;
+}
+.task-actions[data-v-3b9fe604] { opacity: 1;
+}
+}
+
+/* v69 P1b: dark mode 覆盖（v60-v67 教训：必须非 scoped）
+   —— 只保留新令牌的暗色版本，旧「档案皮肤」规则全部删除。 */
+[data-theme="dark"] .task-view {
+  --tv-paper: #12191d;
+  --tv-card: #172126;
+  --tv-line: #263740;
+  --tv-line-soft: #1f2c33;
+  --tv-ink: #e2ecea;
+  --tv-ink-regular: #c3d0cd;
+  --tv-ink-secondary: #93a5a3;
+  --tv-primary: #35c2a4;
+  --tv-primary-dark: #58d6bb;
+  --tv-primary-bg: rgba(53, 194, 164, 0.12);
+  --tv-primary-border: rgba(53, 194, 164, 0.35);
+  --tv-danger: #ff8a6b;
+  --tv-danger-bg: rgba(255, 138, 107, 0.12);
+  --tv-danger-border: rgba(255, 138, 107, 0.35);
+  --tv-amber: #e3b06a;
+  --tv-amber-bg: rgba(227, 176, 106, 0.14);
+  --tv-neutral: #9fb0ae;
+  --tv-neutral-bg: #22323a;
+  --tv-on-primary: var(--raw-0c1215);
+  --color-primary: var(--tv-primary);
+  --color-primary-dark: var(--tv-primary-dark);
+  --color-primary-strong: var(--tv-primary);
+  --color-primary-bg: var(--tv-primary-bg);
+  --color-primary-border: var(--tv-primary-border);
+  --color-bg-page: var(--tv-paper);
+  --color-bg-card: var(--tv-card);
+  --color-border: var(--tv-line);
+  --color-border-light: var(--tv-line-soft);
+  --color-text-primary: var(--tv-ink);
+  --color-text-secondary: var(--tv-ink-secondary);
+  --color-text-placeholder: var(--tv-ink-secondary);
+  --color-danger: var(--tv-danger);
+  --el-color-primary: var(--tv-primary);
+  --el-color-danger: var(--tv-danger);
+  --el-border-color: var(--tv-line);
+  --el-border-color-light: var(--tv-line-soft);
+}
