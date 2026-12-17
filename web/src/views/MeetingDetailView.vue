@@ -1831,11 +1831,7 @@ onMounted(async () => {
   position: relative;
   z-index: 1;
   max-width: 760px;
-  /* 新摘要契约为 3-6 句、<=300 字；这里只兜住历史超长摘要，
-     不再提供展开/收起或分栏，阅读顺序始终保持一整段。 */
-  max-height: 280px;
-  overflow-y: auto;
-  padding-right: 10px;
+  /* 摘要契约为 3-6 句、<=300 字；直接完整展示，不滚动、不展开、不分栏。 */
 }
 .summary-reading p {
   position: relative;

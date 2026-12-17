@@ -621,13 +621,23 @@ class TestMinutesSingleWriterAst:
                 elif isinstance(node, ast.AnnAssign):
                     targets = [node.target]
                 for t in targets:
-                    if not isinstance(t, ast.Attribute):
-                        continue
-                    if t.attr in _MINUTES_FIELDS:
-                        offenders.append(f"{rel}:{node.lineno} .{t.attr} = ...")
-                    elif (t.attr == "summary" and isinstance(t.value, ast.Name)
-                          and t.value.id in _SUMMARY_ROOTS):
-                        offenders.append(f"{rel}:{node.lineno} .{t.attr} = ...")
+                    if isinstance(t, ast.Attribute):
+                        if t.attr in _MINUTES_FIELDS:
+                            offenders.append(f"{rel}:{node.lineno} .{t.attr} = ...")
+                        elif (t.attr == "summary" and isinstance(t.value, ast.Name)
+                              and t.value.id in _SUMMARY_ROOTS):
+                            offenders.append(f"{rel}:{node.lineno} .{t.attr} = ...")
+                    elif (isinstance(t, ast.Subscript)
+                          and isinstance(t.slice, ast.Constant)
+                          and t.slice.value in _MINUTES_FIELDS | {"summary"}):
+                        offenders.append(f"{rel}:{node.lineno} [{t.slice.value!r}] = ...")
+                if (isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Name)
+                        and node.func.id == "setattr"
+                        and len(node.args) >= 2
+                        and isinstance(node.args[1], ast.Constant)
+                        and node.args[1].value in _MINUTES_FIELDS | {"summary"}):
+                    offenders.append(f"{rel}:{node.lineno} setattr(..., {node.args[1].value!r}, ...)")
         assert not offenders, "纪要字段被非所有者写入:\n" + "\n".join(offenders)
 
     def test_owner_module_still_writes_all_three(self):

@@ -286,6 +286,18 @@ def apply_minutes(
     meeting.decisions = new_decisions
 
 
+def set_summary(meeting: Any, value: Any, *, allow_empty: bool = True) -> None:
+    """手工编辑 summary 的唯一写入入口（不改变 key_points / decisions）。
+
+    只做摘要硬契约校验；手工编辑允许显式清空（allow_empty=True）。
+    """
+    new_summary = contract_summary(value, allow_empty=allow_empty)
+    reason = summary_contract_violation(new_summary, allow_empty=allow_empty)
+    if reason:
+        raise MinutesRefused(f"summary_contract: {reason}")
+    meeting.summary = new_summary
+
+
 def clear_minutes(meeting: Any) -> None:
     """清空纪要三字段 —— 重置会议准备重跑整条流水线时用（如补录音频后重跑）。
 

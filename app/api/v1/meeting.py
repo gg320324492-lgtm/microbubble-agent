@@ -326,15 +326,18 @@ async def update_meeting(
     update_data = meeting_data.model_dump(exclude_unset=True)
     # participants 是关联表，需特殊处理
     participant_ids = update_data.pop("participants", None)
-    if "summary" in update_data:
-        from app.services.meeting_minutes import contract_summary
-
-        try:
-            update_data["summary"] = contract_summary(update_data["summary"], allow_empty=True)
-        except Exception as e:
-            raise ConflictException(f"摘要不符合会议纪要契约：{e}", resource="meeting_summary") from e
+    summary_update = update_data.pop("summary", None) if "summary" in update_data else None
+    has_summary_update = "summary" in update_data or summary_update is not None
     for field, value in update_data.items():
         setattr(meeting, field, value)
+
+    if has_summary_update:
+        from app.services.meeting_minutes import MinutesRefused, set_summary
+
+        try:
+            set_summary(meeting, summary_update, allow_empty=True)
+        except MinutesRefused as e:
+            raise ConflictException(f"摘要不符合会议纪要契约：{e.reason}", resource="meeting_summary") from e
 
     if participant_ids is not None:
         # 清除旧参与者，写入新列表
