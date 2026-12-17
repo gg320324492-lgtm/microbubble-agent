@@ -14,30 +14,23 @@
       </div>
     </div>
 
-    <!-- Tab 切换: 任务列表 / 垃圾桶 — 批次⑩.78 铁律 31: 弃用 el-tabs 改共享 TabStrip (分段药丸) -->
-    <!-- 嵌入仪表盘时：大标题已省略，这里补一行紧凑统计 + 页签 -->
-    <div v-if="embedded" class="task-compact-head">
-      <span class="task-compact-title">任务</span>
-      <span class="task-compact-meta">
-        <b>{{ activeTasks.length }}</b> 进行中 · <b class="ok">{{ doneTasks.length }}</b> 已完成 · 共 <b>{{ total }}</b> 条
-        <template v-if="overdueCount > 0"> · <b class="hot">{{ overdueCount }}</b> 逾期</template>
-      </span>
-    </div>
+    <!-- 2026-12-18: 删除重复统计行 —— 进行中/已完成/总计/逾期已在仪表盘概览条显示，
+         这里直接给出操作区，避免同屏两遍同样的数字。
+         非嵌入模式（单独访问任务页）仍保留自己的标题与统计。 -->
 
-    <TabStrip v-model="activeTab" :items="tabItems" aria-label="任务区" class="task-tabs" />
-
-    <div v-show="activeTab === 'tasks'" class="task-pane">
-        <!-- 顶部操作栏 -->
-        <el-card class="filter-card card fade-slide-up stagger-1">
-          <el-row :gutter="16" align="middle">
-            <el-col :xs="12" :sm="12" :md="6">
+    <!-- 工具条：页签 + 筛选 + 主操作，同一行（原来是 页签条 + 筛选卡 两层）。
+         只出现一次，两个面板共用，避免重复 tab 与重复 DOM id。 -->
+    <div class="task-toolbar">
+      <TabStrip v-model="activeTab" :items="tabItems" aria-label="任务区" class="task-tabs" />
+      <el-row v-show="activeTab === 'tasks'" :gutter="12" align="middle" class="task-toolbar-filters">
+        <el-col :xs="12" :sm="12" :md="6">
               <el-select v-model="filters.status" name="filters-status" placeholder="任务状态" aria-label="按任务状态筛选" clearable>
                 <el-option label="进行中" value="in_progress" />
                 <el-option label="阻塞" value="blocked" />
                 <el-option label="已完成" value="done" />
               </el-select>
             </el-col>
-            <el-col :xs="12" :sm="12" :md="6">
+        <el-col :xs="12" :sm="12" :md="6">
               <el-select v-model="filters.assignee_id" name="filters-assignee_id" placeholder="负责人" aria-label="按负责人筛选" clearable>
                 <el-option
                   v-for="member in members"
@@ -47,22 +40,23 @@
                 />
               </el-select>
             </el-col>
-            <el-col :xs="12" :sm="12" :md="6">
+        <el-col :xs="12" :sm="12" :md="6">
               <el-select v-model="filters.priority" name="filters-priority" placeholder="优先级" aria-label="按优先级筛选" clearable>
                 <el-option label="高" value="high" />
                 <el-option label="中" value="medium" />
                 <el-option label="低" value="low" />
               </el-select>
             </el-col>
-            <el-col :xs="12" :sm="12" :md="6">
+        <el-col :xs="12" :sm="12" :md="6">
               <el-button type="primary" class="btn btn-primary create-task-btn" @click="openCreateDialog">
                 <el-icon><Plus /></el-icon>
                 创建任务
               </el-button>
             </el-col>
-          </el-row>
-        </el-card>
+      </el-row>
+    </div>
 
+    <div v-show="activeTab === 'tasks'" class="task-pane">
         <!-- 任务列表 — 按负责人配对：左进行中，右已完成 -->
         <el-card class="task-list-card card fade-slide-up stagger-2">
           <!-- 总表头（sticky） -->
@@ -130,8 +124,8 @@
                   </el-button>
                   <div class="task-title-cell">
                     <span class="task-title">{{ task.title }}</span>
-                    <span v-if="task.status === 'in_progress'" class="chip st">进行中</span>
-                    <span v-else-if="task.status === 'blocked'" class="chip bl">阻塞</span>
+                    <!-- 2026-12-18: 「进行中」是本列默认态，行行都标等于没信息；只标异常态（阻塞） -->
+                    <span v-if="task.status === 'blocked'" class="chip bl">阻塞</span>
                   </div>
                   <div class="task-priority">
                     <span class="chip" :class="prClass(task.priority)">{{ getPriorityLabel(task.priority) }}</span>
@@ -166,8 +160,8 @@
                     <el-icon size="14"><Check /></el-icon>
                   </el-button>
                   <div class="task-title-cell">
+                    <!-- 2026-12-18: 本列就是「已完成」，行内再标一次属重复，删除 -->
                     <span class="task-title task-done">{{ task.title }}</span>
-                    <span class="chip dn">已完成</span>
                   </div>
                   <div class="task-priority">
                     <span class="chip" :class="prClass(task.priority)">{{ getPriorityLabel(task.priority) }}</span>
@@ -663,35 +657,21 @@ onMounted(() => {
 .dh-sep { color: var(--tv-line); }
 
 /* ---- 紧凑统计行（嵌入仪表盘）---- */
-.task-compact-head {
+/* 2026-12-18: 页签条与筛选并排成一行工具条；页签不再显示 01/02 编号
+   （与网盘页一致：编号只用于内容分区，不用于切换控件）。 */
+.task-toolbar {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 12px;
-  padding: 2px 2px 0;
+  padding: 0 2px;
   flex-wrap: wrap;
 }
-.task-compact-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--tv-ink);
-}
-.task-compact-meta {
-  font-size: 12px;
-  color: var(--tv-ink-secondary);
-}
-.task-compact-meta b {
-  font-family: var(--tv-mono);
-  font-weight: 600;
-  color: var(--tv-ink);
-}
-.task-compact-meta b.ok { color: var(--tv-primary); }
-.task-compact-meta b.hot { color: var(--tv-danger); }
-
-/* TabStrip 自带独立令牌（墨底药丸），这里按网盘语言重设：卡片底 + 3px 圆角 +
-   选中项浅绿底墨绿字，与筛选/列表卡片同一套线色。 */
-.task-tabs {
-  margin: 0 0 2px;
-}
+.task-toolbar-filters { flex: 1; min-width: 420px; }
+.task-toolbar-filters :deep(.el-select) { width: 100%; }
+.task-toolbar-filters :deep(.create-task-btn) { width: 100%; }
+.task-tabs { margin: 0; flex-shrink: 0; }
+.task-tabs :deep(.tab-strip__no) { display: none; }
+.task-tabs :deep(.tab-strip) { gap: 4px; }
 .task-tabs :deep(.tab-strip) {
   --ts-ink: var(--tv-ink);
   --ts-steel: var(--tv-ink-secondary);
@@ -992,8 +972,15 @@ onMounted(() => {
 
 /* 状态按钮：未完成 = 空心圆，悬停时勾号浮现 */
 .complete-btn--outline {
-  border: 1.5px solid var(--tv-primary) !important;
+  /* 2026-12-18: 原来每行一个大墨绿圆圈，和「进行中」列语义重复、视觉噪声重。
+     改为：平时几乎不可见（淡描边），行 hover / 聚焦时才明确可点。 */
+  border: 1.5px solid var(--tv-line) !important;
   background: transparent !important;
+  color: var(--tv-ink-secondary) !important;
+}
+.task-row:hover .complete-btn--outline,
+.complete-btn--outline:focus {
+  border-color: var(--tv-primary) !important;
   color: var(--tv-primary) !important;
 }
 .complete-btn--outline :deep(.el-icon) {
@@ -1008,9 +995,18 @@ onMounted(() => {
   opacity: 1;
 }
 
-/* 状态按钮：已完成 = 墨绿实心圆 + 白勾 */
+/* 已完成：小号实心对勾（原为整列大绿圆，重复且抢眼）。
+   仍可点击取消完成，hover 时显示浅底。 */
 .complete-btn--done {
-  border: 1.5px solid var(--tv-primary) !important;
+  border: 1.5px solid transparent !important;
+  background: var(--tv-primary-bg) !important;
+  color: var(--tv-primary) !important;
+  width: 20px !important;
+  height: 20px !important;
+  min-width: 20px !important;
+  min-height: 20px !important;
+}
+.complete-btn--done:hover {
   background: var(--tv-primary) !important;
   color: var(--tv-on-primary) !important;
 }

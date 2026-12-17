@@ -1,31 +1,22 @@
 <template>
   <div class="dash-page">
-    <!-- ═══ 顶部工具栏：与「课题组网盘」同一套工作台语言 ═══ -->
-    <header class="dash-toolbar">
-      <div class="dash-toolbar-left">
-        <span class="dash-mark" aria-hidden="true">
-          <el-icon><HomeFilled /></el-icon>
-        </span>
-        <div class="dash-title-block">
-          <h1 class="dash-title">仪表盘</h1>
-          <p class="dash-subtitle">{{ currentDate }} · {{ currentTime }} · {{ greeting }}，{{ username }}</p>
-        </div>
-      </div>
-      <div class="dash-toolbar-right">
-        <button class="dash-btn" type="button" @click="$router.push('/meetings')">
-          会议管理
-        </button>
-        <button class="dash-btn" type="button" @click="$router.push('/drive')">
-          课题组网盘
-        </button>
-        <button class="dash-btn dash-btn--cta" type="button" @click="$router.push('/chat')">
-          <el-icon><ChatDotRound /></el-icon>
-          开始对话
-        </button>
-      </div>
-    </header>
+    <!-- 2026-12-18: 删除页内重复页眉 —— 全局顶部栏已有「首页 / 仪表盘」面包屑，
+         同一屏再出现一次「仪表盘」标题属于层级重复。问候与操作按钮并入概览区。 -->
 
     <div class="dash-body">
+      <!-- 一行轻量信息条：问候 + 时间 + 快捷入口（取代原页眉，不再重复页面标题） -->
+      <div class="dash-intro">
+        <p class="dash-intro-text">{{ greeting }}，{{ username }}<span class="dash-intro-meta">{{ currentDate }} · {{ currentTime }}</span></p>
+        <div class="dash-intro-actions">
+          <button class="dash-btn" type="button" @click="$router.push('/meetings')">会议管理</button>
+          <button class="dash-btn" type="button" @click="$router.push('/drive')">课题组网盘</button>
+          <button class="dash-btn dash-btn--cta" type="button" @click="$router.push('/chat')">
+            <el-icon><ChatDotRound /></el-icon>
+            开始对话
+          </button>
+        </div>
+      </div>
+
       <!-- ═══ 今日概览：与网盘统计条同构 ═══ -->
       <section class="dash-overview" aria-label="今日概览">
         <div class="dash-stat">
@@ -83,7 +74,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { ChatDotRound, HomeFilled } from '@element-plus/icons-vue'
+import { ChatDotRound } from '@element-plus/icons-vue'
 import axios from 'axios'
 import dayjs from 'dayjs'
 import { parseDbDate } from '@/utils/format'
@@ -325,44 +316,28 @@ onMounted(() => {
   line-height: 1.6;
 }
 
-/* ── 顶部工具栏（对齐网盘 .drive-toolbar：单行、10px 上下、细线分隔） ── */
-.dash-toolbar {
+/* ── 信息条：一行问候 + 快捷入口（替代页内页眉） ── */
+.dash-intro {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 10px 24px;
-  background: var(--dash-card);
-  border-bottom: 1px solid var(--dash-line);
+  flex-wrap: wrap;
 }
-.dash-toolbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.dash-mark {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--dash-radius);
-  background: var(--dash-primary-bg);
-  color: var(--dash-primary);
-  flex-shrink: 0;
-}
-.dash-title-block { min-width: 0; }
-.dash-title {
+.dash-intro-text {
   margin: 0;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 600;
-  line-height: 1.3;
   color: var(--dash-ink);
 }
-.dash-subtitle {
-  margin: 2px 0 0;
+.dash-intro-meta {
+  margin-left: 10px;
+  font-family: var(--dash-mono);
   font-size: 12px;
+  font-weight: 400;
   color: var(--dash-ink-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-.dash-toolbar-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.dash-intro-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 /* ── 按钮：次级为纸卡描边，主操作为墨绿渐变 ── */
 .dash-btn {
@@ -510,8 +485,7 @@ onMounted(() => {
   .dash-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
-  .dash-toolbar { flex-direction: column; align-items: stretch; padding: 12px 16px; }
-  .dash-toolbar-right { flex-wrap: wrap; }
+  .dash-intro { flex-direction: column; align-items: flex-start; }
   .dash-body { padding: 16px 16px 0; }
   .dash-overview { grid-template-columns: 1fr; }
 }
