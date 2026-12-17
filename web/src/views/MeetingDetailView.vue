@@ -210,7 +210,6 @@
                   <section v-if="topicCards.length" class="topic-section">
                     <div class="topic-section-head">
                       <div><span class="topic-eyebrow">TOPICS</span><h4>议题板</h4></div>
-                      <span>按内容归类，不再按发言人重复堆叠</span>
                     </div>
                     <div class="topic-grid">
                       <article
@@ -802,12 +801,10 @@ const summaryParagraphs = computed(() => {
   }
   slices.push(sentences.slice(start).join(''))
 
-  const titles = slices.length >= 3
-    ? ['背景与进展', '讨论与判断', '结论与行动']
-    : slices.length === 2
-      ? ['背景与进展', '结论与行动']
-      : ['']
-  return slices.map((text, index) => ({ title: titles[index] || '', text }))
+  return [
+    { title: '背景与进展', text: slices[0] },
+    { title: '结论与行动', text: slices.slice(1).join('') },
+  ]
 })
 
 function toggleTopic(index) {
@@ -1892,12 +1889,24 @@ onMounted(async () => {
 .summary-reading {
   position: relative;
   z-index: 1;
-  max-width: 680px;
-  /* 展开摘要可达 2000+ 字：先分段，再在卡片内部滚动，
+  max-width: none;
+  /* 展开摘要可达 2000+ 字：先分三栏，再在卡片内部滚动，
      避免摘要撑高整张卡把议题板/行动板挤出视口。 */
   max-height: 280px;
   overflow-y: auto;
   padding-right: 10px;
+}
+.summary-reading.is-expanded {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.summary-reading.is-expanded p {
+  margin: 0;
+  padding: 12px 14px;
+  border-left: 2px solid rgba(239, 248, 243, .18);
+  font-size: 14px;
+  line-height: 1.7;
 }
 .summary-reading p {
   position: relative;
@@ -2046,6 +2055,7 @@ onMounted(async () => {
 .topic-board-foot .edit-minutes-btn { margin: 0; }
 @media (max-width: 1050px) {
   .topic-brief { grid-template-columns: 1fr; }
+  .summary-reading.is-expanded { grid-template-columns: 1fr; }
   .topic-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .action-columns { grid-template-columns: 1fr; }
   .all-decisions { grid-template-columns: 1fr; }
