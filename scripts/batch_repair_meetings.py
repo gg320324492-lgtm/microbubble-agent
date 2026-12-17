@@ -50,6 +50,9 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.services.meeting_minutes import contract_summary
+
 try:
     import psycopg
     from psycopg.rows import dict_row
@@ -313,7 +316,7 @@ async def repair_one_meeting(
         new_payload = {
             "transcript_polished": fixed_polished,
             "speaker_stats": new_stats,
-            "summary": (new_llm.get("summary", "") or "").strip(),
+            "summary": contract_summary(new_llm.get("summary", ""), allow_empty=True),
             "key_points": new_llm.get("key_points", []),
             "decisions": new_llm.get("decisions", []),
         }

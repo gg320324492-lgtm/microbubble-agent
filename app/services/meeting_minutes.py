@@ -24,9 +24,149 @@
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Callable, Optional, Sequence
 
 LOSS_RATIO = 0.5
+SUMMARY_MAX_CHARS = 300
+SUMMARY_MIN_SENTENCES = 3
+SUMMARY_MAX_SENTENCES = 6
+
+
+def _split_sentences(text: str) -> list[str]:
+    """按中文句末标点切句；没有句号时按逗号/分号兜底，不截断半个句子。"""
+    parts = re.split(r"(?<=[。！？!?；;])\s*", text.strip())
+    parts = [p.strip() for p in parts if p.strip()]
+    if len(parts) > 1:
+        return parts
+    parts = re.split(r"(?<=[，,])\s*", text.strip())
+    return [p.strip() for p in parts if p.strip()] or ([text.strip()] if text.strip() else [])
+
+
+def _is_complete_sentence(sentence: str) -> bool:
+    return sentence.endswith(("。", "！", "？", "!", "?", "；", ";"))
+
+
+def _is_opening_template(sentence: str) -> bool:
+    return sentence.startswith((
+        "本次例会围绕", "本次课题组例会围绕", "本次组会围绕", "本次会议围绕",
+    ))
+
+
+def _is_closing_sentence(sentence: str) -> bool:
+    return any(marker in sentence for marker in (
+        "下一步", "后续", "会议形成", "总体判断", "结论", "要求", "决定",
+    ))
+
+
+def _informative_sentence(sentence: str) -> bool:
+    return any(marker in sentence for marker in (
+        "汇报", "讨论", "指出", "认为", "判断", "明确", "分析", "确定",
+    ))
+
+
+def contract_summary(text: Any, *, allow_empty: bool = False) -> str:
+    """把会议摘要收敛成 3–6 句、<=300 字的**概述**。
+
+    细节属于 key_points / decisions；本函数只做确定性句子级压缩，
+    不在句中硬截断，也不重排原文顺序。长摘要按「背景首句 + 汇报/讨论
+    中段 + 后续收束句」取句，跳过重复的开头模板和被截断的半句话。
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        if allow_empty:
+            return ""
+        raise MinutesRefused("摘要不能为空")
+    raw = re.sub(r"^摘要[:：]\s*", "", raw)
+    raw = re.sub(r"```.*?```", "", raw, flags=re.S).strip()
+    raw = re.sub(r"[ \t]+", " ", raw)
+    sentences = _split_sentences(raw)
+    if not sentences:
+        raise MinutesRefused("摘要没有可切分的句子")
+
+    total_chars = sum(len(s) for s in sentences)
+    if len(sentences) <= SUMMARY_MAX_SENTENCES and total_chars <= SUMMARY_MAX_CHARS:
+        return "".join(sentences).strip()
+
+    budget = SUMMARY_MAX_CHARS - 1
+    first = sentences[0]
+    if len(first) > budget:
+        raise MinutesRefused("摘要首句过长，无法压到 300 字以内")
+
+    selected = [first]
+    selected_chars = len(first)
+
+    # 收束句：优先取靠后的「下一步 / 总体判断 / 要求」完整句，
+    # 而不是盲目取最后一段——旧 2000 字回退的末句常常是被截断的半句话。
+    closing_index = None
+    for i in range(len(sentences) - 1, 0, -1):
+        sentence = sentences[i]
+        if not _is_complete_sentence(sentence):
+            continue
+        if (_is_closing_sentence(sentence)
+                and selected_chars + len(sentence) <= budget):
+            closing_index = i
+            break
+    if closing_index is None:
+        for i in range(len(sentences) - 1, 0, -1):
+            sentence = sentences[i]
+            if (_is_complete_sentence(sentence)
+                    and selected_chars + len(sentence) <= budget):
+                closing_index = i
+                break
+    if closing_index is not None:
+        selected.append(sentences[closing_index])
+        selected_chars += len(sentences[closing_index])
+
+    # 中间按等距位置补汇报/讨论句；重复开头模板和被截断句降权。
+    for slot in range(1, SUMMARY_MAX_SENTENCES - len(selected) + 1):
+        ideal = slot * (len(sentences) - 1) / SUMMARY_MAX_SENTENCES
+        candidates = sorted(
+            (
+                i for i in range(1, len(sentences) - 1)
+                if i != closing_index
+                and sentences[i] not in selected
+                and _is_complete_sentence(sentences[i])
+                and selected_chars + len(sentences[i]) <= budget
+            ),
+            key=lambda i: (
+                _is_opening_template(sentences[i]),
+                0 if _informative_sentence(sentences[i]) else 1,
+                abs(i - ideal),
+                len(sentences[i]),
+                i,
+            ),
+        )
+        if not candidates:
+            break
+        chosen = candidates[0]
+        selected.append(sentences[chosen])
+        selected_chars += len(sentences[chosen])
+
+    selected.sort(key=lambda sentence: sentences.index(sentence))
+    result = "".join(selected).strip().rstrip("；;")
+    if result and result[-1] not in "。！？!?":
+        result += "。"
+    if len(result) > SUMMARY_MAX_CHARS:
+        raise MinutesRefused(
+            f"摘要无法压到 {SUMMARY_MAX_CHARS} 字以内（当前 {len(result)} 字）"
+        )
+    return result
+
+
+def summary_contract_violation(text: Any) -> Optional[str]:
+    """返回摘要违反硬契约的原因；合规时返回 None。
+
+    3-6 句是**生成目标**，不是数据库硬约束：手工编辑或测试夹具里
+    一句话摘要是合法的。唯一必须拦截的是「把详情流水账塞进 summary」，
+    即超过 300 字上限。
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return None
+    if len(raw) > SUMMARY_MAX_CHARS:
+        return f"摘要 {len(raw)} 字，超过 {SUMMARY_MAX_CHARS} 字上限"
+    return None
 
 
 class MinutesRefused(RuntimeError):
@@ -65,8 +205,19 @@ def degraded_reason(
         return f"讨论要点从 {len(old_kp)} 条变成 0 条"
     if (old_summary or "").strip() and not (new_summary or "").strip():
         return "摘要变成空"
-    old_total = _chars(old_summary, old_kp, old_dec)
-    new_total = _chars(new_summary, new_kp, new_dec)
+    old_summary_chars = len(str(old_summary or "").strip())
+    new_summary_chars = len(str(new_summary or "").strip())
+    # 旧摘要违反契约、新摘要合规时，摘要缩短是修正而不是退化。
+    old_summary_ok = 0 < old_summary_chars <= SUMMARY_MAX_CHARS
+    new_summary_ok = 0 < new_summary_chars <= SUMMARY_MAX_CHARS
+    if old_summary_ok and not new_summary_ok and old_summary_chars > new_summary_chars * 2:
+        return f"摘要字数从 {old_summary_chars} 降到 {new_summary_chars}（低于 50%）"
+    old_total = _chars(
+        "" if not old_summary_ok else old_summary, old_kp, old_dec
+    )
+    new_total = _chars(
+        "" if not new_summary_ok else new_summary, new_kp, new_dec
+    )
     if old_total and new_total < old_total * LOSS_RATIO:
         return f"纪要总字数从 {old_total} 降到 {new_total}（低于 {LOSS_RATIO:.0%}）"
     return None
@@ -109,13 +260,17 @@ def apply_minutes(
             "analysis failure: " + str(first.get("message", ""))[:300]
         )
 
-    new_summary = (analysis.get("summary") or "").strip()
+    new_summary = contract_summary(analysis.get("summary"), allow_empty=True)
     new_key_points = [str(x) for x in (analysis.get("key_points") or [])]
     new_decisions = [str(x) for x in (analysis.get("decisions") or [])]
     if transform is not None:
-        new_summary = transform(new_summary)
+        new_summary = contract_summary(transform(new_summary), allow_empty=True)
         new_key_points = [transform(x) for x in new_key_points]
         new_decisions = [transform(x) for x in new_decisions]
+
+    summary_reason = summary_contract_violation(new_summary)
+    if summary_reason:
+        raise MinutesRefused(f"summary_contract: {summary_reason}")
 
     if not allow_degraded:
         reason = degraded_reason(

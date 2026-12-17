@@ -29,11 +29,14 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from app.services.meeting_analysis_service import MeetingAnalysisService
 from app.services.meeting_minutes import (
     LOSS_RATIO,
+    SUMMARY_MAX_CHARS,
     MinutesRefused,
     apply_minutes,
     clear_minutes,
+    contract_summary,
     degraded_reason,
     rename_in_minutes,
+    summary_contract_violation,
 )
 from app.services.meeting_reprocessing_service import MeetingReprocessingService
 from app.services.meeting_transcript import (
@@ -635,3 +638,47 @@ class TestMinutesSingleWriterAst:
             for t in node.targets if isinstance(t, ast.Attribute)
         }
         assert {"summary", "key_points", "decisions"} <= written
+
+
+class TestSummaryContract:
+    """2026-12-18：summary 必须是 3-6 句、<=300 字的概述，细节归要点/决议。"""
+
+    def test_short_compliant_summary_unchanged(self):
+        text = (
+            "本次例会讨论了气泡实验。"
+            "张宏魁汇报了进展。"
+            "王天志确定了下一步补做实验。"
+        )
+        assert contract_summary(text) == text
+        assert summary_contract_violation(text) is None
+
+    def test_2000_char_summary_is_compressed(self):
+        text = "".join(f"第{i}句讨论了纳米气泡实验的不同细节。" for i in range(45))
+        result = contract_summary(text)
+        assert len(result) <= SUMMARY_MAX_CHARS
+        assert result.startswith(text[:12])
+        assert 3 <= len(result.split("。")) - 1 <= 6
+        assert summary_contract_violation(result) is None
+
+    def test_long_summary_keeps_conclusion_sentence(self):
+        sentences = [
+            "本次组会围绕纳米气泡实验展开。",
+            *[f"第{i}句补充了实验配置和过程细节。" for i in range(40)],
+            "下一步由王天志统一图表表达并整理投稿材料。",
+        ]
+        result = contract_summary("".join(sentences))
+        assert len(result) <= SUMMARY_MAX_CHARS
+        assert result.endswith(sentences[-1])
+        assert 3 <= len(result.split("。")) - 1 <= 6
+
+    def test_apply_minutes_enforces_contract(self):
+        meeting = SimpleNamespace(summary="", key_points=[], decisions=[])
+        analysis = {
+            "summary": "".join(f"第{i}句讨论了实验细节。" for i in range(45)),
+            "key_points": ["【王天志】补做实验"],
+            "decisions": ["【全组】下周提交结果"],
+        }
+        apply_minutes(meeting, analysis)
+        assert len(meeting.summary) <= SUMMARY_MAX_CHARS
+        assert summary_contract_violation(meeting.summary) is None
+        assert meeting.key_points == ["【王天志】补做实验"]

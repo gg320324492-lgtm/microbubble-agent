@@ -59,7 +59,7 @@ SPEAKER_DETECTION_PROMPT = """你是一个会议分析助手。请分析以下�
 ANALYSIS_PROMPT = """你是一个专业的会议纪要生成助手。请分析以下会议转录内容。
 
 必须按课题组标准会议纪要格式输出，风格参考“2026.5.28 例行例会”：
-- 摘要要有背景、讨论过程、关键人物观点、结论和后续方向，不能只写一两句短摘要。
+- 摘要只写「这场会议干了什么、大概讨论了什么、形成什么结论、下一步方向」，严格 3-6 句、总长不超过 300 个中文字；实验参数、清单、逐条任务、人物观点细节一律放进 key_points / decisions，不写进摘要。
 - 讨论要点必须有信息密度，每条都能独立说明一个观点、事实、问题、实验观察、软件模块或硬件要求。
 - 决议事项必须写清楚“谁决定/共识 + 做什么 + 用于什么目的”。
 - 所有 key_points 和 decisions 必须使用【发言人】前缀；无法确认姓名时使用【发言人A】/【发言人B】，不要强行猜测。
@@ -102,8 +102,8 @@ ANALYSIS_PROMPT = """你是一个专业的会议纪要生成助手。请分析�
 - 每条关键点和决议都要标注来源发言人
 - 同一发言人多次提到的相同主题，合并为一条最完整的要点，不要重复罗列
 - 格式严格为【发言人】内容，每条要点只出现一次发言人前缀
-- 摘要和要点要达到“例行例会纪要”信息密度，不允许只输出简单概括
-- 对软件演示、实验异常、硬件清单、参数记录、任务安排等内容要展开到可执行/可追溯程度
+- 摘要必须保持简洁概括；“要点”和“决议”才需要达到“例行例会纪要”的信息密度
+- 对软件演示、实验异常、硬件清单、参数记录、任务安排等细节全部写进 key_points / decisions，不写进 summary
 - 截止日期根据会议时间和事务紧急性合理推断
 - 优先级参考：high=本周完成，medium=两周内，low=一月内
 - 如果没有明确负责人，assignee_name 设为 null
@@ -466,25 +466,30 @@ class MeetingAnalysisService:
         return (cjk / max(1, len(text))) < 0.15
 
     async def _consolidate_summaries(self, summaries: List[str]) -> str:
-        """把多个分块摘要整合成一段连贯摘要（项目标准：3-6 句）。
+        """把多个分块摘要整合成一段连贯摘要（项目标准：3-6 句、≤300 字）。
 
         原来只是用"；"把每块摘要串起来（`_combine_summaries_sync`），
         块与块之间有大量重复的背景交代，读起来像六份摘要拼接。
-        这里用一次额外 LLM 调用做归并；失败则回退到清洗后的拼接。
+        这里用一次额外 LLM 调用做归并；失败则回退到确定性契约压缩。
         """
+        from app.services.meeting_minutes import contract_summary
+
         cleaned = [s for s in (self._sanitize_chunk_summary(x) for x in summaries) if s]
         if not cleaned:
             return ""
         if len(cleaned) == 1:
-            return cleaned[0]
+            return contract_summary(cleaned[0])
         joined = "\n".join(f"- {s}" for s in cleaned)
         prompt = (
             "下面是同一场会议按时间顺序分块分析得到的若干段摘要。"
-            "请把它们整合成【一段】连贯的中文会议摘要，要求：\n"
-            "1) 3-6 句话，覆盖会议背景、讨论过程、关键人物观点、结论与后续方向；\n"
-            "2) 不要提及\"部分\"\"分块\"\"转录材料\"等材料处理细节，不要写任何"
+            "请把它们整合成【一段】简洁的中文会议摘要，要求：\n"
+            "1) 严格 3-6 句话、总长不超过 300 个中文字；只写会议干了什么、"
+            "大概讨论了什么、形成什么结论与下一步方向；\n"
+            "2) 实验参数、清单、逐条任务、人物观点细节属于 key_points / decisions，"
+            "禁止写进摘要；\n"
+            "3) 不要提及\"部分\"\"分块\"\"转录材料\"等材料处理细节，不要写任何"
             "关于\"材料不完整/无法分析\"的说明；\n"
-            "3) 不要分段、不要编号、不要 markdown，直接输出摘要正文。\n\n"
+            "4) 不要分段、不要编号、不要 markdown，直接输出摘要正文。\n\n"
             f"分块摘要：\n{joined[:6000]}"
         )
         try:
@@ -504,7 +509,7 @@ class MeetingAnalysisService:
                 return self._combine_summaries_sync(cleaned)
             if text:
                 logger.info(f"摘要二次汇总成功: {len(summaries)} 块 → {len(text)} 字")
-                return text
+                return contract_summary(text)
         except Exception as e:  # noqa: BLE001 — 汇总失败不影响主流程
             logger.warning(f"摘要二次汇总失败, 回退清洗拼接: {type(e).__name__}: {e}")
         return self._combine_summaries_sync(cleaned)
@@ -709,13 +714,21 @@ class MeetingAnalysisService:
     def _combine_summaries_sync(self, summaries: List[str]) -> str:
         """同步合并多 chunk 摘要；异步合并版保留以备将来扩展.
 
-        当前实现简单拼接并截断，避免再起一次 LLM 调用引入新失败面。
-        真实合并将在 Batch B 的 `meeting_quality_service` 中重做。
+        2026-12-18：旧的 `joined[:2000]` 会把整场细节流水账塞进 summary，
+        直接造成会议 322 的 2000 字摘要。这里只做句子级确定性压缩，
+        保留最早的背景与最后的结论/下一步，细节仍由 key_points/decisions 承载。
         """
-        joined = "；".join(s.strip("。； \n") for s in summaries if s.strip())
+        from app.services.meeting_minutes import contract_summary
+
+        cleaned = [s.strip() for s in summaries if s and s.strip()]
+        if not cleaned:
+            return ""
+        if len(cleaned) == 1:
+            return contract_summary(cleaned[0])
+        joined = "；".join(s.strip("。； \n") for s in cleaned)
         if joined and not joined.endswith("。"):
             joined += "。"
-        return joined[:2000]
+        return contract_summary(joined)
 
     # === 标题自动生成 ===
 
