@@ -149,12 +149,23 @@ class SummarizeTopicOutput(BaseModel):
     output_model=SummarizeTopicOutput,
 )
 async def summarize_topic(input: SummarizeTopicInput, ctx: ToolContext) -> dict:
-    """主题总结（图谱 + 语义）"""
-    from app.services.graph_retriever import get_graph_retriever
+    """主题总结（PostgreSQL 实体分布 + 语义检索）"""
+    from sqlalchemy import func, select
+
+    from app.models.kg_entity import KGEntity
     from app.services.knowledge_service import KnowledgeService
 
-    graph = get_graph_retriever()
-    communities = await graph.get_community_overview(limit=5)
+    type_rows = (await ctx.db.execute(
+        select(KGEntity.entity_type, func.count())
+        .group_by(KGEntity.entity_type)
+        .order_by(func.count().desc())
+        .limit(5)
+    )).all()
+    communities = [
+        {"name": entity_type or "OTHER", "size": count}
+        for entity_type, count in type_rows
+    ]
+
     kb_svc = KnowledgeService(ctx.db)
     results = await kb_svc.search_semantic(query=input.topic, top_k=10)
     return {

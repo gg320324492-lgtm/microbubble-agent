@@ -608,7 +608,6 @@ async def _add_entity_links(db: AsyncSession, knowledge_id: int) -> dict:
     与已有实体链路的分工:
     - Step 4 build_relations_for  → knowledge_relations (知识条目间关联)
     - Step 5 merge_entities_from_document → knowledge_entities (SPO 三元组)
-    - Step 6 build_graph_for_knowledge   → Neo4j 图谱
     - **Step 5b _add_entity_links        → kg_entities (扁平命名实体, PR8 新增)**
 
     Returns:
@@ -684,7 +683,6 @@ async def _extract_flat_entities(
     - object  → 扁平实体 (同上)
     - 三元组 occurrence_count → mention_count
 
-    Neo4j 路 (Step 6) 已抽实体但依赖外部服务, 不作为数据源 (降级安全)。
     """
     out: List[dict] = []
     try:

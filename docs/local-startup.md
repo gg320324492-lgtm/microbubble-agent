@@ -190,16 +190,13 @@ echo "=== 3. MinIO 头像 (FRP) ===" && curl -sk "https://agent.mnb-lab.cn/minio
 echo "=== 4. App /health ===" && curl "http://127.0.0.1:8000/health" -s -o /dev/null -w "HTTP %{http_code}\n"
 # 期望: 200
 
-echo "=== 5. Neo4j ===" && curl "http://127.0.0.1:7474/" -s -o /dev/null -w "HTTP %{http_code}\n"
-# 期望: 200
-
-echo "=== 6. Redis ===" && docker exec microbubble-agent-redis-1 redis-cli ping
+echo "=== 5. Redis ===" && docker exec microbubble-agent-redis-1 redis-cli ping
 # 期望: PONG
 
-echo "=== 7. PostgreSQL ===" && docker exec microbubble-agent-db-1 pg_isready -U postgres
+echo "=== 6. PostgreSQL ===" && docker exec microbubble-agent-db-1 pg_isready -U postgres
 # 期望: accepting connections
 
-echo "=== 8. Whisper (容器网络真实路径) ===" && docker exec microbubble-agent-app-1 python -c "
+echo "=== 7. Whisper (容器网络真实路径) ===" && docker exec microbubble-agent-app-1 python -c "
 import urllib.request
 print(urllib.request.urlopen('http://whisper:8002/health', timeout=5).read().decode()[:100])
 "
@@ -222,7 +219,6 @@ docker compose ps
 #   celery-worker   Up
 #   db              Up + (healthy)
 #   minio           Up + (healthy)
-#   neo4j           Up + (healthy)
 #   redis           Up + (healthy)
 #   vision-mcp      Up (走 stdio，没 healthcheck)
 #   whisper         Up

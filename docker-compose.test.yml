@@ -16,7 +16,6 @@
 # 用法:
 #   docker compose -f docker-compose.test.yml up -d
 #   docker compose -f docker-compose.test.yml down -v
-
 services:
   # PostgreSQL 16 + pgvector (复用生产 Dockerfile.db, 端口错开)
   pg-test:
@@ -39,7 +38,6 @@ services:
     networks:
       - mb-test-net
     mem_limit: 512m
-
   # Redis 7 (端口错开)
   redis-test:
     image: redis:7-alpine
@@ -55,7 +53,6 @@ services:
     networks:
       - mb-test-net
     mem_limit: 256m
-
   # MinIO (端口错开, 独立凭据 + bucket microbubble-test)
   #
   # ⚠️ 2026-10-02 S3.7④ 解锁 (默认不启动, 见下方 profiles 注释):
@@ -114,7 +111,6 @@ services:
     networks:
       - mb-test-net
     mem_limit: 256m
-
   # 主应用 (复用生产 Dockerfile, 独立 env, 端口错开)
   app-test:
     # W93: CI 复用 W67 pre-built image 模式 (build-image.yml push 时自动 build)
@@ -164,31 +160,6 @@ services:
     networks:
       - mb-test-net
     mem_limit: 4g
-
-  # 2026-07-29 W87-B-1: GlitchTip all-in-one in the isolated test network.
-  # Host port 8002 avoids production 8000 and dev 8001.
-  glitchtip:
-    image: glitchtip/glitchtip:6.2.2
-    container_name: microbubble-agent-glitchtip-test-1
-    environment:
-      DATABASE_URL: "postgresql://postgres:${TEST_POSTGRES_PASSWORD:-test_password}@pg-test:5432/glitchtip"
-      VALKEY_URL: "redis://redis-test:6379/1"
-      SECRET_KEY: "${TEST_GLITCHTIP_SECRET_KEY:-test-glitchtip-not-for-production}"
-      PORT: "8000"
-      GLITCHTIP_DOMAIN: "${TEST_GLITCHTIP_DOMAIN:-http://localhost:8002}"
-      EMAIL_ENABLED: "False"
-      SERVER_ROLE: "all_in_one"
-    ports:
-      - "8002:8000"
-    depends_on:
-      pg-test:
-        condition: service_healthy
-      redis-test:
-        condition: service_healthy
-    networks:
-      - mb-test-net
-    restart: unless-stopped
-
   # 2026-07-29 W86-F-1: pg_exporter — PostgreSQL Prometheus 暴露 (test stack 端口错开)
   # image 钉死 tag v0.15.0 (latest 不跟, 避免主指挥据实上报不可控)
   # 端口 9199 错开生产 9187, 数据库 microbubble_test, 密码 test_password
@@ -206,13 +177,11 @@ services:
     networks:
       - mb-test-net
     restart: unless-stopped
-
 # 独立数据卷 (down -v 时一起销毁, 0 残留)
 volumes:
   test_pg_data:
   test_redis_data:
   test_minio_data:
-
 # 独立网络 (与生产 default 网络隔离)
 networks:
   mb-test-net:

@@ -7,8 +7,8 @@
 * **不校验 `storage_mode`** ⇒ 一条网盘文件行能被知识端点硬删，而网盘文件的删除
   只有 `DriveService.permanent_delete` 那条链会级联硬删 kb 孪生行并 purge 共享的
   MinIO 对象 ⇒ 走错端点 = 孪生行成 404 死链 + 对象永久泄漏；
-* **不做索引清理** —— `KnowledgeService.delete_knowledge` 里那套 BM25 / kg_entities /
-  Neo4j 引用清理因此**从未被执行过**（该方法全仓零调用方，等于死代码）；
+* **不做索引清理** —— `KnowledgeService.delete_knowledge` 里那套 BM25 / kg_entities
+  清理因此**从未被执行过**（该方法全仓零调用方，等于死代码）；
 * **不碰 MinIO** ⇒ `extract_to_kb` 把 drive 行**原地**翻成 kb 行时保留的缩略图
   （`ready` + `thumbnails/{id}.jpg`）被删后永久成为孤儿。缩略图自 2026-12-05 起
   第一次真的能生成，这个泄漏从「理论」变成「可达」。
@@ -65,14 +65,13 @@ def _patches(purge):
         patch("app.services.drive_object_gc.purge_minio_keys", purge),
         patch("app.services.base_semantic_cache.bump_kb_version", AsyncMock()),
         patch("app.services.bm25_service._incremental_remove_document", MagicMock()),
-        patch("app.services.neo4j_service.get_neo4j_service", MagicMock()),
     )
 
 
 def _run(row):
     purge = MagicMock(return_value=0)
     db = _fake_db(row)
-    with _patches(purge)[0], _patches(purge)[1], _patches(purge)[2], _patches(purge)[3]:
+    with _patches(purge)[0], _patches(purge)[1], _patches(purge)[2]:
         return db, purge
 
 
@@ -87,7 +86,7 @@ class TestDeleteKnowledgeGuards:
         """drive 行必须被拒绝 —— 不是静默返回 False，更不能删。"""
         db = _fake_db(SimpleNamespace(id=7, storage_mode="drive"))
         purge = MagicMock(return_value=0)
-        with _patches(purge)[0], _patches(purge)[1], _patches(purge)[2], _patches(purge)[3]:
+        with _patches(purge)[0], _patches(purge)[1], _patches(purge)[2]:
             with pytest.raises(ValidationException) as exc:
                 await KnowledgeService(db).delete_knowledge(7)
         assert "drive" in str(exc.value)
@@ -98,7 +97,7 @@ class TestDeleteKnowledgeGuards:
     async def test_missing_row_raises_not_found(self):
         db = _fake_db(None)
         purge = MagicMock(return_value=0)
-        with _patches(purge)[0], _patches(purge)[1], _patches(purge)[2], _patches(purge)[3]:
+        with _patches(purge)[0], _patches(purge)[1], _patches(purge)[2]:
             with pytest.raises(NotFoundException):
                 await KnowledgeService(db).delete_knowledge(999)
         db.delete.assert_not_awaited()
@@ -107,7 +106,7 @@ class TestDeleteKnowledgeGuards:
     async def test_kb_row_is_deleted_and_thumbnail_purged(self):
         db = _fake_db(SimpleNamespace(id=42, storage_mode="kb"))
         purge = MagicMock(return_value=0)
-        with _patches(purge)[0], _patches(purge)[1], _patches(purge)[2], _patches(purge)[3]:
+        with _patches(purge)[0], _patches(purge)[1], _patches(purge)[2]:
             assert await KnowledgeService(db).delete_knowledge(42) is True
         db.delete.assert_awaited_once()
         purge.assert_called_once_with(["thumbnails/42.jpg"])
@@ -117,7 +116,7 @@ class TestDeleteKnowledgeGuards:
         """kb 孪生与网盘源共享同一个 `file_path` 对象 ⇒ 知识删除绝不能 purge 它。"""
         db = _fake_db(SimpleNamespace(id=42, storage_mode="kb", file_path="drive/42/a.pdf"))
         purge = MagicMock(return_value=0)
-        with _patches(purge)[0], _patches(purge)[1], _patches(purge)[2], _patches(purge)[3]:
+        with _patches(purge)[0], _patches(purge)[1], _patches(purge)[2]:
             await KnowledgeService(db).delete_knowledge(42)
         purged = purge.call_args.args[0]
         assert purged == ["thumbnails/42.jpg"]
@@ -128,7 +127,7 @@ class TestDeleteKnowledgeGuards:
         """MinIO 失败只记 warning —— 已成功的 DB 硬删不回滚（与 drive 那条链同一取舍）。"""
         db = _fake_db(SimpleNamespace(id=42, storage_mode="kb"))
         purge = MagicMock(return_value=1)
-        with _patches(purge)[0], _patches(purge)[1], _patches(purge)[2], _patches(purge)[3]:
+        with _patches(purge)[0], _patches(purge)[1], _patches(purge)[2]:
             assert await KnowledgeService(db).delete_knowledge(42) is True
         db.delete.assert_awaited_once()
 

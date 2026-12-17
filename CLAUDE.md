@@ -108,8 +108,8 @@ pm2 托管的 staging 实例缺 `JWT_ACCESS_SECRET` 启动即崩，**无限重�
 
 **没停的（各有生产引用）**：`app`（隧道终点）/ `db` / `minio`（音频·头像·知识库原件）/ `redis` /
 `nginx` / `celery-worker` / `celery-meeting-worker`（会议转写流水线）/
-`sensevoice`（**ASR 回退路径**——GPU 7B 优先、它兜底）/ `neo4j`（实体知识图谱）/ `celery-beat`（定时调度）。
-⇒ 停 `neo4j` / `celery-beat` / `sensevoice` 需主指挥单独拍板（各有功能代价）。
+`sensevoice`（**ASR 回退路径**——GPU 7B 优先、它兜底）/ `celery-beat`（定时调度）。
+⇒ 停 `celery-beat` / `sensevoice` 需主指挥单独拍板（各有功能代价）。
 
 **⚠️ 顺带修掉一个我自己引入的回归**：sensevoice 改成按需加载后，原 healthcheck 判
 `model_loaded` ⇒ **模型常态不加载 ⇒ 容器永远 unhealthy**（`docker ps` 显示 unhealthy，
@@ -400,7 +400,7 @@ reviewer 的 harness 在 `C:\Users\pc\labcairn-g4\`，**都不在 `%TEMP%` 下**
 - **DFT 已彻底移出本仓**（活代码 2026-09-13 即清零；本次只删 `scripts/dft/README.md`）。
   ⚠️ **`E:\dft-service\` 是用户的独立项目，不属本仓，不许删**（含其 `MicroBubble-DFT-Cleanup` 计划任务）；
   ⚠️ **`.dft` 前缀 ≠ DFT 计算**（`DriveFileTable.vue` 的 CSS 类）——grep 会大量假阳性。
-- **`vision-mcp`** 改 compose profile 隔离（默认不启）；**glitchtip 不重建**（主拍结案）。
+- **`vision-mcp`** 改 compose profile 隔离（默认不启）；**glitchtip 已彻底移除**（2026-12-17 主拍：compose 三个文件的 service 定义已删除，容器从未创建）。
 - **`pptx-pages` 缓存 key** `updated_at` → `file_path`（11 处调用点；`updated_at` 被行级改动刷新即全失效，
   实测命中率 **0/295 → 96/295**）。
 - **`ocr_status` 拆出 `done_no_text`**：`done` 从此**全部有可检索文字**（0 例外），
@@ -3201,21 +3201,11 @@ import blocker 屏蔽它再全扫 import，若把**被屏蔽模块自身**也算
   停容器用 `docker compose stop vision-mcp` (**只 stop 不 rm/down**), 停后其余 13 个服务
   uptime 未变、`/health` 经 nginx 端到端 200 (类 20.213)。
   处置说明另见 `docker-compose.yml` 该 service 块内的中文注释。
-- **glitchtip 不重建 (2026-10-09 主拍结案)**: 原记 "glitchtip + vision-mcp 重启前即 unhealthy;
-  `2ab45943b910_`/`737c1a285543_` 前缀两个老改名容器与 `microbubble-agent-glitchtip-1`
-  Exited 4 周残留并存" —— 2026-10-09 实测 `docker ps -a` 全量 15 个容器, **这三个容器均已不存在**
-  (既非 Exited 也非残留, 是彻底没了)。**主指挥拍板: 不重建 glitchtip**, 该条就此结案。
-  `docker-compose.yml` 里的 glitchtip service 定义**原样保留**(不删, 避免日后要重建时从头写;
-  类 20.215"实验块逐字段圈界"的镜像), 但**主指挥不重建 = 现状即终态**。
-  ⚠️ **准确描述**: 该 service 挂在 compose **默认 profile** 上(`image: glitchtip/glitchtip:6.2.2`,
-  `container_name: microbubble-agent-glitchtip-1`), 即 `docker compose config --services`
-  **仍会列出 glitchtip** —— 它只是**从未被 `up` 过**, 所以 `docker ps -a` 里没有容器。
-  这与 vision-mcp 的 `profiles: ["vision"]` 隔离**不是一回事**: vision-mcp 是被 profile
-  显式排除出默认启动集, glitchtip 则是"定义在、默认也参与解析、但没人起它"。
-  **不要**给 glitchtip 加 profile(那等于替主指挥做了"要不要隔离"的决定);
-  **只要不执行 `docker compose up glitchtip` 就不会有任何影响**。验: `docker ps -a | grep
-  glitchtip` 应无输出。
-
+- **glitchtip 已彻底移除 (2026-12-17 主拍)**: compose 三个文件
+  (`docker-compose.yml` / `docker-compose.dev.yml` / `docker-compose.test.yml`) 里的
+  glitchtip service 定义已全部删除，`docker compose config --services` 不再列出，
+  `docker ps -a` 也从未有过该容器。历史：2026-10-09 曾决定「不重建但保留定义」；
+  2026-12-17 主指挥改为「连定义一并删除」。Sentry SDK 接入与 DSN 上报保留不变。
 
 ---
 

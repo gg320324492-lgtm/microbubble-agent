@@ -185,7 +185,6 @@ def test_no_bare_latest_anywhere():
         "nginx",                        # 无 tag = 隐式 latest
         "minio/minio",
         "ollama/ollama:latest",
-        "neo4j:5-community",
         "node:20-alpine",
         "nvidia/cuda:12.1-runtime-ubuntu22.04",
     ],
@@ -207,7 +206,6 @@ def test_is_pinned_rejects_floating(ref):
         "redis:7.4.9-alpine",
         "nginx:1.31.2-alpine",
         "node:20.19.6-alpine",
-        "neo4j:5.26.27-community",
         "nvidia/cuda:12.1.1-runtime-ubuntu22.04",
         "ollama/ollama:0.31.1",
         "minio/minio:RELEASE.2025-09-07T16-13-09Z",

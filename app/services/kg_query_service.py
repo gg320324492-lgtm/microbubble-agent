@@ -1,6 +1,6 @@
-"""知识图谱 Cypher 查询封装 (Phase 9 batch 1, W85 B-1)
+"""知识图谱查询封装（Cypher 风格, Phase 9 batch 1, W85 B-1）
 
-提供路径查询、邻居节点、子图钻取 3 类 Cypher 风格查询封装。
+提供路径查询、邻居节点、子图钻取 3 类查询封装（底层 PostgreSQL）。
 沿用 ``KnowledgeGraphService`` 的 BFS + 关系表语义，但提供更细粒度的 API。
 
 设计要点 (派工 v6 §1.2 + W83 B-1 fail-degraded-allow 实战):
@@ -8,7 +8,7 @@
 2. **error handling**: 数据库异常统一 RuntimeError 上抛，路由层捕获转 4xx
 3. **rate limiting**: 由调用方 ``@rate_limit`` 装饰器接管，本服务不重复限流
 4. **Cypher 风格命名**: ``query_paths`` / ``query_neighbors`` / ``query_subgraph``
-   与图数据库 Neo4j API 对齐，未来可直接替换底层实现 (不破坏前端契约)
+   保持前端契约稳定；底层实现为 PostgreSQL 关系表，不绑定任何外部图数据库。
 """
 
 import logging

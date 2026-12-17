@@ -107,7 +107,7 @@ fi
 log ""
 log "--- [3/3] local image scan (microbubble* + 钉死的 base image) ---"
 mapfile -t IMAGES < <(docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null \
-    | grep -E '^(microbubble|nginx|redis|postgres|neo4j|python|node)' | grep -v '<none>' | sort -u)
+    | grep -E '^(microbubble|nginx|redis|postgres|python|node)' | grep -v '<none>' | sort -u)
 
 if [ "${#IMAGES[@]}" -eq 0 ]; then
     log "[SKIP] 本地无可扫镜像"

@@ -182,8 +182,9 @@ jobs:
           # 2026-10-02 S3.8 修复两处**静默失败** (run 37013474583 实测, 门禁红但根因不可见):
           #
           #   (1) 容器名不存在: 本行原为 `docker exec ... app-test`, 但 docker-compose.test.yml
-          #       的 app-test / redis-test 都**没有** container_name (只有 glitchtip 和
-          #       pg-exporter-test 有), compose 按 "<project>-<service>-1" 命名, project 取自
+          #       的 app-test / redis-test 都**没有** container_name (当时只有 glitchtip 和
+          #       pg-exporter-test 有；glitchtip 定义已于 2026-12-17 删除), compose 按
+          #       "<project>-<service>-1" 命名, project 取自
           #       仓库目录名 → CI 真实容器名是 `microbubble-agent-app-test-1`, 日志 step 7 实测:
           #           Container microbubble-agent-app-test-1  Started
           #           ✓ app /health OK (attempt 6/90)
@@ -601,7 +602,8 @@ jobs:
           #   tail 的退出码 (恒 0) —— 与 S3.8 记录的第 (2) 类静默失败同型。
           #
           #   根因: docker-compose.test.yml 里 app-test **没有** container_name
-          #   (只有 glitchtip / pg-exporter-test 有), compose 按
+          #   (当时只有 glitchtip / pg-exporter-test 有；glitchtip 已于 2026-12-17 删除，
+          #    现只有 pg-exporter-test), compose 按
           #   "<project>-<service>-1" 命名, project 取自仓库目录名 → CI 真实容器名
           #   是 microbubble-agent-app-test-1。写死 `app-test` 恒失败。
           #   ⚠️ 修法**不**是硬编码那个名字 —— project name 会随目录名/环境变 (类 20.158 同型

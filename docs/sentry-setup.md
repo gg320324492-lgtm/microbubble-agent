@@ -1,5 +1,10 @@
 # GlitchTip + Sentry 接入与装机
 
+> ⚠️ **2026-12-17 处置**：GlitchTip 的 compose 服务定义已从 `docker-compose.yml` /
+> `docker-compose.dev.yml` / `docker-compose.test.yml` 全部删除，且该容器从未被创建过。
+> 本文的 GlitchTip 装机部分是**历史留档**，不要再按它启动 GlitchTip；
+> Sentry SDK（后端/前端 DSN 上报）仍保留，相关配置说明仍有效。
+>
 > W87-B-1 只接入基础设施；当前默认关闭，尚未连接生产 GlitchTip。W87-X-2 再处理 `deploy-auto.sh`、域名/TLS 与生产密钥注入。
 >
 > 2026-09-13 现状核验：DSN 未设置时，Vite 会把 `Sentry.init` 整块 tree-shaking 掉——生产 dist 中搜不到 release 字面量（`microbubble-agent-web@`）与 `ignoreErrors`，即线上实际不含任何 Sentry 代码。这是守卫设计的预期行为，不是接线遗漏。另：控制台偶现的 `Uncaught TypeError: Cannot read properties of undefined (reading 'startTime')`（堆栈全在 `VM*` 匿名脚本）来自 Chrome DevTools 注入页面的自带 web-vitals 采集副本（上游 bug [GoogleChrome/web-vitals#792](https://github.com/GoogleChrome/web-vitals/issues/792)，DevTools 打开 + SPA 软导航触发），与本项目代码和本集成均无关，勿再归因于此。

@@ -77,7 +77,6 @@ tests/rag/test_qa_bench_temporal_recency.py
 tests/rag/test_rag_intent_e2e.py
 tests/rag/test_wp7_observability_persist.py
 tests/request_context/test_middleware_e2e.py
-tests/sentry/test_glitchtip_dockerfile_pinning.py
 tests/test_backup_to_aliyun_oss.py
 tests/test_baseline_audit.py
 tests/test_billing_payment_mock_e2e.py

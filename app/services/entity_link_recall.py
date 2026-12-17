@@ -2,22 +2,13 @@
 
 ## 定位
 
-在 HybridRetriever 已有 4 路 (vector / bm25 / tsvector / graph) 之外，补一路
-**实体链召回**: query → 实体抽取 → kg_entities pgvector cosine 匹配 →
+在 HybridRetriever 的召回链路中提供**实体链召回**：
+query → 实体抽取 → `kg_entities` pgvector cosine 匹配 →
 实体共现网络 1 跳扩散 → 关联 knowledge_id 集合 → 知识条目。
 
-与已有 `_graph_search` (Neo4j 路) 的区别:
-
-| 维度 | `_graph_search` (已有) | `entity_link_recall` (PR8 新增) |
-|------|----------------------|--------------------------------|
-| 后端 | Neo4j (外部服务, `_get_driver()` 为 None 时整路返空) | **PostgreSQL kg_entities** (无外部依赖) |
-| 匹配 | `neo4j.search_entities(keyword)` 关键词 | **pgvector cosine** (语义) + 精确名 |
-| 扩散 | Neo4j `get_neighbors(hops=1)` | **entity_co_occurrence** 1 跳 |
-| 打分 | 固定 0.7 | **cosine 距离衰减 + 共现权重** |
-| 降级 | Neo4j 挂 → 整路 0 结果 | PG 内置, Neo4j 无关 |
-
-**0 production code 双门控守恒**: 本模块为**纯新增文件**, 不改 `_graph_search`,
-不改 `retrieve` / `_retrieve_impl`, 不改 4 路权重默认 (件 4a `^[+-]def` = 0)。
+2026-12-17: 本模块同时是 `HybridRetriever._graph_search` 的实现，
+后端统一为 **PostgreSQL `kg_entities` + `entity_co_occurrence`**（无外部图数据库依赖）。
+`_graph_search` 仍保留该方法名与 `retrieval_method="graph"` 契约。
 
 ## 门禁 (plan §2 PR8)
 
@@ -435,5 +426,5 @@ class EntityLinkRecall:
 
 
 def get_entity_link_recall(db: Any) -> EntityLinkRecall:
-    """工厂函数 — 与 get_hybrid_retriever / get_graph_retriever 命名一致"""
+    """工厂函数 — 与 get_hybrid_retriever 命名一致"""
     return EntityLinkRecall(db)

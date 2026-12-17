@@ -28,7 +28,6 @@ services:
     restart: unless-stopped
     extra_hosts:
       - "host.docker.internal:host-gateway"
-
   # 主应用
   app:
     build: .
@@ -51,9 +50,6 @@ services:
       # 国内网络每次懒加载空耗 10-30s 且与 torch 构建叠加冻结事件循环
       - HF_HUB_OFFLINE=1
       - TRANSFORMERS_OFFLINE=1
-      - NEO4J_URI=bolt://neo4j:7687
-      - NEO4J_USER=neo4j
-      - NEO4J_PASSWORD=microbubble2024
       - EMBEDDING_MODEL_NAME=${EMBEDDING_MODEL_NAME:-Qwen/Qwen3-Embedding-0.6B}
       - EMBEDDING_DEVICE=${EMBEDDING_DEVICE:-auto}
       - EMBEDDING_BATCH_SIZE=${EMBEDDING_BATCH_SIZE:-64}
@@ -95,7 +91,6 @@ services:
     # 2026-09-04 重启事故: app 无 restart 策略, 重启后 Exited(255) 永不拉起,
     # nginx 因 upstream 消失崩溃循环 (类 20.154 盲点扩展)
     restart: unless-stopped
-
   # PostgreSQL数据库
   db:
     build:
@@ -114,7 +109,6 @@ services:
       retries: 5
     mem_limit: 512m
     restart: unless-stopped
-
   # Redis缓存
   redis:
     # base image pinned on 2026-07-29 for CVE tracking (W86-C-1 Trivy)
@@ -128,29 +122,6 @@ services:
       retries: 5
     mem_limit: 256m
     restart: unless-stopped
-
-  # Neo4j 图数据库（知识图谱）
-  neo4j:
-    # base image pinned on 2026-07-29 for CVE tracking (W86-C-1 Trivy)
-    image: neo4j:5.26.27-community
-    ports:
-      - "7474:7474"   # Web UI
-      - "7687:7687"   # Bolt 协议
-    volumes:
-      - ./data/neo4j/data:/data
-      - ./data/neo4j/logs:/logs
-    environment:
-      - NEO4J_AUTH=neo4j/microbubble2024
-      - NEO4J_server_memory_heap_max__size=512m
-      - NEO4J_server_memory_pagecache_size=256m
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    mem_limit: 1g
-    restart: unless-stopped
-
   # MinIO对象存储
   minio:
     # base image pinned on 2026-07-29 for CVE tracking (W86-C-1 Trivy)
@@ -174,7 +145,6 @@ services:
       retries: 3
     mem_limit: 256m
     restart: unless-stopped
-
   # ⚠️ Whisper 退役 (2026-06-30 ASR 迁移到 SenseVoice)
   # 保留 Dockerfile.whisper / whisper_entrypoint.sh / whisper_server.py 作为紧急回滚路径
   # 启动回滚: docker compose up -d whisper (前提: GPU 显存充足 8 GB)
@@ -204,7 +174,6 @@ services:
   #             capabilities: [gpu]
   #   mem_limit: 4g
   #   restart: unless-stopped
-
   # 2026-07-13 #P1: Ollama 服务 (本地 LLM, fast/balanced/deep 三档模式都用)
   # - fast/balanced: qwen3:8b (默认)
   # - deep: qwen3:8b (统一 qwen 模型, deepseek 已移除)
@@ -251,7 +220,6 @@ services:
     # 2026-09-09: chat 收敛单模型 qwen3:14b (9.3GB 权重, GPU 常驻 14GB + 32k KV 需 host 内存余量), 8g→16g
     mem_limit: 16g
     restart: unless-stopped
-
   # 2026-06-30 ASR 迁移: SenseVoice 服务 (唯一 ASR 后端, 单模型策略)
   # 内存占用 ~1 GB (vs Whisper 8 GB), RTF 0.001 (1000× real-time)
   # 长音频自动 chunked (60s × N, cache={}) 避免 OOM
@@ -313,7 +281,6 @@ services:
       timeout: 25s
       retries: 3
       start_period: 120s
-
   # Celery Worker (异步任务)
   celery-worker:
     build: .
@@ -342,9 +309,6 @@ services:
       # 国内网络每次懒加载空耗 10-30s 且与 torch 构建叠加冻结事件循环
       - HF_HUB_OFFLINE=1
       - TRANSFORMERS_OFFLINE=1
-      - NEO4J_URI=bolt://neo4j:7687
-      - NEO4J_USER=neo4j
-      - NEO4J_PASSWORD=microbubble2024
       - EMBEDDING_MODEL_NAME=${EMBEDDING_MODEL_NAME:-Qwen/Qwen3-Embedding-0.6B}
       - EMBEDDING_DEVICE=${EMBEDDING_DEVICE:-auto}
       - EMBEDDING_BATCH_SIZE=${EMBEDDING_BATCH_SIZE:-64}
@@ -380,7 +344,6 @@ services:
       start_period: 30s
     # 2026-08-17 #Step1: unless-stopped → always (类 20.154 实战: exit 0 不自启)
     restart: always
-
   # 2026-08-04 Batch D-1: 会议处理独立 worker, 只消费 meeting-processing 队列
   # 避免 35min 会议后处理阻塞默认 worker 184s (会议 242 实测).
   celery-meeting-worker:
@@ -423,7 +386,6 @@ services:
       start_period: 30s
     # 2026-08-17 #Step1: unless-stopped → always (类 20.154 实战)
     restart: always
-
   # Celery Beat (定时任务)
   celery-beat:
     build: .
@@ -454,7 +416,6 @@ services:
       retries: 3
       start_period: 30s
     restart: unless-stopped
-
   # Vision MCP Server
   #
   # ⚠️ 2026-10-09 改为 profile 隔离 —— 默认 `docker compose up -d` **不再启动**本服务。
@@ -511,43 +472,6 @@ services:
       retries: 3
       start_period: 15s
     restart: unless-stopped
-
-  # 2026-07-29 W87-B-1: GlitchTip all-in-one error tracking (default SDK reporting remains off)
-  # Docker Hub current stable semantic tag verified and pinned; never follow latest/major-only.
-  # The dedicated "glitchtip" database must exist before first start; see docs/sentry-setup.md.
-  glitchtip:
-    image: glitchtip/glitchtip:6.2.2
-    container_name: microbubble-agent-glitchtip-1
-    environment:
-      DATABASE_URL: "postgresql://postgres:${POSTGRES_PASSWORD:?set_POSTGRES_PASSWORD_in_dot_env}@db:5432/glitchtip"
-      VALKEY_URL: "redis://redis:6379/1"
-      SECRET_KEY: "${GLITCHTIP_SECRET_KEY:-please-change-me-in-prod}"
-      PORT: "8000"
-      GLITCHTIP_DOMAIN: "${GLITCHTIP_DOMAIN:-https://glitchtip.example.com}"
-      EMAIL_ENABLED: "False"
-      SERVER_ROLE: "all_in_one"
-    ports:
-      # app 已占 127.0.0.1:8000；保持 GlitchTip host port 8000 但用独立 loopback IP。
-      - "127.0.0.2:8000:8000"
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - default
-    # 2026-08-17 #Step1: 加 mem_limit (Django + Postgres + Redis 估算 ~500M)
-    mem_limit: 1g
-    # 2026-09-12 修 unhealthy: glitchtip 镜像无 wget (原命令 exit 127 恒失败), 而其
-    # /_health/ 端点实测 200 正常。改用镜像自带 python urllib 探测 (容器内已实测 exit=0)
-    healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/_health/', timeout=5)\" || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-    restart: unless-stopped
-
   # 2026-07-29 W86-F-1: pg_exporter — PostgreSQL Prometheus 暴露
   # 多租户慢查询监控入口 (pg_stat_database / pg_stat_user_tables / pg_stat_statements)
   # image 钉死 tag v0.15.0 (latest 不跟, 避免主指挥据实上报不可控)
@@ -568,7 +492,6 @@ services:
     # 2026-08-17 #Step1: 加 mem_limit (Go prometheus exporter 估算 ~64M)
     mem_limit: 128m
     restart: unless-stopped
-
   # === LangFuse — 开源 LLM 可观测平台 (2026-07-31 Hybrid RAG Stack) ===
   # 2026-07-31 RAG-FW-DEPLOY 修复: DATABASE_URL 指向独立 langfuse 库 (P3005 非空库拒绝),
   # host 端口 3000 → 3001 (3000 被 web vite dev server 占用)

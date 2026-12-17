@@ -39,7 +39,7 @@
 * ``knowledge_polling_service.process_pending_knowledge`` —— beat ``process-pending-knowledge``
   （薄适配层，转调 ``run_pending_batch``，**不再有自己的实现**）
 * ``knowledge_service._run_analyze_and_embed`` —— 上传/自动拓展后立即处理，核心步骤同样转调
-  ``ingest_one``，只保留它自己的下游步骤（Neo4j / 多模态 / inline 后重刷索引）
+  ``ingest_one``，只保留它自己的下游步骤（多模态 / inline 后重刷索引）
 
 ## 不要做的事
 
@@ -684,7 +684,7 @@ async def _post_ingest(db: AsyncSession, knowledge_id: int) -> None:
     """终态为 done 之后的下游步骤（关联 / 实体 / kg_entities）。
 
     全部 best-effort：这些是**派生产物**，失败不能让一条已经合格的行变成 failed
-    （否则一次 Neo4j 抖动就会把入库判死）。
+    （下游派生步骤失败只记 warning）。
     """
     try:
         from app.services.knowledge_graph_service import KnowledgeGraphService

@@ -95,7 +95,7 @@ async def resync_content_indexes(
 # 顶层 try/except + 终态兜底。
 #
 # 2026-12-05：**入库步骤本身已移交给唯一管线**（``rag_auto_ingest_service.ingest_one``）。
-# 本函数现在只负责「上传后才需要的下游动作」：Neo4j 图谱、多模态提取与 inline、
+# 本函数现在只负责「上传后才需要的下游动作」：多模态提取与 inline、
 # inline 后重刷索引。原来自实现的 embedding/chunk/tsvector/BM25/LLM 五步已删除 ——
 # 它与 polling / rag_auto_ingest 抢同一批行，谁先标 done 另外两条就再也看不到它。
 # ============================================================
@@ -202,19 +202,6 @@ async def _run_analyze_and_embed(
     # （``rag_auto_ingest_service._post_ingest``）：它们必须在「行推进到 done」之后
     # 才发生，而 done 的判定现在只有管线一个来源。原先本函数自己再跑一遍会
     # 重复调 LLM、重复写实体表（同一次入库两份派生产物）。
-
-    # Step 6: Neo4j 知识图谱构建（独立容错）
-    try:
-        from app.services.knowledge_graph_builder import get_kg_builder
-        kg_builder = get_kg_builder()
-        result = await kg_builder.build_graph_for_knowledge(knowledge_id, title, content)
-        if result["entities_created"] > 0:
-            logger.info(
-                f"Neo4j 图谱构建完成(knowledge_id={knowledge_id}): "
-                f"{result['entities_created']} 实体, {result['relations_created']} 关系"
-            )
-    except Exception as e:
-        logger.warning(f"Neo4j 图谱构建失败(knowledge_id={knowledge_id}): {e}")
 
     # Step 7: 多模态提取（图片 OCR / 公式 / 表格） — Phase 7
     # 仅当文件是 PDF/PPTX 且有 file_path 时触发
@@ -729,7 +716,6 @@ class KnowledgeService:
         2026-09-01 索引一致性: 硬删除时同步清理各检索索引 (全部 best-effort):
         - BM25 增量索引 remove
         - kg_entities 行 (knowledge_id == id)
-        - Neo4j 实体 knowledge_ids 数组清引用
         (knowledge_chunks 由 FK ON DELETE CASCADE 自动清理)
 
         2026-12-05 修两处。此前 `DELETE /knowledge/{id}` 端点**绕过本方法**直接
@@ -800,12 +786,6 @@ class KnowledgeService:
                 logger.info(f"kg_entities 清理(knowledge_id={knowledge_id}): {result.rowcount} 行")
         except Exception as e:
             logger.warning(f"kg_entities 清理失败(knowledge_id={knowledge_id}): {e}")
-
-        try:
-            from app.services.neo4j_service import get_neo4j_service
-            get_neo4j_service().remove_knowledge_ref(knowledge_id)
-        except Exception as e:
-            logger.warning(f"Neo4j 引用清理失败(knowledge_id={knowledge_id}): {e}")
 
         return True
 

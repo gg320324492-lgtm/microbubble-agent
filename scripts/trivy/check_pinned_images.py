@@ -18,7 +18,6 @@ W86 第 1 批 D-1 (锚点范式 320 → 321 预期) — pre-commit Hook 2: Docke
     - `FROM python:3.11-slim-bookworm` (含具体次版本 3.11)
     - `FROM postgres:16-alpine`     (含具体次版本 16)
     - `FROM nvidia/cuda:12.1-runtime-ubuntu22.04` (含具体次版本 12.1)
-    - `image: neo4j:5-community`    (含具体 major 5)
     - `image: redis:7-alpine`       (含具体 major 7)
     - `image: pgvector/pgvector:0.5.1-pg16` (含具体次版本 0.5.1 + pg16)
 

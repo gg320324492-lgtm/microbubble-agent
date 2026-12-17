@@ -2,6 +2,8 @@
 
 > 项目重要变更记录 — 当前会话摘要。
 
+> **2026-12-17 订正**：`neo4j` 已从 compose / 依赖 / 代码中彻底移除，Agent 图谱与 RAG graph 路统一走 PostgreSQL `kg_entities` / `entity_link_recall`；`ollama` / `langfuse` 容器与镜像也已删除（compose 定义仍保留）。下方 2026-10-26 条目为历史快照。
+
 ## [2026-10-26] 停用三个无生产引用的容器 + 修掉 sensevoice healthcheck 判据
 
 - **停用**：`ollama`（516 MiB，`.env` 的 `LLM_BACKEND=openai_compat` ⇒ ollama 后端路径不激活）、

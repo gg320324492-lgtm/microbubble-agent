@@ -997,8 +997,8 @@ async def delete_knowledge(
 
     2026-12-05：此前这里直接 `db.delete(knowledge)` —— 既不校验 `storage_mode`
     （一条网盘文件行能被这个端点硬删：kb 孪生行变成 404 死链、MinIO 对象永久泄漏），
-    也不做 `KnowledgeService.delete_knowledge` 里那套索引清理（BM25 / kg_entities /
-    Neo4j 引用全部残留）。该 service 方法此前**零调用方**，等于死代码。
+    也不做 `KnowledgeService.delete_knowledge` 里那套索引清理（BM25 / kg_entities
+    全部残留）。该 service 方法此前**零调用方**，等于死代码。
     ⇒ 现在端点只做转发，守卫与清理全部收拢在 service 里（单点）。
     网盘文件请走 `DELETE /drive/files/{id}`（软删）+ `permanent-delete`（硬删）。
     """

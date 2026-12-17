@@ -4,7 +4,6 @@ services:
   nginx:
     profiles:
       - disabled
-
   app:
     build: .
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
@@ -22,7 +21,6 @@ services:
       redis:
         condition: service_healthy
     restart: unless-stopped
-
   db:
     image: postgres:16-alpine
     volumes:
@@ -37,7 +35,6 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
-
   redis:
     image: redis:7-alpine
     volumes:
@@ -48,7 +45,6 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
-
   minio:
     image: minio/minio
     volumes:
@@ -58,11 +54,9 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?set MINIO_SECRET_KEY in .env}
     command: server /data --console-address ":9001"
     restart: unless-stopped
-
   whisper:
     profiles:
       - disabled
-
   celery-worker:
     build: .
     command: celery -A app.core.celery worker --loglevel=info
@@ -76,7 +70,6 @@ services:
       - db
       - redis
     restart: unless-stopped
-
   celery-beat:
     build: .
     command: celery -A app.core.celery beat --loglevel=info
@@ -88,36 +81,6 @@ services:
       - db
       - redis
     restart: unless-stopped
-
-  # 2026-07-29 W87-B-1: GlitchTip all-in-one; host port 8001 avoids production 8000.
-  # 2026-08-05 W-N-GLITCH-IMPL +1: 加 aliases [db, redis] 让 glitchtip 容器在 default network
-  #   漏 attach 时仍能通过 service_name 解析主机名 (类 20.140 沉淀补强).
-  #   up 后必须 docker network inspect 验证 attach 成功 (W-N-GLITCH +1 沉淀).
-  glitchtip:
-    image: glitchtip/glitchtip:6.2.2
-    container_name: microbubble-agent-glitchtip-dev-1
-    environment:
-      DATABASE_URL: "postgresql://postgres:${POSTGRES_PASSWORD:?set_POSTGRES_PASSWORD_in_dot_env}@db:5432/glitchtip"
-      VALKEY_URL: "redis://redis:6379/1"
-      SECRET_KEY: "${GLITCHTIP_SECRET_KEY:-dev-glitchtip-change-me}"
-      PORT: "8000"
-      GLITCHTIP_DOMAIN: "${GLITCHTIP_DOMAIN:-http://localhost:8001}"
-      EMAIL_ENABLED: "False"
-      SERVER_ROLE: "all_in_one"
-    ports:
-      - "8001:8000"
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      default:
-        aliases:
-          - db
-          - redis
-    restart: unless-stopped
-
   # 2026-07-29 W86-F-1: pg_exporter — PostgreSQL Prometheus 暴露
   # image 钉死 tag v0.15.0 (latest 不跟, 避免主指挥据实上报不可控)
   # DATA_SOURCE_NAME 走环境变量, 不在 compose 明文写密码

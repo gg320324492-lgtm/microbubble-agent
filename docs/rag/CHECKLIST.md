@@ -86,7 +86,7 @@ PR8 知识图谱深度联动实施沉淀（CLAUDE.md 严禁改铁律，故单独
 - [ ] 必复用 PR1 `truncate_for_embedding`: case 11 断言 + **禁止硬编码 `[:6000]`** (plan §1.1 缺口 1 根因)
 - [ ] 实体漂移防护: **抽取侧与召回侧必调同一 `normalize_entity_name`** (case 22 断言); 否则 `" 气泡 "` 写入 `"气泡"` 但查 `" 气泡 "` 查不到
 - [ ] 0 新增 LLM 调用: 复用 Step 5 三元组产物 + `_infer_entity_type` 确定性 predicate 关键词映射 (召回延迟预算)
-- [ ] 缺口消化: 缺口 9 (图谱深度联动) —— 第 5 路 PG 内置, 补齐 `_graph_search` Neo4j 单点依赖短板
+- [x] 缺口消化: 缺口 9 (图谱深度联动) —— 2026-12-17 起 graph 路与第 5 路统一走 PG 内置实体链
 - [ ] commit message 锚点范式: 全 commit 带 `[PR8 W94 +N]` 前缀 + Co-Authored-By: Claude Fable 5
 - [ ] **类 20 #33/#35 派工 brief 错配 3 处据实上报** (§12.3.4 拦截不擅自改): kg_entity ORM 已有 (互补非替代) + 实体抽取钩子已存在 (改走 Step 5b) + `_graph_search` 已存在 (改走第 5 路)
 - [ ] **锚点合并据实**: 模板 21 commits (+0..+20), 实测 17 —— +8/+9/+10/+11 四项全落在 +7 的 22 case 内, **不为凑模板拆无意义 commit** (v11 新增 3: 验证型 0 增量不凑 +1)

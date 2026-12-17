@@ -34,17 +34,37 @@ class ExploreKnowledgeGraphOutput(BaseModel):
     output_model=ExploreKnowledgeGraphOutput,
 )
 async def explore_knowledge_graph(input: ExploreKnowledgeGraphInput, ctx: ToolContext) -> dict:
-    """知识图谱多跳遍历（Neo4j）"""
-    from app.services.graph_retriever import get_graph_retriever
+    """知识图谱查询（PostgreSQL knowledge_entities + entity_co_occurrence）
 
-    graph = get_graph_retriever()
-    result = await graph.multi_hop_retrieve(
-        entity_name=input.entity_name,
-        hops=min(input.hops, 3),
+    2026-12-17: 图谱链路统一到 PostgreSQL：
+    - knowledge_entities 存 SPO 三元组（2126 行）
+    - entity_co_occurrence 存共现边（5874 行）
+    - hops 只用于扩大返回规模；PG 实现提供 1 跳共现邻域。
+    """
+    from app.services.entity_service import EntityService
+
+    svc = EntityService(ctx.db)
+    found = await svc.search_entities(
+        keyword=input.entity_name,
+        page=1,
+        page_size=5,
+    )
+    items = found.get("items") or []
+    if not items:
+        return {
+            "status": "success",
+            "entity": input.entity_name,
+            "nodes": [],
+            "edges": [],
+        }
+
+    graph = await svc.get_entity_graph(
+        entity_id=items[0]["id"],
+        limit=min(100, max(20, input.hops * 25)),
     )
     return {
         "status": "success",
         "entity": input.entity_name,
-        "nodes": result.get("nodes", []),
-        "edges": result.get("edges", []),
+        "nodes": graph.get("nodes", []),
+        "edges": graph.get("edges", []),
     }

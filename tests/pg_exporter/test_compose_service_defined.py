@@ -172,7 +172,7 @@ def test_only_added_pg_exporter_service():
     """
     # 文档守卫: 列出应被保护的 service (compose 文件已有, 不应被本任务改动)
     protected_services = {
-        "production": ["nginx", "app", "db", "redis", "neo4j", "minio", "celery-worker", "celery-beat", "vision-mcp", "ollama", "sensevoice"],
+        "production": ["nginx", "app", "db", "redis", "minio", "celery-worker", "celery-beat", "vision-mcp", "ollama", "sensevoice"],
         "dev": ["app", "db", "redis", "minio", "celery-worker", "celery-beat"],
         "test": ["pg-test", "redis-test", "minio-test", "app-test"],
     }

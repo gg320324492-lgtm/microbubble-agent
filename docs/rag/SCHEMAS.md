@@ -251,7 +251,7 @@ ENTITY_MATCH_MAX_DISTANCE: float = 0.65   # cosine 距离上限 (独立语义, �
 | `KnowledgeEntity` | `knowledge_entities` | **SPO 三元组** (关系断言) | 无 (lifespan create_all) | **0 改** |
 | `EntityCoOccurrence` | `entity_co_occurrence` | 共现网络 | 无 (lifespan create_all) | **0 改** |
 | `KGEntity` (PR8) | `kg_entities` | **扁平命名实体** | **091** | 新增 |
-| `HybridRetriever._graph_search` | Neo4j | 图谱路 (driver None 时返空) | — | **0 改** |
+| `HybridRetriever._graph_search` | PostgreSQL kg_entities | 图谱路（2026-12-17 从 Neo4j 迁入，复用 entity_link_recall） | — | 已改 |
 | `retrieve_with_entity_link` (PR8) | PostgreSQL kg_entities | **第 5 路** (无外部依赖) | — | 模块级新增 |
 
 - **约束**: HNSW 创建必须 `CREATE INDEX CONCURRENTLY` 防阻塞 (RISKS §R4, 离线窗口 ≤ 120s); 091 沿用 089 `DO $$ BEGIN IF NOT EXISTS (pg_indexes) ... EXECUTE 'CREATE INDEX CONCURRENTLY' ...` 探测二段式; `embedding` 维度 1024 与 `KnowledgeEntity.embedding` / PR1 baseline 强制一致; 实体文本必过 PR1 `truncate_for_embedding` (禁止另起硬截, 缺口 1 根因); **抽取侧与召回侧必调同一 `normalize_entity_name`** (否则 `" 气泡 "` 写入 `"气泡"` 但查 `" 气泡 "` 查不到 → 召回漂移); Step 5b 钩子必排在 Step 5 之后 (依赖其 SPO 产物); `_infer_entity_type` 确定性映射 **0 LLM 调用** (召回延迟预算)

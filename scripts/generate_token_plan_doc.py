@@ -160,7 +160,7 @@ metrics = [
     ('pytest 测试', '8+ 套件 / 多个用例'),
     ('Vitest 测试', '492+ 个用例'),
     ('qa-bench 题库', '910 题（含 535 题 7 维评分体系）'),
-    ('Docker 服务', '9 个（app / db / redis / minio / neo4j / whisper / vision-mcp / celery-worker / celery-beat）'),
+    ('Docker 服务', '8 个（app / db / redis / minio / whisper / vision-mcp / celery-worker / celery-beat）'),
     ('@tool 装饰器工具', '34 个（任务 5 / 会议 7 / 项目 3 / 成员 2 / 知识 9 / 公式 1 / 假设 1 / 记忆 3 / 搜索 1 / 个性化 2 / 反馈 1）'),
     ('Rich Block 组件', '12 类（meeting / task_list / knowledge_ref / member / formula / hypothesis / project / transcript / chart / 2 兜底）'),
     ('CSS 主题', '6 套（3 主色 × 2 明暗）'),

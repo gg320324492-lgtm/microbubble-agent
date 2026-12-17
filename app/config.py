@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     APP_DEBUG: bool = True
     SECRET_KEY: str = ""
 
-    # W87-B-1: GlitchTip / Sentry 错误监控，默认关闭；仅显式注入 DSN 才上报
+    # W87-B-1: Sentry 错误监控，默认关闭；仅显式注入 DSN 才上报
     SENTRY_DSN: str | None = None
 
     # 数据库

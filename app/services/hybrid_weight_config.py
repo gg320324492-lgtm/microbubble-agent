@@ -94,7 +94,7 @@ class HybridWeights:
       |---|---|---|---|
       | `vector` | 0.4 | `knowledge.embedding` (pgvector HNSW) | 文档级语义（第 1 路） |
       | `bm25` | 0.3 | `rank_bm25` + jieba 分词 | 关键词（第 2 路） |
-      | `graph` | 0.1 | 知识图谱实体链 (Neo4j) | 第 3 路；候选池通常很小（实测常仅数条） |
+      | `graph` | 0.1 | 知识图谱实体链 (PostgreSQL kg_entities) | 第 3 路；候选池通常很小（实测常仅数条） |
       | `chunk` | 0.2 | `knowledge_chunks.chunk_embedding` | chunk 级向量，第 4 路 (WP1.7) |
       | `meetings` | **0.8** | `meeting_chunks` | 第 5 路，权重最高（会议转录量大） |
       | `drive` | **0.7** | `knowledge_chunks` 的 drive 语料域 (`storage_mode='drive'`) | 第 6 路 |

@@ -768,62 +768,19 @@ class HybridRetriever:
     async def _graph_search(
         self, query: str, top_k: int
     ) -> List[dict]:
-        """图谱检索 — 从查询中提取实体关键词，在 Neo4j 中搜索关联知识"""
+        """图谱检索 — 走 PostgreSQL 实体链（kg_entities + entity_co_occurrence）
+
+        2026-12-17: 本路复用 entity_link_recall 的 PG 实现，
+        保持既有 `graph` 路径名与合并逻辑不变。
+        """
         try:
-            from app.services.neo4j_service import get_neo4j_service
-            from app.models.knowledge import Knowledge
-            from sqlalchemy import select
+            from app.services.entity_link_recall import get_entity_link_recall
 
-            neo4j = get_neo4j_service()
-
-            # 从查询中提取关键词（简单分词）
-            from app.services.bm25_service import BM25Service
-            tokenizer = BM25Service()
-            keywords = tokenizer._tokenize(query)
-            if not keywords:
-                return []
-
-            # 在 Neo4j 中搜索匹配的实体
-            graph_knowledge_ids = set()
-            for keyword in keywords[:3]:  # 取前 3 个关键词
-                entities = neo4j.search_entities(keyword, limit=5)
-                for entity in entities:
-                    for kid in entity.get("knowledge_ids", []):
-                        graph_knowledge_ids.add(kid)
-
-            if not graph_knowledge_ids:
-                return []
-
-            # 从数据库获取知识条目
-            # 2026-09-01 可见性硬边界 (与 search_semantic 同款):
-            # 软删除 / drive / private 文档不可经图谱路召回
-            stmt = (
-                select(Knowledge)
-                .where(
-                    Knowledge.id.in_(list(graph_knowledge_ids)),
-                    Knowledge.deleted_at.is_(None),
-                    Knowledge.storage_mode == "kb",
-                    Knowledge.visibility.in_(["team", "public"]),
-                )
-                .limit(top_k)
-            )
-            result = await self.db.execute(stmt)
-            rows = result.scalars().all()
-
-            return [
-                {
-                    "id": r.id,
-                    "title": r.title or "",
-                    "content": (r.content or "")[:500],
-                    "category": r.category,
-                    "tags": r.tags,
-                    "source": r.source,
-                    "created_at": r.created_at,
-                    "score": 0.7,  # 图谱匹配给固定分数
-                    "retrieval_method": "graph",
-                }
-                for r in rows
-            ]
+            recall = get_entity_link_recall(self.db)
+            rows = await recall.retrieve(query, top_k=top_k)
+            for row in rows:
+                row["retrieval_method"] = "graph"
+            return rows
         except Exception as e:
             logger.warning(f"图谱检索失败: {e}")
             return []
@@ -1708,23 +1665,11 @@ async def _retrieve_with_weights_impl(
 
 
 # ============================================================================
-# PR8 (W94 +6): KG retrieval path — 模块级新增, 0 改 HybridRetriever 类方法
+# PR8 (W94 +6): KG retrieval path
 #
-# 派工 brief 段 2: "hybrid_retriever.py —— 仅新增 KG retrieval path
-#                  (不改 4 路开关默认)"
-#
-# 类 20 #35 据实上报 — brief 错配 #3 (graph path 已存在):
-# brief 假设 "KG retrieval path" 为新增. 实测 HybridRetriever._graph_search
-# (L218-267) 已存在 Neo4j 图谱路, retrieve/_retrieve_impl 4 路已含 enable_graph.
-# 处置: **不改 _graph_search / retrieve / _retrieve_impl / 4 路权重默认**,
-# 改为模块级新增第 5 路 (entity_link), 沿用 PR4 retrieve_with_weights 已批模式
-# ("新 API, 不动原 retrieve"). 件 4a `^[+-]def` 计入模块级 def 但 brief 段 2
-# 显式授权 (件 4b), 且 0 类方法改.
-#
-# 与已有 graph 路 (_graph_search) 的关系: **并列互补, 非替代**
-# - graph 路 = Neo4j 后端 (外部服务, driver None 时整路返空)
-# - entity_link 路 = PostgreSQL kg_entities (无外部依赖, PG 内置降级安全)
-# 两路可同时开 (enable_graph + enable_entity_link), 结果合并去重.
+# 2026-12-17: graph 路统一复用 entity_link_recall
+# （PostgreSQL kg_entities + entity_co_occurrence）。
+# `enable_graph` 与 `enable_entity_link` 两个开关仍然保留，结果合并去重。
 # ============================================================================
 
 # 第 5 路默认权重 — 保守值, 低于 vector (0.5) 高于 graph (0.15)
