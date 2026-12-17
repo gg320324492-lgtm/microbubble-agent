@@ -1845,7 +1845,12 @@ onMounted(async () => {
   position: relative;
   z-index: 1;
   max-width: 680px;
+  /* 2026-12-17: 展开完整摘要（可达 2000+ 字）时必须在卡片内部滚动，
+     否则摘要撑高整张卡，议题板/行动板被挤出视口，右侧统计卡也被拉成细长条。 */
+  max-height: 280px;
+  overflow-y: auto;
   margin: 0;
+  padding-right: 6px;
   font-family: "Noto Serif SC", "Songti SC", serif;
   font-size: 16px;
   line-height: 1.8;
