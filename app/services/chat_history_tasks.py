@@ -1,6 +1,6 @@
 """#043 Phase 7 — Celery 30 天清理 chat_history 软删除会话
 
-设计要点（与 task_service.auto_purge_trash_task 一致）：
+设计要点（原参照 task_service.auto_purge_trash_task，该任务已于 2026-12-18 随任务软删除一并移除）：
 - 独立 create_async_engine(NullPool) + async_sessionmaker：避免全局
   async_session 绑定主进程事件循环，与 asyncio.run() 新循环冲突
 - NullPool：禁用连接池，每任务创建新连接避免跨 loop 复用

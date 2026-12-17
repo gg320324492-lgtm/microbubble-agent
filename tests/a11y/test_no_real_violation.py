@@ -8,7 +8,7 @@ W92-X-2 据实修法:
   - aria-command-name ×15 (全 .user-info.el-tooltip__trigger ×5 routes × 3 projects)
   - scrollable-region-focusable ×6 (.session-list ×3 + .folder-tree ×3)
   - color-contrast 残留 (TabBar/MobileDriveView/ThinkingModeSwitch/DesktopFileCommentsView/
-    DesktopCommentInput/MobileTaskTrash scoped style 修色值)
+    DesktopCommentInput scoped style 修色值)
 
 本任务 (W92-X-2) 终态验证:
   - 25 baseline 全部 violations: 0
@@ -55,7 +55,6 @@ SOURCE_FILES = [
     "components/mobile/TabBar.vue",
     "views/desktop/DesktopFileCommentsView.vue",
     "views/mobile/MobileDriveView.vue",
-    "views/mobile/MobileTaskTrash.vue",
 ]
 
 
@@ -203,17 +202,6 @@ def _extract_css_block(content: str, selector_start: str) -> str:
             depth -= 1
         i += 1
     return content[brace + 1 : i - 1] if depth == 0 else ""
-
-
-def test_mobiletasktrash_uses_warning_text_token():
-    """.trash-hint 必须用 --color-warning-text (而非 --color-warning) — 类 20.102 加固"""
-    p = WEB_SRC / "views" / "mobile" / "MobileTaskTrash.vue"
-    content = p.read_text(encoding="utf-8")
-    # 简化 grep: .trash-hint 块用 warning-text
-    assert "var(--color-warning-text)" in content, (
-        f"MobileTaskTrash.vue 必须引用 --color-warning-text. "
-        f"原 --color-warning (#E6A23C) on #fdf6ec = 2.03, 类 20.102."
-    )
 
 
 def test_all_source_files_changed():

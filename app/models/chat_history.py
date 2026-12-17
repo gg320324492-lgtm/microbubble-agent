@@ -5,7 +5,7 @@
 - ChatMessage: 消息主体（role / content / rich_blocks JSONB / tool_trace / 流式中断 partial 标记）
 - ChatShare: 分享链接（短 token，匿名只读，可过期）
 
-软删除模式（对齐 Task.deleted_at + auto_purge_trash_task）：
+软删除模式（任务表已于 2026-12-18 改为物理删除，此处保持会话级软删除）：
 - deleted_at: DateTime, nullable, indexed
 - 30 天后 Celery beat 任务物理清除
 

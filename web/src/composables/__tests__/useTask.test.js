@@ -67,16 +67,6 @@ describe('useTask', () => {
     expect(axios.delete).toHaveBeenCalledWith('/api/v1/tasks/1')
   })
 
-  it('restoreTask 调用 POST /restore', async () => {
-    axios.post.mockResolvedValue({})
-    axios.get.mockResolvedValue({ data: { items: [], pagination: { total: 0 } } })
-
-    const { restoreTask } = useTask()
-    await restoreTask(1)
-
-    expect(axios.post).toHaveBeenCalledWith('/api/v1/tasks/1/restore')
-  })
-
   it('activeTasks 和 doneTasks 正确过滤', () => {
     const { tasks, activeTasks, doneTasks } = useTask()
     tasks.value = [

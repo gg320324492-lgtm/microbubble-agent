@@ -18,11 +18,10 @@
          这里直接给出操作区，避免同屏两遍同样的数字。
          非嵌入模式（单独访问任务页）仍保留自己的标题与统计。 -->
 
-    <!-- 工具条：页签 + 筛选 + 主操作，同一行（原来是 页签条 + 筛选卡 两层）。
-         只出现一次，两个面板共用，避免重复 tab 与重复 DOM id。 -->
+    <!-- 工具条：筛选 + 主操作（2026-12-18 移除「任务列表/垃圾桶」页签：
+         删除即物理删除，不再有垃圾桶视图） -->
     <div class="task-toolbar">
-      <TabStrip v-model="activeTab" :items="tabItems" aria-label="任务区" class="task-tabs" />
-      <el-row v-show="activeTab === 'tasks'" :gutter="12" align="middle" class="task-toolbar-filters">
+      <el-row :gutter="12" align="middle" class="task-toolbar-filters">
         <el-col :xs="12" :sm="12" :md="6">
               <el-select v-model="filters.status" name="filters-status" placeholder="任务状态" aria-label="按任务状态筛选" clearable>
                 <el-option label="进行中" value="in_progress" />
@@ -56,7 +55,7 @@
       </el-row>
     </div>
 
-    <div v-show="activeTab === 'tasks'" class="task-pane">
+    <div class="task-pane">
         <!-- 任务列表 — 按负责人配对：左进行中，右已完成 -->
         <el-card class="task-list-card card fade-slide-up stagger-2">
           <!-- 总表头（sticky） -->
@@ -183,24 +182,6 @@
         </el-card>
     </div>
 
-    <div v-show="activeTab === 'trash'" class="task-pane">
-      <!-- 垃圾桶列表 -->
-      <TaskTrash
-        :trash-tasks="trashTasks"
-        :trash-total="trashTotal"
-        :trash-page="trashPage"
-        :trash-page-size="trashPageSize"
-        :loading="loading"
-        :is-admin="isAdmin"
-        :current-user-id="currentUserId"
-        @restore="handleRestore"
-        @permanent-delete="handlePermanentDelete"
-        @batch-permanent-delete="handleBatchPermanentDelete"
-        @page-change="handleTrashPageChange"
-        @size-change="handleTrashSizeChange"
-      />
-    </div>
-
     <!-- 创建/编辑弹窗 -->
     <TaskCreateDialog
       v-model:visible="showCreateDialog"
@@ -228,8 +209,6 @@ import { useTask } from '@/composables/useTask'
 const props = defineProps({ embedded: { type: Boolean, default: false } })
 const embedded = computed(() => props.embedded)
 import TaskCreateDialog from './task/TaskCreateDialog.vue'
-import TaskTrash from './task/TaskTrash.vue'
-import TabStrip from '@/components/common/TabStrip.vue'
 
 const route = useRoute()
 const userStore = useUserStore()
@@ -242,10 +221,9 @@ const currentUserId = computed(() => userStore.userInfo?.id)
 // 使用 composable
 const {
   tasks, total, currentPage, pageSize, loading, filters,
-  trashTasks, trashTotal, trashPage, trashPageSize, trashCount,
   activeTasks, doneTasks,
-  fetchTasks, fetchTrashTasks, createTask, updateTask,
-  deleteTask: deleteTaskApi, restoreTask: restoreTaskApi, permanentlyDeleteTask, batchPermanentDelete
+  fetchTasks, createTask, updateTask,
+  deleteTask: deleteTaskApi
 } = useTask()
 
 const isMobile = ref(window.innerWidth <= 768)
@@ -254,18 +232,10 @@ const isMobile = ref(window.innerWidth <= 768)
 const prClass = (p) => ({ high: 'hi', medium: 'md', low: 'lo' }[p] || 'lo')
 const dossierDate = dayjs().format('YYYY-MM-DD · HH:mm')
 const overdueCount = computed(() => activeTasks.value.filter(isOverdue).length)
-const activeTab = ref('tasks')
-// 批次⑩.78: TabStrip 分段药丸 — 垃圾桶计数 >0 时展示 mono chip
-const tabItems = computed(() => [
-  { key: 'tasks', label: '任务列表' },
-  { key: 'trash', label: '垃圾桶', count: trashCount.value > 0 ? trashCount.value : 0, countHot: true },
-])
 const showCreateDialog = ref(false)
 const editingTask = ref(null)
 
-// 2026-06-03：实时倒计时驱动器（autoDeleteTimer + now 是为兼容未来 TaskTrash 嵌入扩展保留）
-// 注：垃圾桶 UI 已在 task/TaskTrash.vue 内独立实现（line 288+ helpers）
-// 此处 onMounted 只读 URL query 筛选
+// onMounted 只读 URL query 筛选（从成员管理或 Dashboard 跳转过来）
 onMounted(() => {
   // 从 URL query 读取筛选条件（从成员管理或 Dashboard 跳转过来）
   if (route.query.assignee_id) {
@@ -288,7 +258,6 @@ const toggleGroup = (assigneeId) => {
 // 这里只暴露一个入口，筛选状态仍然只有 useTask 一份，不在仪表盘另存一份。
 const focusFilter = (patch) => {
   Object.assign(filters.value, patch)
-  activeTab.value = 'tasks'
   document.querySelector('.tv-embed')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 defineExpose({ focusFilter })
@@ -446,68 +415,6 @@ const batchDeleteDone = async () => {
   }
 }
 
-// 恢复任务
-const handleRestore = async (taskId) => {
-  try {
-    await ElMessageBox.confirm('确定要恢复这个任务吗？', '确认恢复', {
-      type: 'warning'
-    })
-    await restoreTaskApi(taskId)
-    ElMessage.success('任务已恢复')
-  } catch (e) {
-    if (e !== 'cancel') {
-      ElMessage.error('恢复失败')
-    }
-  }
-}
-
-// 永久删除任务
-const handlePermanentDelete = async (taskId) => {
-  try {
-    await ElMessageBox.confirm('确定要永久删除这个任务吗？此操作不可恢复！', '永久删除', {
-      type: 'error',
-      confirmButtonText: '永久删除',
-      cancelButtonText: '取消'
-    })
-    await permanentlyDeleteTask(taskId)
-    ElMessage.success('任务已永久删除')
-  } catch (e) {
-    if (e !== 'cancel') {
-      ElMessage.error('永久删除失败')
-    }
-  }
-}
-
-const handleBatchPermanentDelete = async (ids) => {
-  if (!ids.length) return
-  try {
-    await ElMessageBox.confirm(`确定要永久删除 ${ids.length} 个任务吗？此操作不可恢复！`, '批量永久删除', {
-      type: 'error',
-      confirmButtonText: `永久删除 ${ids.length} 个`,
-      cancelButtonText: '取消'
-    })
-    const deleted = await batchPermanentDelete(ids)
-    ElMessage.success(`已永久删除 ${deleted} 个任务`)
-    fetchTrashTasks()
-  } catch (e) {
-    if (e !== 'cancel') {
-      ElMessage.error('批量永久删除失败')
-    }
-  }
-}
-
-// 垃圾桶分页
-const handleTrashPageChange = (page) => {
-  trashPage.value = page
-  fetchTrashTasks()
-}
-
-const handleTrashSizeChange = (size) => {
-  trashPageSize.value = size
-  trashPage.value = 1
-  fetchTrashTasks()
-}
-
 // 切换任务状态
 const toggleTaskStatus = async (task) => {
   const newStatus = task.status === 'done' ? 'in_progress' : 'done'
@@ -528,17 +435,6 @@ const isOverdue = (task) => {
   return d ? dayjs(d).isBefore(dayjs()) : false
 }
 
-// 监听 Tab 切换
-watch(activeTab, (newTab) => {
-  if (newTab === 'tasks') {
-    currentPage.value = 1
-    fetchTasks()
-  } else if (newTab === 'trash') {
-    trashPage.value = 1
-    fetchTrashTasks()
-  }
-})
-
 watch(filters, () => {
   currentPage.value = 1
   fetchTasks()
@@ -546,7 +442,6 @@ watch(filters, () => {
 
 onMounted(() => {
   fetchTasks()
-  fetchTrashTasks()
   memberStore.fetchMembers()
 })
 </script>

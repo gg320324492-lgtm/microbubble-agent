@@ -16,12 +16,6 @@ export function useTask() {
     overdue: false,  // 仅显示已逾期任务（Dashboard 跳转过来时启用）
   })
 
-  // 垃圾桶
-  const trashTasks = ref([])
-  const trashTotal = ref(0)
-  const trashPage = ref(1)
-  const trashPageSize = ref(20)
-  const trashCount = ref(0)
 
   // API 调用
   const fetchTasks = async (params = {}) => {
@@ -39,30 +33,12 @@ export function useTask() {
       const queryParams = {
         page: currentPage.value,
         page_size: pageSize.value,
-        include_deleted: false,
         ...activeFilters,
         ...params
       }
       const res = await axios.get('/api/v1/tasks', { params: queryParams })
       tasks.value = res.data.items || []
       total.value = res.data.pagination?.total || res.data.total || 0
-    } finally {
-      loading.value = false
-    }
-  }
-
-  const fetchTrashTasks = async () => {
-    loading.value = true
-    try {
-      const res = await axios.get('/api/v1/tasks', {
-        params: {
-          page: trashPage.value,
-          page_size: trashPageSize.value,
-          include_deleted: true
-        }
-      })
-      trashTasks.value = res.data.items || []
-      trashTotal.value = res.data.pagination?.total || res.data.total || 0
     } finally {
       loading.value = false
     }
@@ -80,27 +56,10 @@ export function useTask() {
     return res.data
   }
 
+  // 2026-12-18: 删除即物理删除（不再有垃圾桶 / 恢复 / 永久删除）
   const deleteTask = async (taskId) => {
     await axios.delete(`/api/v1/tasks/${taskId}`)
     await fetchTasks()
-    await fetchTrashTasks()
-  }
-
-  const restoreTask = async (taskId) => {
-    await axios.post(`/api/v1/tasks/${taskId}/restore`)
-    await fetchTasks()
-    await fetchTrashTasks()
-  }
-
-  const permanentlyDeleteTask = async (taskId) => {
-    await axios.delete(`/api/v1/tasks/${taskId}/permanent`)
-    await fetchTrashTasks()
-  }
-
-  const batchPermanentDelete = async (ids) => {
-    const res = await axios.post('/api/v1/tasks/batch-permanent-delete', { ids })
-    await fetchTrashTasks()
-    return res.data.deleted
   }
 
   // 计算属性
@@ -110,11 +69,10 @@ export function useTask() {
   return {
     // 状态
     tasks, total, currentPage, pageSize, loading, filters,
-    trashTasks, trashTotal, trashPage, trashPageSize, trashCount,
     // 计算属性
     activeTasks, doneTasks,
     // 方法
-    fetchTasks, fetchTrashTasks, createTask, updateTask,
-    deleteTask, restoreTask, permanentlyDeleteTask, batchPermanentDelete
+    fetchTasks, createTask, updateTask,
+    deleteTask
   }
 }

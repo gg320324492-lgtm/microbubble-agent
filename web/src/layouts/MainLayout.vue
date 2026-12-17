@@ -76,11 +76,8 @@
           <span class="fold" role="button" tabindex="0" :title="isCollapse ? '展开导航' : '折叠导航'" @click="toggleSidebar">
             <el-icon><Fold v-if="!isCollapse" /><Expand v-else /></el-icon>
           </span>
-          <div class="crumbs">
-            <span class="home" role="button" tabindex="0" @click="router.push('/')">首页</span>
-            <span class="sep">/</span>
-            <b>{{ currentTitle }}</b>
-          </div>
+          <!-- 2026-12-18: 移除「首页 / 仪表盘」面包屑 —— 侧边栏已是唯一导航，
+               页眉只保留折叠把手、时刻牌与右上角功能，避免与侧边栏重复。 -->
           <span class="tchip">{{ clockChip }}</span>
         </div>
 
@@ -253,7 +250,6 @@ const sidebarWidth = computed(() => {
 })
 
 const currentRoute = computed(() => route.path)
-const currentTitle = computed(() => route.meta?.title || '首页')
 const username = computed(() => userStore.username)
 const userRole = computed(() => userStore.userRole)
 const userAvatar = computed(() => userStore.userInfo?.avatar || '')
@@ -618,13 +614,6 @@ nav.menu {
 .fold:focus { outline: none; }
 .fold:focus-visible { outline: 2px solid var(--dg-teal); outline-offset: 1px; }
 
-.crumbs { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--dg-fog); }
-.crumbs .home { cursor: pointer; }
-.crumbs .home:hover { color: var(--dg-teal); }
-.crumbs .home:focus { outline: none; }
-.crumbs .home:focus-visible { outline: 2px solid var(--dg-teal); outline-offset: 2px; border-radius: 4px; }
-.crumbs .sep { opacity: 0.5; }
-.crumbs b { color: var(--dg-ink); font-weight: 600; }
 
 .tchip {
   font-family: var(--dg-mono);
@@ -1121,7 +1110,6 @@ nav.menu {
     border-bottom-color: var(--dg-hair);
   }
   [data-theme="dark"] .header .fold { color: var(--dg-steel); }
-  [data-theme="dark"] .header .crumbs b { color: var(--dg-ink); }
   [data-theme="dark"] .header .uchip { color: var(--dg-ink); }
 
   /* === 录音 banner + 浮动胶囊 === */

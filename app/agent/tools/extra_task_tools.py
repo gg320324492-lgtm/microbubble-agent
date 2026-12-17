@@ -96,7 +96,7 @@ async def query_all_member_tasks(input: QueryAllMemberTasksInput, ctx: ToolConte
     # 任务计算, 与列表口径不一致时明示差额来源。
     from app.models.task import Task
     all_rows = await ctx.db.execute(
-        select(Task.status).where(Task.deleted_at.is_(None))
+        select(Task.status)
     )
     status_rows = [r[0] for r in all_rows.all()]
     total_all = len(status_rows)

@@ -62,13 +62,6 @@ const routes = [
         meta: { title: '任务管理' }
       },
       {
-        // 移动端任务回收站（桌面嵌入 TaskView，移动端独立路由）
-        path: 'tasks/trash',
-        name: 'MobileTaskTrash',
-        component: resolveMobileOnly('MobileTaskTrash'),
-        meta: { title: '任务回收站' }
-      },
-      {
         path: 'meetings',
         name: 'Meetings',
         component: resolveMobileComponent('MeetingView', 'meeting/MobileMeetingView'),

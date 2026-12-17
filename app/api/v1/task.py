@@ -110,21 +110,18 @@ async def list_tasks(
     status: Optional[str] = None,
     project_id: Optional[int] = None,
     overdue: bool = False,
-    include_deleted: bool = False,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     current_user: Member = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """查询任务列表（默认排除已删除任务）"""
-    query = select(Task)
-    filters = []
+    """查询任务列表（删除即物理删除，不存在已删除任务）
 
-    # 垃圾桶/活跃 过滤
-    if include_deleted:
-        filters.append(Task.deleted_at.isnot(None))
-    else:
-        filters.append(Task.deleted_at.is_(None))
+    2026-12-18: 停用成员名下的任务不再显示（原由软删除列实现）。
+    任务行本身保留，便于追溯；只排除「负责人已停用」的记录。
+    """
+    query = select(Task).join(Member, Member.id == Task.assignee_id, isouter=True)
+    filters = [or_(Member.id.is_(None), Member.is_active.is_(True))]
 
     if assignee_id:
         filters.append(Task.assignee_id == assignee_id)
@@ -151,15 +148,12 @@ async def list_tasks(
     result = await db.execute(query)
     tasks = result.scalars().all()
 
-    # 2026-06-03：为软删除任务附加 auto_delete_at = deleted_at + retention_days
-    # 用 setattr 而非持久化字段，避免与 Celery auto_purge 任务的 retention 逻辑漂移
-    retention = timedelta(days=settings.TRASH_RETENTION_DAYS)
-    for t in tasks:
-        if t.deleted_at is not None:
-            t.auto_delete_at = t.deleted_at + retention
-
     # 获取总数
-    count_query = select(func.count(Task.id))
+    # 计数必须与列表用同一个 JOIN，否则 members × tasks 会退化成笛卡尔积
+    # （2026-12-18 实测：SAWarning cartesian product，总数会被乘成错误值）
+    count_query = select(func.count(Task.id)).join(
+        Member, Member.id == Task.assignee_id, isouter=True
+    )
     if filters:
         count_query = count_query.where(and_(*filters))
     total_result = await db.execute(count_query)
@@ -184,11 +178,6 @@ async def get_task(
     if not task:
         raise NotFoundException("任务")
 
-    # 已删除的任务不返回（垃圾桶视图通过 include_deleted 查询）
-    if task.deleted_at is not None:
-        # 计算自动删除时间
-        task.auto_delete_at = task.deleted_at + timedelta(days=settings.TRASH_RETENTION_DAYS)
-
     return task
 
 
@@ -205,10 +194,6 @@ async def update_task(
 
     if not task:
         raise NotFoundException("任务")
-
-    # 不能编辑已删除的任务
-    if task.deleted_at is not None:
-        raise ValidationException("任务已删除，无法编辑")
 
     # 2026-09-05 角色扁平化：任何成员可编辑任意任务、可改分配人
 
@@ -233,94 +218,16 @@ async def delete_task(
     current_user: Member = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """删除任务（软删除，进入垃圾桶）"""
+    """删除任务（物理删除，不保留垃圾桶；2026-12-18 主指挥拍板）"""
     result = await db.execute(select(Task).where(Task.id == task_id))
     task = result.scalar_one_or_none()
 
     if not task:
         raise NotFoundException("任务")
-
-    # 已删除的任务不能再删除
-    if task.deleted_at is not None:
-        raise ValidationException("任务已在垃圾桶中")
 
     # 2026-09-05 角色扁平化：任何成员可删除任意任务
-
-    # 软删除：设置 deleted_at
-    task.deleted_at = utcnow()
-    await db.commit()
-
-
-@router.post("/tasks/{task_id}/restore", response_model=TaskResponse)
-async def restore_task(
-    task_id: int,
-    current_user: Member = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
-):
-    """恢复任务（从垃圾桶）"""
-    result = await db.execute(select(Task).where(Task.id == task_id))
-    task = result.scalar_one_or_none()
-
-    if not task:
-        raise NotFoundException("任务")
-
-    if task.deleted_at is None:
-        raise ValidationException("任务未删除，无需恢复")
-
-    # 2026-09-05 角色扁平化：任何成员可恢复任意任务
-
-    task.deleted_at = None
-    await db.commit()
-    await db.refresh(task)
-    return task
-
-
-@router.delete("/tasks/{task_id}/permanent", status_code=204)
-async def permanent_delete_task(
-    task_id: int,
-    current_user: Member = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
-):
-    """永久删除任务（从垃圾桶彻底删除）"""
-    result = await db.execute(select(Task).where(Task.id == task_id))
-    task = result.scalar_one_or_none()
-
-    if not task:
-        raise NotFoundException("任务")
-
-    if task.deleted_at is None:
-        raise ValidationException("请先删除任务再永久删除")
-
-    # 2026-09-05 角色扁平化：任何成员可永久删除任意任务
-
     await db.delete(task)
     await db.commit()
-
-
-@router.post("/tasks/batch-permanent-delete")
-async def batch_permanent_delete(
-    body: dict,
-    current_user: Member = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
-):
-    """批量永久删除任务"""
-    ids = body.get("ids", [])
-    if not ids:
-        raise ValidationException("ids 不能为空")
-
-    result = await db.execute(select(Task).where(Task.id.in_(ids)))
-    tasks = result.scalars().all()
-
-    # 2026-09-05 角色扁平化：任何成员可批量永久删除任意任务
-    deleted = 0
-    for task in tasks:
-        if task.deleted_at is None:
-            continue
-        await db.delete(task)
-        deleted += 1
-
-    await db.commit()
-    return {"deleted": deleted}
 
 
 @router.get("/tasks/stats/overview", response_model=TaskStats)
@@ -335,7 +242,6 @@ async def get_task_stats(
     query = select(Task)
 
     # 排除已删除的任务
-    query = query.where(Task.deleted_at.is_(None))
 
     if project_id:
         query = query.where(Task.project_id == project_id)
@@ -372,7 +278,6 @@ async def get_dashboard_stats(
     now = utcnow()
 
     # 所有成员可查看全部任务，仅排除已删除
-    task_filter = Task.deleted_at.is_(None)
 
     # 任务状态统计
     status_query = select(Task.status, func.count(Task.id))
@@ -431,7 +336,6 @@ async def get_dashboard_stats(
         and_(
             Task.due_date < now,
             Task.status.notin_([TaskStatus.DONE.value, TaskStatus.CANCELLED.value]),
-            Task.deleted_at.is_(None)
         )
     )
     overdue_result = await db.execute(overdue_query)
@@ -464,8 +368,7 @@ async def get_pending_reminder_count(
         .where(
             and_(
                 Task.assignee_id == current_user.id,
-                Reminder.status == "pending",
-                Task.deleted_at.is_(None)
+                Reminder.status == "pending"
             )
         )
     )
@@ -504,8 +407,7 @@ async def get_pending_reminders(
         .where(
             and_(
                 Task.assignee_id == current_user.id,
-                Reminder.status == "pending",
-                Task.deleted_at.is_(None)
+                Reminder.status == "pending"
             )
         )
         .distinct(Reminder.task_id)

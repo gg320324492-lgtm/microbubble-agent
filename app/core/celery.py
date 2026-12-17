@@ -101,14 +101,6 @@ celery_app.conf.update(
             "task": "app.services.rag_eval_runner.run_nightly_evaluation",
             "schedule": 24 * 3600.0,  # 每日 1 次
         },
-        "auto-purge-trash": {
-            "task": "app.services.task_service.auto_purge_trash_task",
-            # 2026-06-03 教训 v2：4h 调度意味着任务最坏要等 4h 才被清理，
-            # 用户看到 auto_delete_at 过了但任务还在（延迟达数小时），困惑。
-            # 改为 1h 调度，最大延迟 1h（retention=3天时仅 1.4% 误差），
-            # 用户体验上等同于"准点清理"。权衡：每天 24 次 DB 扫描，可忽略。
-            "schedule": 3600.0,  # 每1小时清理过期垃圾桶（retention=3天时）
-        },
         # 2026-06-12 防御机制：每 10 分钟清理超 1h 且未收到任何 chunk 的孤儿会议
         "cleanup-orphan-meetings": {
             "task": "app.services.orphan_meeting_cleanup.cleanup_orphan_meetings",

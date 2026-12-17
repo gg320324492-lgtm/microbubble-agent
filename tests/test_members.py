@@ -75,11 +75,13 @@ async def test_delete_member_soft_deactivates(client: AsyncClient, auth_headers,
 
 
 @pytest.mark.asyncio
-async def test_delete_member_trashes_assigned_tasks(client: AsyncClient, admin_headers, auth_headers, test_member):
-    """2026-09-12: 软删成员后其名下任务移入回收站 — 任务列表/仪表盘不再显示。
+async def test_delete_member_hides_assigned_tasks(client: AsyncClient, admin_headers, auth_headers, test_member):
+    """停用成员后其名下任务不再出现在任务列表，但任务行本身保留。
 
-    背景: 张懿软删后「准备数学考试」仍挂在任务列表 (assignee 已停用但任务仍可见)。
-    会议记录不受影响 (端点不触碰 meetings)。
+    2026-12-18 语义变更：任务表已移除软删除列（删除即物理删除，不再有回收站）。
+    因此「停用成员后其任务从列表消失」改由**查询层按负责人在职状态过滤**实现，
+    任务数据本身不被改写、不被删除；成员重新启用后任务会再次出现。
+    背景同原用例：张懿停用后「准备数学考试」仍挂在任务列表。
     """
     ids = []
     for title in ("任务甲", "任务乙"):
@@ -88,18 +90,35 @@ async def test_delete_member_trashes_assigned_tasks(client: AsyncClient, admin_h
         assert r.status_code in (200, 201), r.text
         ids.append(r.json()["id"])
 
-    # 软删成员
+    # 默认列表可见
+    before = await client.get("/api/v1/tasks", headers=admin_headers)
+    assert set(ids) <= {t["id"] for t in before.json()["items"]}
+
+    # 停用成员
     resp = await client.delete(f"/api/v1/members/{test_member.id}", headers=admin_headers)
     assert resp.status_code == 204
 
-    # 默认任务列表不再显示该成员的任务
+    # 任务列表不再显示该成员的任务
     lst = await client.get("/api/v1/tasks", headers=admin_headers)
     assert lst.status_code == 200
     got = {t["id"] for t in lst.json()["items"]}
-    assert not (set(ids) & got), "被软删成员的任务应进入回收站, 不再出现在任务列表"
+    assert not (set(ids) & got), "停用成员的任务不应出现在任务列表"
 
-    # 回收站可见 (include_deleted=true, 3 天保留期内可恢复)
-    trash = await client.get("/api/v1/tasks?include_deleted=true", headers=admin_headers)
-    assert trash.status_code == 200
-    trashed = {t["id"] for t in trash.json()["items"] if t["id"] in ids}
-    assert trashed == set(ids), "回收站应包含被删成员的全部未删任务"
+    # 任务行仍在库中（未被删除）
+    from sqlalchemy import select
+
+    from app.models.member import Member
+    from app.models.task import Task
+    from tests.conftest import test_async_session
+
+    async with test_async_session() as db:
+        rows = (await db.execute(select(Task.id).where(Task.id.in_(ids)))).scalars().all()
+        assert set(rows) == set(ids), "停用成员不应删除其任务行"
+
+        # 负责人重新启用后，任务应重新出现在列表
+        member = (await db.execute(select(Member).where(Member.id == test_member.id))).scalar_one()
+        member.is_active = True
+        await db.commit()
+
+    back = await client.get("/api/v1/tasks", headers=admin_headers)
+    assert set(ids) <= {t["id"] for t in back.json()["items"]}, "重新启用后任务应恢复可见"

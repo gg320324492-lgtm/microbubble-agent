@@ -1,7 +1,7 @@
 """课题组网盘 (Lab Group Drive) — Celery beat 软删除清理任务
 2026-07-01
 
-设计要点（与 chat_history_tasks.py / task_service.auto_purge_trash_task 一致）：
+设计要点（与 chat_history_tasks.py 一致；task 侧 auto_purge_trash_task 已于 2026-12-18 移除）：
 - 独立 create_async_engine(NullPool) + async_sessionmaker：避免全局
   async_session 绑定主进程事件循环，与 asyncio.run() 新循环冲突
 - NullPool：禁用连接池，每任务创建新连接避免跨 loop 复用
