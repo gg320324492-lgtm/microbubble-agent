@@ -397,11 +397,11 @@ const editingMinutes = ref(false)
 const saving = ref(false)
 // 铁律 29: URL ?tab= 同步双向（VALID_TABS 白名单 + watch + replace）
 const VALID_TABS = ['minutes', 'transcript', 'stats']
-// 2026-09-13 方案B 时间轴剧场: 默认进入转录时间轴 (页面主角), 纪要/统计仍可切换
+// 2026-12-18: 会议详情默认进入「会议纪要」；只有 URL 显式指定才进入转录/统计。
 const activeTab = ref(
   route.query.tab && VALID_TABS.includes(String(route.query.tab))
     ? String(route.query.tab)
-    : 'transcript'
+    : 'minutes'
 )
 // 2026-07-08 修复: 大会议 (3331+ 段) v-for 渲染 ~30k Element Plus 组件
 // 触发 "Maximum call stack size exceeded"。transcript 改分页渲染，每页 50 段，

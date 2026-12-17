@@ -428,7 +428,7 @@ const fetchMembers = () => memberStore.fetchMembers()
 
 // 查看会议详情 → 跳转全屏详情页
 const viewMeeting = (meeting) => {
-  router.push(`/meetings/${meeting.id}`)
+  router.push({ path: `/meetings/${meeting.id}`, query: { tab: 'minutes' } })
 }
 
 // v77 P2.6-F.2 Step 1: viewMinutes / startTranscript / onTranscriptComplete / generateMinutes 已删（0 调用方）
