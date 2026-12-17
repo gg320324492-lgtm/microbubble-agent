@@ -1,7 +1,9 @@
 <template>
-  <div class="task-view">
-    <!-- 卷首档案头 (G 稿语言: 衬线标题 + mono 元信息 + 硬阴影边框卡) -->
-    <div class="dossier-head fade-slide-up stagger-1">
+  <div class="task-view" :class="{ 'task-view--embedded': embedded }">
+    <!-- 卷首档案头 (G 稿语言: 衬线标题 + mono 元信息 + 硬阴影边框卡)
+         2026-12-18: 嵌入仪表盘时仪表盘已有页面级标题，这里不再重复「任务管理」大标题，
+         只保留一行 mono 统计，避免同一屏出现两级标题。 -->
+    <div v-if="!embedded" class="dossier-head fade-slide-up stagger-1">
       <span class="dh-tag">TASK DOSSIER · 任务卷宗</span>
       <h1 class="dh-title">任务管理</h1>
       <div class="dh-meta">
@@ -15,6 +17,16 @@
     </div>
 
     <!-- Tab 切换: 任务列表 / 垃圾桶 — 批次⑩.78 铁律 31: 弃用 el-tabs 改共享 TabStrip (分段药丸) -->
+    <!-- 嵌入仪表盘时：大标题已省略，这里补一行紧凑统计 + 页签 -->
+    <div v-if="embedded" class="task-compact-head">
+      <span class="section-title">§ 任务 <em>TASKS</em></span>
+      <span class="head-cnt">{{ activeTasks.length }}</span>
+      <span class="task-compact-meta">
+        <b class="ok">{{ doneTasks.length }}</b> 已完成 · 共 <b>{{ total }}</b> 条
+        <template v-if="overdueCount > 0"> · <b class="hot">{{ overdueCount }}</b> 逾期</template>
+      </span>
+    </div>
+
     <TabStrip v-model="activeTab" :items="tabItems" aria-label="任务区" class="task-tabs" />
 
     <div v-show="activeTab === 'tasks'" class="task-pane">
@@ -125,11 +137,11 @@
                       <span class="chip" :class="prClass(task.priority)">P-{{ getPriorityLabel(task.priority) }}</span>
                       <span v-if="task.status === 'in_progress'" class="chip st">进行中</span>
                       <span v-else-if="task.status === 'blocked'" class="chip bl">阻塞</span>
+                      <span class="task-due-inline" :class="{ overdue: isOverdue(task) }">
+                        <el-icon v-if="isOverdue(task)" color="var(--color-danger)"><Warning /></el-icon>
+                        {{ formatDate(task.due_date) }}
+                      </span>
                     </div>
-                  </div>
-                  <div class="task-due" :class="{ overdue: isOverdue(task) }">
-                    <el-icon v-if="isOverdue(task)" color="var(--color-danger)"><Warning /></el-icon>
-                    {{ formatDate(task.due_date) }}
                   </div>
                   <div class="task-actions">
                     <template v-if="isAdmin || task.created_by === currentUserId || task.assignee_id === currentUserId">
@@ -161,9 +173,9 @@
                     <div class="task-title task-done">{{ task.title }}</div>
                     <div class="task-meta">
                       <span class="chip dn">已完成</span>
+                      <span class="task-due-inline task-due-inline--muted">{{ formatDate(task.due_date) }}</span>
                     </div>
                   </div>
-                  <div class="task-due">-</div>
                   <div class="task-actions">
                     <template v-if="isAdmin || task.created_by === currentUserId || task.assignee_id === currentUserId">
                       <el-button circle size="default" class="task-action-btn task-action-btn--delete" aria-label="删除" @click="deleteTask(task)">
@@ -218,6 +230,10 @@ import { groupTasksByAssignee } from '@/utils/taskGroup'  // 2026-06-26: 从本�
 import { useUserStore } from '@/stores/user'
 import { useMemberStore } from '@/stores/member'
 import { useTask } from '@/composables/useTask'
+
+// 2026-12-18: 嵌入仪表盘时省略重复的大标题，只保留紧凑统计行
+const props = defineProps({ embedded: { type: Boolean, default: false } })
+const embedded = computed(() => props.embedded)
 import TaskCreateDialog from './task/TaskCreateDialog.vue'
 import TaskTrash from './task/TaskTrash.vue'
 import TabStrip from '@/components/common/TabStrip.vue'
@@ -274,6 +290,20 @@ const toggleGroup = (assigneeId) => {
 }
 
 // 2026-06-26: groupTasksByAssignee 已抽到 utils/taskGroup.js，这里直接 import
+
+// 2026-12-18: 仪表盘卷首的「逾期 / 今日到期」速览需要把任务区切到对应筛选。
+// 这里只暴露一个入口，筛选状态仍然只有 useTask 一份，不在仪表盘另存一份。
+const focusFilter = (patch) => {
+  Object.assign(filters.value, patch)
+  activeTab.value = 'tasks'
+  document.querySelector('.tv-embed')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+defineExpose({ focusFilter })
+
+// 2026-12-18: 把「当前是否只看逾期」回传给宿主（仪表盘卷首），
+// 让卷首的速览条显示真实状态，而不是各自记一份开关。
+const emit = defineEmits(['filter-change'])
+watch(() => filters.value.overdue, (v) => emit('filter-change', { overdue: !!v }), { immediate: true })
 
 const groupedActiveTasks = computed(() => groupTasksByAssignee(activeTasks.value))
 const groupedDoneTasks = computed(() => groupTasksByAssignee(doneTasks.value))
@@ -596,6 +626,70 @@ onMounted(() => {
   border-right: 1px solid var(--color-border-light, #ebeef5);
   padding-right: 16px;
 }
+/* 2026-12-18: 左右两栏原先把日期放在独立 .task-due 列，已完成侧只有「-」，
+   行高与文字基线对不齐。改为标题 + meta（优先级 · 状态 · 日期）两行同构，
+   两栏用同一套行高，扫读时左右逐行对齐。 */
+.paired-col .task-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 8px 4px;
+}
+.paired-col .task-content { min-width: 0; }
+.paired-col .task-title {
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.paired-col .task-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  min-height: 20px;
+}
+.paired-col .task-due-inline {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 11px;
+  color: var(--color-text-secondary, #909399);
+  white-space: nowrap;
+}
+.paired-col .task-due-inline.overdue { color: var(--color-danger, #f56c6c); }
+.paired-col .task-due-inline--muted { color: var(--color-text-placeholder, #c0c4cc); }
+.paired-col .task-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.paired-col .task-row:hover .task-actions,
+.paired-col .task-row:focus-within .task-actions { opacity: 1; }
+
+/* 嵌入仪表盘时的紧凑统计行 */
+.task-compact-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 2px 0 10px;
+  flex-wrap: wrap;
+}
+.task-compact-meta {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--color-text-secondary, #909399);
+}
+.task-compact-meta b { font-family: Consolas, 'Courier New', monospace; color: var(--color-text-primary); }
+.task-compact-meta b.ok { color: var(--color-success); }
+.task-compact-meta b.hot { color: var(--color-danger); }
 .paired-col-right {
   padding-left: 0;
 }

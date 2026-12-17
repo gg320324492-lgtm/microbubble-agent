@@ -21,6 +21,40 @@
             </el-button>
           </div>
 
+          <!-- 2026-12-18: 卷首右侧原本只有一颗按钮，整块留白。
+               改为「今日速览」提示条，把逾期 / 今日到期 / 本周会议 / 网盘四件事接到卷首，
+               用户首屏即可判断今天要先处理什么。
+               ⚠️ 只有「逾期」是任务区真实存在的筛选（后端 ?overdue=true）；
+               「今日到期」后端没有对应筛选，做成只读展示条，不假装能筛选。 -->
+          <div v-if="!loadingCards" class="hero-tips" aria-label="今日速览">
+            <button
+              class="hero-tip"
+              :class="overdueCount > 0 ? 'tip--danger' : 'tip--ok'"
+              type="button"
+              :aria-pressed="overdueOnly"
+              :title="overdueOnly ? '点击恢复显示全部进行中任务' : '点击只看逾期任务'"
+              @click="toggleOverdueTasks"
+            >
+              <span class="tip-mark">{{ overdueCount > 0 ? '!' : '✓' }}</span>
+              <span><b>{{ overdueCount }}</b> 逾期任务<em v-if="overdueOnly" class="tip-state">只看</em></span>
+            </button>
+            <div
+              class="hero-tip hero-tip--static"
+              :class="todayDueCount > 0 ? 'tip--ok' : 'tip--quiet'"
+            >
+              <span class="tip-mark">◷</span>
+              <span><b>{{ todayDueCount }}</b> 今日到期</span>
+            </div>
+            <button class="hero-tip tip--quiet" type="button" @click="$router.push('/meetings')">
+              <span class="tip-mark">§</span>
+              <span><b>{{ weekMeetings }}</b> 本周会议</span>
+            </button>
+            <button class="hero-tip tip--quiet" type="button" @click="$router.push('/drive')">
+              <span class="tip-mark">▤</span>
+              <span><b>{{ driveUsedGB }}</b> GB 网盘</span>
+            </button>
+          </div>
+
           <!-- 🐰 兔子角: 独立纵向区间, 气泡在按钮下方留出, 不再压到操作区 -->
           <div class="hero-pets">
             <div class="pet-slot">
@@ -125,7 +159,7 @@
 
     <!-- ═══ 任务管理 (批次⑩.80 完整迁入 — 侧栏任务管理入口指向本页) ═══ -->
     <div class="tv-embed">
-      <TaskView />
+      <TaskView ref="taskViewRef" embedded @filter-change="onTaskFilterChange" />
     </div>
   </div>
 </template>
@@ -247,6 +281,15 @@ const driveUsedGB = computed(() => {
   const used = driveQuota.value?.used_bytes
   return used ? (used / Math.pow(1024, 3)).toFixed(1) : '—'
 })
+// 2026-12-18: 卷首速览的跳转 —— 通过 TaskView 暴露的 focusFilter 改筛选，
+// 保证「点逾期」看到的就是任务区同一份筛选状态，不另存一份。
+// overdueOnly 只镜像 TaskView 回传的真实状态（filter-change），不是独立开关。
+const taskViewRef = ref(null)
+const overdueOnly = ref(false)
+const onTaskFilterChange = ({ overdue }) => { overdueOnly.value = overdue }
+const toggleOverdueTasks = () => {
+  taskViewRef.value?.focusFilter({ overdue: !overdueOnly.value })
+}
 const driveFileCount = computed(() => driveQuota.value?.file_count ?? '—')
 const driveWeekNew = computed(() =>
   driveFiles.value.filter(f => f.created_at && dayjs(f.created_at).isAfter(dayjs().subtract(7, 'day'))).length
@@ -367,11 +410,33 @@ onMounted(() => {
   color: var(--muted); margin-bottom: 14px;
 }
 .hero-meta-sep { margin: 0 8px; color: var(--line-dash); }
+/* 2026-12-18: 卷首右侧速览 —— 2×2 网格，宽度与按钮组对齐，填补原空白 */
+.hero-tips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(148px, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+  width: 100%;
+}
 .hero-tip {
   display: inline-flex; align-items: center; gap: 8px;
   font-size: 13px; color: var(--muted);
   border: 1px dashed var(--line-dash); border-radius: 3px;
-  padding: 5px 12px; background: transparent;
+  padding: 7px 12px; background: transparent;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.hero-tip:hover { background: rgba(14, 118, 110, 0.06); border-color: var(--teal); }
+/* 只读提示条：没有可执行动作，不显示 hover / 手型，避免让人以为能点 */
+.hero-tip--static { cursor: default; }
+.hero-tip--static:hover { background: transparent; border-color: var(--line-dash); }
+.tip-state {
+  margin-left: 6px; padding: 0 5px;
+  font-style: normal; font-size: 10px;
+  border: 1px solid currentColor; border-radius: 2px;
+  opacity: 0.85;
 }
 .hero-tip b { font-family: var(--font-mono); font-size: 14px; }
 .tip-mark {
@@ -387,7 +452,7 @@ onMounted(() => {
 .tip--ok .tip-mark { background: var(--teal); color: var(--card); }
 .tip--quiet .tip-mark { background: var(--muted); color: var(--card); }
 
-.hero-side { display: flex; flex-direction: column; align-items: flex-end; gap: 0; flex-shrink: 0; }
+.hero-side { display: flex; flex-direction: column; align-items: flex-end; gap: 0; flex: 0 0 340px; max-width: 340px; }
 .hero-actions { display: flex; gap: 12px; z-index: 5; position: relative; }
 
 /* ── 兔子角 ─────────────────────────────── */
@@ -598,24 +663,27 @@ onMounted(() => {
 /* ── 批次⑩.79 方案 A: 三模块卡 ─────────────── */
 .tri-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-bottom: 26px; }
 @media (max-width: 900px) { .tri-grid { grid-template-columns: 1fr; } }
-.tri-card { padding-bottom: 16px; min-height: 150px; }
-.tri-card .card-head { padding: 14px 20px 10px; }
-.kpi-body { padding: 4px 22px 6px; min-height: 74px; }
+/* 2026-12-18: 三卡原为 42px 大数字 + 三等分环形，空卡（会议 0 / 网盘 0.0GB）
+   也被等宽硬撑成 221px 高，视觉很空。改为「主数字一行 + 辅助一行」的紧凑卡：
+   主数字降到 32px，辅助项改为左对齐一行文字，卡高随内容收缩。 */
+.tri-card { padding-bottom: 0; }
+.tri-card .card-head { padding: 12px 18px 8px; border-bottom-width: 1px; margin-bottom: 0; }
+.kpi-body { padding: 12px 18px 14px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
 .kpi-big {
-  font-family: var(--font-mono); font-size: 42px; font-weight: 700; line-height: 1.1;
+  font-family: var(--font-mono); font-size: 32px; font-weight: 700; line-height: 1;
   font-variant-numeric: tabular-nums; color: var(--teal);
 }
-.kpi-unit { font-family: var(--font-serif); font-size: 13px; color: var(--muted); margin-left: 8px; }
+.kpi-unit { font-family: var(--font-serif); font-size: 12px; color: var(--muted); margin-left: 6px; }
 .kpi-ring {
-  display: flex; justify-content: space-between; gap: 8px;
-  margin-top: 14px; padding-top: 12px;
-  border-top: 1px dashed var(--line-dash);
+  display: flex; align-items: baseline; gap: 16px;
+  margin: 0; padding: 0; border: 0;
+  flex-wrap: wrap;
 }
-.kr { text-align: center; min-width: 0; }
-.kr .n { font-family: var(--font-mono); font-size: 16px; font-weight: 700; color: var(--ink); }
+.kr { display: flex; align-items: baseline; gap: 5px; text-align: left; min-width: 0; }
+.kr .n { font-family: var(--font-mono); font-size: 14px; font-weight: 700; color: var(--ink); }
 .kr .n.hot { color: var(--coral); }
-.kr .l { font-size: 10px; color: var(--muted); margin-top: 3px; letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tri-skel-line { height: 46px; }
+.kr .l { font-size: 11px; color: var(--muted); letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+.tri-skel-line { height: 30px; }
 
 /* ── 批次⑩.80 任务管理完整迁入 (tv-embed) ─────────────── */
 .tv-embed :deep(.page-container) { padding: 0; max-width: none; }
