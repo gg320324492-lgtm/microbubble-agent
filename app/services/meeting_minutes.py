@@ -154,16 +154,15 @@ def contract_summary(text: Any, *, allow_empty: bool = False) -> str:
     return result
 
 
-def summary_contract_violation(text: Any) -> Optional[str]:
+def summary_contract_violation(text: Any, *, allow_empty: bool = True) -> Optional[str]:
     """返回摘要违反硬契约的原因；合规时返回 None。
 
-    3-6 句是**生成目标**，不是数据库硬约束：手工编辑或测试夹具里
-    一句话摘要是合法的。唯一必须拦截的是「把详情流水账塞进 summary」，
-    即超过 300 字上限。
+    3-6 句是**生成目标**，不是数据库硬约束；唯一硬契约是
+    「不超过 300 字」。手工编辑允许显式清空摘要。
     """
     raw = str(text or "").strip()
     if not raw:
-        return None
+        return None if allow_empty else "摘要不能为空"
     if len(raw) > SUMMARY_MAX_CHARS:
         return f"摘要 {len(raw)} 字，超过 {SUMMARY_MAX_CHARS} 字上限"
     return None
