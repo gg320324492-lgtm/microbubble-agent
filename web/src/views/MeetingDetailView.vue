@@ -181,14 +181,22 @@
                   <section v-if="meeting.summary" class="topic-brief">
                     <div class="topic-brief-main">
                       <div class="topic-eyebrow">THE MEETING IN ONE PARAGRAPH</div>
-                      <p>{{ summaryPreview }}</p>
+                      <div
+                        class="summary-reading"
+                        :class="{ 'is-expanded': showFullSummary }"
+                      >
+                        <p v-for="(paragraph, index) in summaryParagraphs" :key="index">
+                          <span v-if="paragraph.title" class="summary-label">{{ paragraph.title }}</span>{{ paragraph.text }}
+                        </p>
+                      </div>
                       <button
                         v-if="summaryCanExpand"
-                        class="topic-text-btn"
+                        class="topic-text-btn summary-toggle"
                         type="button"
+                        :aria-expanded="showFullSummary"
                         @click="showFullSummary = !showFullSummary"
                       >
-                        {{ showFullSummary ? '收起摘要' : '展开完整摘要' }}
+                        {{ showFullSummary ? '收起摘要 ↑' : '展开完整摘要 ↓' }}
                       </button>
                     </div>
                     <div class="topic-facts">
@@ -761,6 +769,46 @@ const summaryPreview = computed(() => {
   return showFullSummary.value || summary.length <= 140 ? summary : `${summary.slice(0, 140)}…`
 })
 const summaryCanExpand = computed(() => (meeting.value?.summary || '').length > 140)
+
+// 展开摘要时按「背景与进展 / 结论与判断 / 后续事项」切成短段，避免长文本墙；
+// 收起态只留第一段预览，折叠边界与原来的 140 字保持一致。
+const summaryParagraphs = computed(() => {
+  const preview = summaryPreview.value.trim()
+  if (!preview) return []
+  if (!showFullSummary.value) return [{ title: '', text: preview }]
+
+  // 只按句号/问号/叹号/分号切句，句子顺序绝不重排，避免改变摘要原意。
+  const sentences = preview.match(/[^。！？；]+[。！？；]?/g)?.map((s) => s.trim()).filter(Boolean) || [preview]
+  if (sentences.length <= 2) return [{ title: '', text: preview }]
+
+  // 按字符量分成三段，切点只落在句子边界；关键词不参与重排，只作为短标签的语义提示。
+  const totalChars = sentences.reduce((sum, sentence) => sum + sentence.length, 0)
+  const cuts = []
+  let cumulative = 0
+  for (let i = 0; i < sentences.length - 1 && cuts.length < 2; i++) {
+    cumulative += sentences[i].length
+    if (cumulative >= totalChars * (cuts.length + 1) / 3) cuts.push(i + 1)
+  }
+  while (cuts.length < 2 && cuts.at(-1) != null && cuts.at(-1) < sentences.length - 1) {
+    cuts.push(cuts.at(-1) + 1)
+  }
+
+  const slices = []
+  let start = 0
+  for (const cut of cuts) {
+    if (cut <= start || cut >= sentences.length) continue
+    slices.push(sentences.slice(start, cut).join(''))
+    start = cut
+  }
+  slices.push(sentences.slice(start).join(''))
+
+  const titles = slices.length >= 3
+    ? ['背景与进展', '讨论与判断', '结论与行动']
+    : slices.length === 2
+      ? ['背景与进展', '结论与行动']
+      : ['']
+  return slices.map((text, index) => ({ title: titles[index] || '', text }))
+})
 
 function toggleTopic(index) {
   const next = new Set(expandedTopics.value)
@@ -1841,19 +1889,40 @@ onMounted(async () => {
   color: var(--color-primary, #ff7a5c);
 }
 .topic-brief-main .topic-eyebrow { color: var(--md-brief-eyebrow); margin-bottom: 9px; }
-.topic-brief-main p {
+.summary-reading {
   position: relative;
   z-index: 1;
   max-width: 680px;
-  /* 2026-12-17: 展开完整摘要（可达 2000+ 字）时必须在卡片内部滚动，
-     否则摘要撑高整张卡，议题板/行动板被挤出视口，右侧统计卡也被拉成细长条。 */
+  /* 展开摘要可达 2000+ 字：先分段，再在卡片内部滚动，
+     避免摘要撑高整张卡把议题板/行动板挤出视口。 */
   max-height: 280px;
   overflow-y: auto;
-  margin: 0;
-  padding-right: 6px;
+  padding-right: 10px;
+}
+.summary-reading p {
+  position: relative;
+  margin: 0 0 10px;
   font-family: "Noto Serif SC", "Songti SC", serif;
-  font-size: 16px;
-  line-height: 1.8;
+  font-size: 15px;
+  line-height: 1.75;
+  color: var(--md-brief-text);
+}
+.summary-reading p:last-child { margin-bottom: 0; }
+.summary-label {
+  display: block;
+  margin-bottom: 3px;
+  font-family: Consolas, monospace;
+  font-size: 9px;
+  font-style: normal;
+  letter-spacing: .16em;
+  color: var(--md-brief-eyebrow);
+  opacity: .82;
+}
+.topic-brief-main p {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  font-family: "Noto Serif SC", "Songti SC", serif;
   color: var(--md-brief-text);
 }
 .topic-text-btn {
@@ -1870,6 +1939,24 @@ onMounted(async () => {
   border-bottom: 1px solid currentColor;
 }
 .topic-brief-main .topic-text-btn { color: var(--md-brief-link); }
+.topic-brief-main .summary-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 11px;
+  padding: 5px 9px;
+  border: 1px solid rgba(239, 248, 243, .28);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .08);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  transition: background .18s ease, border-color .18s ease;
+}
+.topic-brief-main .summary-toggle:hover {
+  background: rgba(255, 255, 255, .16);
+  border-color: rgba(255, 255, 255, .38);
+}
 .topic-facts {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1966,7 +2053,7 @@ onMounted(async () => {
 @media (max-width: 680px) {
   .topic-grid { grid-template-columns: 1fr; }
   .topic-brief-main { padding: 17px; }
-  .topic-brief-main p { font-size: 14px; }
+  .summary-reading p { font-size: 14px; }
 }
 
 
@@ -2058,7 +2145,7 @@ onMounted(async () => {
   background: linear-gradient(135deg, #1d4a42 0%, #173b34 100%);
   border: 1px solid #2f5b52;
 }
-[data-theme="dark"] .topic-brief-main p { color: var(--md-brief-text); }
+[data-theme="dark"] .summary-reading p { color: var(--md-brief-text); }
 [data-theme="dark"] .topic-brief-main .topic-eyebrow,
 [data-theme="dark"] .topic-brief-main .topic-text-btn { color: var(--md-brief-eyebrow); }
 [data-theme="dark"] .topic-facts > div {
