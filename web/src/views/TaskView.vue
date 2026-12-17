@@ -1,10 +1,9 @@
 <template>
   <div class="task-view" :class="{ 'task-view--embedded': embedded }">
-    <!-- 卷首档案头 (G 稿语言: 衬线标题 + mono 元信息 + 硬阴影边框卡)
+    <!-- 标题区（非嵌入）：一行标题 + 一行统计
          2026-12-18: 嵌入仪表盘时仪表盘已有页面级标题，这里不再重复「任务管理」大标题，
-         只保留一行 mono 统计，避免同一屏出现两级标题。 -->
-    <div v-if="!embedded" class="dossier-head fade-slide-up stagger-1">
-      <span class="dh-tag">TASK DOSSIER · 任务卷宗</span>
+         只保留一行紧凑统计，避免同一屏出现两级标题。 -->
+    <div v-if="!embedded" class="dossier-head">
       <h1 class="dh-title">任务管理</h1>
       <div class="dh-meta">
         <span class="dh-count"><b>{{ activeTasks.length }}</b> 进行中</span>
@@ -12,17 +11,15 @@
         <span class="dh-count"><b class="ok">{{ doneTasks.length }}</b> 已完成</span>
         <span class="dh-sep">·</span>
         <span class="dh-count"><b>{{ total }}</b> 总计</span>
-        <span class="dh-date">{{ dossierDate }}</span>
       </div>
     </div>
 
     <!-- Tab 切换: 任务列表 / 垃圾桶 — 批次⑩.78 铁律 31: 弃用 el-tabs 改共享 TabStrip (分段药丸) -->
     <!-- 嵌入仪表盘时：大标题已省略，这里补一行紧凑统计 + 页签 -->
     <div v-if="embedded" class="task-compact-head">
-      <span class="section-title">§ 任务 <em>TASKS</em></span>
-      <span class="head-cnt">{{ activeTasks.length }}</span>
+      <span class="task-compact-title">任务</span>
       <span class="task-compact-meta">
-        <b class="ok">{{ doneTasks.length }}</b> 已完成 · 共 <b>{{ total }}</b> 条
+        <b>{{ activeTasks.length }}</b> 进行中 · <b class="ok">{{ doneTasks.length }}</b> 已完成 · 共 <b>{{ total }}</b> 条
         <template v-if="overdueCount > 0"> · <b class="hot">{{ overdueCount }}</b> 逾期</template>
       </span>
     </div>
@@ -68,15 +65,15 @@
 
         <!-- 任务列表 — 按负责人配对：左进行中，右已完成 -->
         <el-card class="task-list-card card fade-slide-up stagger-2">
-          <!-- 总表头 -->
+          <!-- 总表头（sticky） -->
           <div class="paired-header">
             <div class="paired-header-left">
-              <span class="section-title">§ 进行中 <em>IN PROGRESS</em></span>
+              <span class="section-title">进行中</span>
               <span class="head-cnt">{{ activeTasks.length }}</span>
-              <span v-if="overdueCount > 0" class="overdue-seal">需处理 · {{ overdueCount }}</span>
+              <span v-if="overdueCount > 0" class="overdue-seal">逾期 {{ overdueCount }}</span>
             </div>
             <div class="paired-header-right">
-              <span class="section-title">§ 已完成 <em>DONE</em></span>
+              <span class="section-title">已完成</span>
               <span class="head-cnt ok">{{ doneTasks.length }}</span>
               <template v-if="doneTasks.length > 0">
                 <el-button v-if="!doneEditMode" size="small" text class="edit-mode-btn" @click="enterDoneEditMode">
@@ -106,14 +103,14 @@
                   v-if="memberStore.getMemberAvatar(pair.assignee_id)"
                   :src="memberStore.getMemberAvatar(pair.assignee_id)"
                   :alt="`${memberStore.getMemberName(pair.assignee_id)}的头像`"
-                  :size="36"
+                  :size="28"
                   class="group-avatar"
                 />
-                <el-avatar v-else :size="36" style="background: var(--color-primary)" class="group-avatar">
+                <el-avatar v-else :size="28" style="background: var(--color-primary)" class="group-avatar">
                   {{ memberStore.getMemberName(pair.assignee_id).charAt(0) }}
                 </el-avatar>
                 <span class="group-name">{{ memberStore.getMemberName(pair.assignee_id) }}</span>
-                <span class="group-cnt">{{ pair.activeTasks.length + pair.doneTasks.length }} ITEMS</span>
+                <span class="group-cnt">{{ pair.activeTasks.length + pair.doneTasks.length }} 项</span>
                 <el-icon class="collapse-icon" :class="{ collapsed: collapsedGroups[pair.assignee_id] }"><ArrowDown /></el-icon>
               </div>
             </div>
@@ -129,27 +126,26 @@
                   :class="{ overdue: isOverdue(task) }"
                 >
                   <el-button circle size="default" class="complete-btn complete-btn--outline" @click="toggleTaskStatus(task)" title="标记完成">
-                    <el-icon size="18"><Check /></el-icon>
+                    <el-icon size="14"><Check /></el-icon>
                   </el-button>
-                  <div class="task-content">
-                    <div class="task-title">{{ task.title }}</div>
-                    <div class="task-meta">
-                      <span class="chip" :class="prClass(task.priority)">P-{{ getPriorityLabel(task.priority) }}</span>
-                      <span v-if="task.status === 'in_progress'" class="chip st">进行中</span>
-                      <span v-else-if="task.status === 'blocked'" class="chip bl">阻塞</span>
-                      <span class="task-due-inline" :class="{ overdue: isOverdue(task) }">
-                        <el-icon v-if="isOverdue(task)" color="var(--color-danger)"><Warning /></el-icon>
-                        {{ formatDate(task.due_date) }}
-                      </span>
-                    </div>
+                  <div class="task-title-cell">
+                    <span class="task-title">{{ task.title }}</span>
+                    <span v-if="task.status === 'in_progress'" class="chip st">进行中</span>
+                    <span v-else-if="task.status === 'blocked'" class="chip bl">阻塞</span>
+                  </div>
+                  <div class="task-priority">
+                    <span class="chip" :class="prClass(task.priority)">{{ getPriorityLabel(task.priority) }}</span>
+                  </div>
+                  <div class="task-due-inline" :class="{ overdue: isOverdue(task) }">
+                    {{ formatDate(task.due_date) }}
                   </div>
                   <div class="task-actions">
                     <template v-if="isAdmin || task.created_by === currentUserId || task.assignee_id === currentUserId">
                       <el-button circle size="default" class="task-action-btn task-action-btn--edit" aria-label="编辑" @click="editTask(task)">
-                        <el-icon size="18"><Edit /></el-icon>
+                        <el-icon size="14"><Edit /></el-icon>
                       </el-button>
                       <el-button circle size="default" class="task-action-btn task-action-btn--delete" aria-label="删除" @click="deleteTask(task)">
-                        <el-icon size="18"><Delete /></el-icon>
+                        <el-icon size="14"><Delete /></el-icon>
                       </el-button>
                     </template>
                   </div>
@@ -163,23 +159,26 @@
                   v-for="task in pair.doneTasks"
                   :key="task.id"
                   class="task-row done-row"
-                  :class="{ 'is-selected': selectedDoneIds.has(task.id) }"
+                  :class="{ 'is-selected': selectedDoneIds.has(task.id), 'has-checkbox': doneEditMode }"
                 >
                   <el-checkbox v-if="doneEditMode" :model-value="selectedDoneIds.has(task.id)" class="row-checkbox" @change="toggleSelectDone(task.id)" />
                   <el-button circle size="default" class="complete-btn complete-btn--done" @click="toggleTaskStatus(task)" title="取消完成">
-                    <el-icon size="18"><Check /></el-icon>
+                    <el-icon size="14"><Check /></el-icon>
                   </el-button>
-                  <div class="task-content">
-                    <div class="task-title task-done">{{ task.title }}</div>
-                    <div class="task-meta">
-                      <span class="chip dn">已完成</span>
-                      <span class="task-due-inline task-due-inline--muted">{{ formatDate(task.due_date) }}</span>
-                    </div>
+                  <div class="task-title-cell">
+                    <span class="task-title task-done">{{ task.title }}</span>
+                    <span class="chip dn">已完成</span>
+                  </div>
+                  <div class="task-priority">
+                    <span class="chip" :class="prClass(task.priority)">{{ getPriorityLabel(task.priority) }}</span>
+                  </div>
+                  <div class="task-due-inline task-due-inline--muted">
+                    {{ formatDate(task.due_date) }}
                   </div>
                   <div class="task-actions">
                     <template v-if="isAdmin || task.created_by === currentUserId || task.assignee_id === currentUserId">
                       <el-button circle size="default" class="task-action-btn task-action-btn--delete" aria-label="删除" @click="deleteTask(task)">
-                        <el-icon size="18"><Delete /></el-icon>
+                        <el-icon size="14"><Delete /></el-icon>
                       </el-button>
                     </template>
                   </div>
@@ -559,41 +558,210 @@ onMounted(() => {
 </script>
 
 <style scoped>
+/* ==========================================================================
+ * 任务区 v2（2026-12-18）—— 原生对齐「课题组网盘」工作台语言
+ *
+ * 不再沿用旧的「报纸档案」皮肤（段落符号 / 全大写英文标签 / 衬线标题 / 虚线 / 草线色）。
+ * 令牌全部在根节点 .task-view 原生定义（不依赖 Dashboard 的覆盖层）：
+ *   底 #f4f2ea / 卡 #fbf9f3 / 线 #e5e1d8 / 浅线 #ece9e0
+ *   墨 #151e28 / 正文 #333d49 / 次要 #4a5563
+ *   主色墨绿 #0e766e（深 #0b5d56）、危险 #c0562f、圆角 3px。
+ * 列表形态照网盘表格：整块一张白卡，表头 sticky，行按同一套 grid 列定义对齐。
+ * ========================================================================== */
 
 .task-view {
+  /* ---- 工作台令牌（与网盘页 / 仪表盘同源，原生定义） ---- */
+  --tv-paper: #f4f2ea;
+  --tv-card: #fbf9f3;
+  --tv-line: #e5e1d8;
+  --tv-line-soft: #ece9e0;
+  --tv-ink: #151e28;
+  --tv-ink-regular: #333d49;
+  --tv-ink-secondary: #4a5563;
+  --tv-primary: #0e766e;
+  --tv-primary-dark: #0b5d56;
+  --tv-primary-bg: rgba(14, 118, 110, 0.09);
+  --tv-primary-border: rgba(14, 118, 110, 0.35);
+  --tv-danger: #c0562f;
+  --tv-danger-bg: rgba(192, 86, 47, 0.09);
+  --tv-danger-border: rgba(192, 86, 47, 0.3);
+  --tv-amber: #8a5a12;
+  --tv-amber-bg: #f4e8d3;
+  --tv-neutral: #4a5563;
+  --tv-neutral-bg: #ece9e0;
+  --tv-on-primary: var(--el-color-white, #fff);
+  --tv-radius: 3px;
+  --tv-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
+  --tv-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+
+  /* ---- 作用域重映射：让子组件 / Element Plus 同肤 ---- */
+  --color-primary: var(--tv-primary);
+  --color-primary-dark: var(--tv-primary-dark);
+  --color-primary-strong: var(--tv-primary);
+  --color-primary-bg: var(--tv-primary-bg);
+  --color-primary-border: var(--tv-primary-border);
+  --color-primary-rgb: 14, 118, 110;
+  --color-bg-page: var(--tv-paper);
+  --color-bg-card: var(--tv-card);
+  --color-border: var(--tv-line);
+  --color-border-light: var(--tv-line-soft);
+  --color-text-primary: var(--tv-ink);
+  --color-text-secondary: var(--tv-ink-secondary);
+  --color-text-placeholder: var(--tv-ink-secondary);
+  --color-danger: var(--tv-danger);
+  --color-danger-rgb: 192, 86, 47;
+  --el-color-primary: var(--tv-primary);
+  --el-color-danger: var(--tv-danger);
+  --el-border-color: var(--tv-line);
+  --el-border-color-light: var(--tv-line-soft);
+  --el-border-radius-base: var(--tv-radius);
+
   height: 100%;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: 12px;
+  background: var(--tv-paper);
+  border-radius: 14px;
+  padding: 4px;
+  font-family: var(--tv-font);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--tv-ink-regular);
 }
 
-/* ===== 筛选卡片 ===== */
-.filter-card {
-  margin-bottom: 0;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border);
-  box-shadow: var(--shadow-sm);
-  background: var(--color-bg-card);
+/* ---- 标题区（非嵌入）---- */
+.dossier-head {
+  background: var(--tv-card);
+  border: 1px solid var(--tv-line);
+  border-radius: var(--tv-radius);
+  padding: 16px 18px;
+}
+.dh-title {
+  font-family: var(--tv-font);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--tv-ink);
+  margin: 0;
+}
+.dh-meta {
+  margin-top: 6px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--tv-ink-secondary);
+}
+.dh-count b {
+  font-family: var(--tv-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tv-ink);
+}
+.dh-count b.ok { color: var(--tv-primary); }
+.dh-sep { color: var(--tv-line); }
+
+/* ---- 紧凑统计行（嵌入仪表盘）---- */
+.task-compact-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 2px 2px 0;
+  flex-wrap: wrap;
+}
+.task-compact-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tv-ink);
+}
+.task-compact-meta {
+  font-size: 12px;
+  color: var(--tv-ink-secondary);
+}
+.task-compact-meta b {
+  font-family: var(--tv-mono);
+  font-weight: 600;
+  color: var(--tv-ink);
+}
+.task-compact-meta b.ok { color: var(--tv-primary); }
+.task-compact-meta b.hot { color: var(--tv-danger); }
+
+/* TabStrip 自带独立令牌（墨底药丸），这里按网盘语言重设：卡片底 + 3px 圆角 +
+   选中项浅绿底墨绿字，与筛选/列表卡片同一套线色。 */
+.task-tabs {
+  margin: 0 0 2px;
+}
+.task-tabs :deep(.tab-strip) {
+  --ts-ink: var(--tv-ink);
+  --ts-steel: var(--tv-ink-secondary);
+  --ts-fog: var(--tv-ink-secondary);
+  --ts-hair: var(--tv-line);
+  --ts-teal: var(--tv-primary);
+  --ts-mono: var(--tv-mono);
+  border-radius: var(--tv-radius);
+  background: var(--tv-card);
+}
+.task-tabs :deep(.tab-strip__item) {
+  border-radius: var(--tv-radius);
+  font-family: var(--tv-font);
+  font-size: 13px;
+  letter-spacing: 0;
+  padding: 6px 14px;
+}
+.task-tabs :deep(.tab-strip__item.is-active) {
+  background: var(--tv-primary-bg);
+  color: var(--tv-primary-dark);
+  font-weight: 600;
+}
+.task-tabs :deep(.tab-strip__item.is-active .tab-strip__no) {
+  color: var(--tv-primary);
 }
 
-/* ===== 任务列表卡片 ===== */
+/* ===== 卡片（筛选栏 / 列表）===== */
+.filter-card,
 .task-list-card {
   margin-bottom: 0;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border);
-  box-shadow: var(--shadow-sm);
-  background: var(--color-bg-card);
+  border-radius: var(--tv-radius) !important;
+  border: 1px solid var(--tv-line) !important;
+  box-shadow: none !important;
+  background: var(--tv-card) !important;
+}
+.filter-card :deep(.el-card__body),
+.task-list-card :deep(.el-card__body) {
+  padding: 12px 16px;
+}
+.task-list-card :deep(.el-card__body) { padding: 0; }
+
+.filter-card .create-task-btn {
+  width: 100%;
+}
+.filter-card :deep(.el-button--primary:not(.is-text):not(.is-link)) {
+  background-color: var(--tv-primary) !important;
+  border-color: var(--tv-primary) !important;
+  color: var(--tv-on-primary) !important;
+  border-radius: var(--tv-radius) !important;
+  font-weight: 600;
+}
+.filter-card :deep(.el-button--primary:not(.is-text):not(.is-link):hover),
+.filter-card :deep(.el-button--primary:not(.is-text):not(.is-link):focus) {
+  background-color: var(--tv-primary-dark) !important;
+  border-color: var(--tv-primary-dark) !important;
 }
 
-/* ===== 配对布局：按负责人左右对齐 ===== */
+/* ===== 总表头（sticky，压在分组行之上）===== */
 .paired-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--color-border-light, #ebeef5);
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 16px;
+  background: var(--tv-card);
+  border-bottom: 1px solid var(--tv-line);
 }
 .paired-header-left,
 .paired-header-right {
@@ -601,599 +769,356 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
 }
+.section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tv-ink-secondary);
+  letter-spacing: 0;
+}
+.head-cnt {
+  font-family: var(--tv-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tv-primary);
+  background: var(--tv-primary-bg);
+  border-radius: var(--tv-radius);
+  padding: 0 6px;
+  line-height: 18px;
+}
+.head-cnt.ok {
+  color: var(--tv-neutral);
+  background: var(--tv-neutral-bg);
+}
+.overdue-seal {
+  font-size: 12px;
+  color: var(--tv-danger);
+  background: var(--tv-danger-bg);
+  border: 1px solid var(--tv-danger-border);
+  border-radius: var(--tv-radius);
+  padding: 0 6px;
+  line-height: 18px;
+}
+.edit-mode-btn { margin-left: 4px !important; }
+.batch-btn { margin-left: 4px !important; }
+
+/* ===== 负责人分组 ===== */
 .paired-row {
-  display: flex;
-  flex-direction: column;
-  border-bottom: 1px solid var(--color-border-light, #ebeef5);
-  padding: 12px 0;
+  border-bottom: 1px solid var(--tv-line);
 }
-.paired-row:last-child {
-  border-bottom: none;
+.paired-row:last-child { border-bottom: none; }
+.paired-avatar-col { flex-shrink: 0; }
+/* 与 .task-row 同一套列定义 ⇒ 头像对齐完成按钮列、姓名对齐标题列、计数落到日期列 */
+.group-header {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 72px 96px 64px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  cursor: pointer;
+  background: var(--tv-card);
+  transition: background-color 0.15s ease;
 }
-.paired-avatar-col {
+.group-header:hover { background: var(--tv-paper); }
+.group-header :deep(.el-avatar) {
+  border-radius: 50% !important;
+  border: 1px solid var(--tv-line);
   flex-shrink: 0;
 }
+.group-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tv-ink);
+}
+.group-cnt {
+  font-family: var(--tv-mono);
+  font-size: 12px;
+  color: var(--tv-ink-secondary);
+  white-space: nowrap;
+}
+.group-header .collapse-icon { justify-self: end; }
+.collapse-icon {
+  color: var(--tv-ink-secondary);
+  transition: transform 0.2s;
+}
+.collapse-icon.collapsed { transform: rotate(-90deg); }
+
 .paired-content {
-  display: flex;
-  gap: 16px;
-  margin-top: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0;
+  background: var(--tv-card);
 }
-.paired-col {
-  flex: 1;
-  min-width: 0;
-}
-.paired-col-left {
-  border-right: 1px solid var(--color-border-light, #ebeef5);
-  padding-right: 16px;
-}
-/* 2026-12-18: 左右两栏原先把日期放在独立 .task-due 列，已完成侧只有「-」，
-   行高与文字基线对不齐。改为标题 + meta（优先级 · 状态 · 日期）两行同构，
-   两栏用同一套行高，扫读时左右逐行对齐。 */
+.paired-col { min-width: 0; }
+.paired-col-left { border-right: 1px solid var(--tv-line-soft); }
+
+/* 两栏共用同一套列定义，左右逐行对齐
+   [状态按钮 28px] [标题 1fr] [优先级 72px] [截止日期 96px] [操作 64px] */
 .paired-col .task-row {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto;
+  grid-template-columns: 28px minmax(0, 1fr) 72px 96px 64px;
   align-items: center;
-  gap: 12px;
-  min-height: 58px;
-  padding: 8px 4px;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--tv-line-soft);
+  transition: background-color 0.15s ease;
 }
-.paired-col .task-content { min-width: 0; }
-.paired-col .task-title {
-  font-size: 14px;
-  line-height: 1.45;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.paired-col .task-row:last-child { border-bottom: none; }
+.paired-col .task-row:hover { background: var(--tv-paper); }
+.paired-col .task-row.has-checkbox {
+  grid-template-columns: 16px 28px minmax(0, 1fr) 72px 96px 64px;
 }
-.paired-col .task-meta {
+.paired-col .task-row.overdue { background: var(--tv-danger-bg); }
+
+/* ---- 标题 + 状态 chip（同一行，标题过长省略）---- */
+.task-title-cell {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 4px;
-  min-height: 20px;
+  min-width: 0;
 }
-.paired-col .task-due-inline {
-  margin-left: auto;
+.task-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--tv-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.task-title.task-done {
+  color: var(--tv-ink-secondary);
+  font-weight: 400;
+  text-decoration: line-through;
+  text-decoration-color: var(--tv-line);
+}
+
+/* ---- 完成态行 ---- */
+.task-row.done-row { background: var(--tv-card); }
+.task-row.done-row.is-selected { background: var(--tv-primary-bg); }
+
+/* ---- 优先级 chip：高 / 中 / 低 ---- */
+.task-priority { display: flex; justify-content: flex-start; }
+.chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-family: Consolas, 'Courier New', monospace;
-  font-size: 11px;
-  color: var(--color-text-secondary, #909399);
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--tv-radius);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--tv-neutral);
+  background: var(--tv-neutral-bg);
+}
+.chip.hi {
+  color: var(--tv-danger);
+  background: var(--tv-danger-bg);
+}
+.chip.md {
+  color: var(--tv-amber);
+  background: var(--tv-amber-bg);
+}
+.chip.lo {
+  color: var(--tv-neutral);
+  background: var(--tv-neutral-bg);
+}
+.chip.st {
+  color: var(--tv-primary);
+  background: var(--tv-primary-bg);
+}
+.chip.bl {
+  color: var(--tv-danger);
+  background: var(--tv-danger-bg);
+}
+.chip.dn {
+  color: var(--tv-neutral);
+  background: var(--tv-neutral-bg);
+}
+
+/* ---- 截止日期：等宽数字，逾期为红色 + 前置实心圆点（CSS 画）---- */
+.task-due-inline {
+  font-family: var(--tv-mono);
+  font-size: 12px;
+  color: var(--tv-ink-secondary);
   white-space: nowrap;
 }
-.paired-col .task-due-inline.overdue { color: var(--color-danger, #f56c6c); }
-.paired-col .task-due-inline--muted { color: var(--color-text-placeholder, #c0c4cc); }
-.paired-col .task-actions {
+.task-due-inline--muted { color: var(--tv-ink-secondary); }
+.task-due-inline.overdue {
+  color: var(--tv-danger);
+  font-weight: 600;
+}
+.task-due-inline.overdue::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--tv-danger);
+  vertical-align: 1px;
+}
+
+/* ---- 操作按钮：默认隐藏，行 hover / focus-within 出现 ---- */
+.task-actions {
   display: flex;
-  align-items: center;
+  justify-content: flex-end;
   gap: 4px;
   opacity: 0;
   transition: opacity 0.15s ease;
 }
-.paired-col .task-row:hover .task-actions,
-.paired-col .task-row:focus-within .task-actions { opacity: 1; }
-
-/* 嵌入仪表盘时的紧凑统计行 */
-.task-compact-head {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin: 2px 0 10px;
-  flex-wrap: wrap;
-}
-.task-compact-meta {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--color-text-secondary, #909399);
-}
-.task-compact-meta b { font-family: Consolas, 'Courier New', monospace; color: var(--color-text-primary); }
-.task-compact-meta b.ok { color: var(--color-success); }
-.task-compact-meta b.hot { color: var(--color-danger); }
-.paired-col-right {
-  padding-left: 0;
-}
-.empty-col {
-  color: var(--color-text-placeholder);
-  font-size: 13px;
-  padding: 8px 0;
-  text-align: center;
+.task-row:hover .task-actions,
+.task-row:focus-within .task-actions { opacity: 1; }
+@media (hover: none) {
+  .task-actions { opacity: 1; }
 }
 
-/* ===== 任务分组（旧样式保留兼容） ===== */
-.task-section {
-  padding: 0 8px;
-}
-
-.section-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding: 8px 0;
-  flex-wrap: wrap;
-}
-.batch-btn {
-  margin-left: auto;
-}
-.selection-info {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  font-weight: 500;
-  background: rgba(144, 147, 153, 0.08);
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-}
-.selection-info.is-active {
-  color: var(--color-primary);
-  background: rgba(var(--color-primary-rgb), 0.08);
-  font-weight: 600;
-}
-.edit-mode-btn {
-  margin-left: auto !important;
-}
-.edit-mode-btn:last-child {
-  margin-right: 0;
-}
-
-.section-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.empty-section {
-  text-align: center;
-  padding: 40px 0;
-  color: var(--color-text-secondary);
-}
-
-.task-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.task-group {
-  background: var(--color-bg-card);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  overflow: hidden;
-}
-
-.group-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 16px;
-  background: var(--color-bg-card);
-  cursor: pointer;
-  transition: background-color 0.2s;
-}
-
-.group-header:hover {
-  background: var(--color-bg-card-hover);
-}
-
-.group-avatar {
-  flex-shrink: 0;
-}
-
-.group-name {
-  font-weight: 600;
-  color: var(--color-text-primary);
-  flex: 1;
-}
-
-.collapse-icon {
-  transition: transform 0.2s;
-}
-
-.collapse-icon.collapsed {
-  transform: rotate(-90deg);
-}
-
-.group-tasks {
-  padding: 0 16px 12px;
-}
-
-/* ===== 任务行 ===== */
-.task-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.task-row:last-child {
-  border-bottom: none;
-}
-
-.task-row.overdue {
-  background: rgba(255, 77, 77, 0.05);
-}
-
-.task-row.done-row {
-  opacity: 0.7;
-}
-
-.task-row.done-row.is-selected {
-  opacity: 1;
-  background: rgba(var(--color-primary-rgb), 0.08);
-  border-left: 3px solid var(--color-primary);
-  padding-left: 9px;  /* 补偿 border-left 3px，避免布局抖动 */
-  margin-left: -3px;
-}
-
-.row-checkbox {
-  flex-shrink: 0;
-  margin-right: -4px;  /* 紧凑排列：与 complete-btn 视觉距离 */
-}
-
-/* 圆钮几何修正: 全局触控规则给 .el-button 加了 min-height:44px (min-height 永远钳制 height, !important 无效),
-   32 宽 x 44 高 = 竖椭圆 — 必须 min-* 一并钉死才能成真圆 */
+/* 圆钮几何：全局触控规则给 .el-button 加了 min-height:44px，
+   min-height 永远钳制 height，必须 min-* 一并钉死才能成真圆。 */
 .complete-btn,
 .task-action-btn {
   flex-shrink: 0;
-  width: 32px !important;
-  height: 32px !important;
-  min-width: 32px !important;
-  min-height: 32px !important;
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px !important;
+  min-height: 28px !important;
   padding: 0 !important;
   display: inline-flex !important;
   align-items: center;
   justify-content: center;
   border-radius: 50% !important;
+  box-shadow: none !important;
 }
 
+/* 状态按钮：未完成 = 空心圆，悬停时勾号浮现 */
 .complete-btn--outline {
-  border: 2px solid var(--color-border);
-  background: transparent;
-}
-
-/* ── 行操作钮 hover 显形: 平时隐没 (占位不跳版, visibility 移出 tab 序防误焦),
-   行悬停 / 键盘聚焦时淡入; 触屏设备 (hover: none) 常显兜底 ── */
-.task-row .complete-btn,
-.task-row .task-action-btn {
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.15s ease-out, visibility 0.15s ease-out, transform 0.15s ease-out;
-}
-.task-row:hover .complete-btn,
-.task-row:hover .task-action-btn,
-.task-row:focus-within .complete-btn,
-.task-row:focus-within .task-action-btn {
-  opacity: 1;
-  visibility: visible;
-}
-@media (hover: none) {
-  .task-row .complete-btn,
-  .task-row .task-action-btn {
-    opacity: 1;
-    visibility: visible;
-  }
-}
-
-.complete-btn--outline:hover {
-  border-color: var(--color-success);
-  background: rgba(82, 196, 26, 0.1);
-}
-
-.complete-btn--done {
-  background: var(--color-success);
-  border-color: var(--color-success);
-  /* stylelint-disable-next-line color-named */
-  color: white;
-}
-
-.task-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.task-title {
-  font-size: 14px;
-  color: var(--color-text-primary);
-  margin-bottom: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.task-title.task-done {
-  text-decoration: line-through;
-  color: var(--color-text-secondary);
-}
-
-.task-meta {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-
-.task-due {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-
-.task-due.overdue {
-  color: var(--color-danger);
-  font-weight: 600;
-}
-
-.task-actions {
-  display: flex;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-/* ===== 操作按钮（编辑/删除）===== */
-.task-action-btn {
-  flex-shrink: 0;
-  border: 2px solid var(--color-border);
-  background: rgba(var(--color-text-secondary-rgb, 144, 147, 153), 0.04);
-  color: var(--color-text-secondary);
-  transition: all var(--duration-fast, 150ms) ease;
-}
-
-.task-action-btn--edit:hover {
-  border-color: var(--color-primary);
-  background: rgba(var(--color-primary-rgb), 0.15);
-  color: var(--color-primary);
-}
-
-.task-action-btn--delete:hover {
-  border-color: var(--color-danger);
-  background: rgba(var(--color-danger-rgb), 0.15);
-  color: var(--color-danger);
-}
-
-
-.auto-delete-none {
-  color: var(--color-text-secondary);
-}
-
-/* ===== 响应式 ===== */
-@media (max-width: 768px) {
-  .task-row {
-    flex-wrap: wrap;
-  }
-
-  .task-due {
-    width: 100%;
-    margin-top: 4px;
-  }
-
-  .task-actions {
-    width: 100%;
-    justify-content: flex-end;
-  }
-}
-
-/* =====================================================================
-   G 稿「控制台档案」皮肤叠加层 (2026-09-04)
-   视觉源 docs/design-proposals/layout-2026-09/G-console.html;
-   只叠加不重写: 上面老规则保留, 本层用后置级联覆盖, 整段可摘除回滚
-   ===================================================================== */
-.task-view {
-  --dg-card: #fdfefc; --dg-ink: #16232a; --dg-steel: #5a6b6a; --dg-fog: #8ba0a0;
-  --dg-hair: #c9d2ca; --dg-teal: #0e766e; --dg-teal-soft: #dcece5;
-  --dg-coral: #ef7256; --dg-green: #3d7a3d; --dg-amber: #c07f2e;
-  --dg-paper: #f4f6f4; --dg-shadow: rgba(22, 35, 42, 0.14);
-  --dg-mono: Consolas, 'Courier New', monospace;
-  background: var(--dg-paper);
-  border-radius: 14px;
-  padding: 4px;
-}
-
-/* --- 卷首档案头 --- */
-.dossier-head {
-  position: relative;
-  background: var(--dg-card);
-  border: 1.5px solid var(--dg-ink);
-  border-radius: 10px;
-  box-shadow: 3px 3px 0 var(--dg-shadow);
-  padding: 22px 24px 16px;
-  margin: 2px;
-}
-.dh-tag {
-  position: absolute; top: -11px; left: 20px;
-  background: var(--dg-card); border: 1px solid var(--dg-teal); color: var(--dg-teal);
-  font-family: var(--dg-mono); font-size: 9.5px; letter-spacing: 0.22em;
-  padding: 3px 10px; border-radius: 3px;
-}
-.dh-title {
-  font-family: Georgia, 'Songti SC', 'SimSun', serif;
-  font-size: 26px; font-weight: 600; letter-spacing: 0.01em;
-  color: var(--dg-ink); margin: 0;
-}
-.dh-meta {
-  margin-top: 8px; display: flex; align-items: baseline; gap: 8px;
-  font-size: 12.5px; color: var(--dg-steel);
-}
-.dh-count b { font-family: var(--dg-mono); font-size: 16px; color: var(--dg-teal); }
-.dh-count b.ok { color: var(--dg-green); }
-.dh-sep { color: var(--dg-fog); }
-.dh-date {
-  margin-left: auto; font-family: var(--dg-mono); font-size: 10.5px;
-  letter-spacing: 0.12em; color: var(--dg-fog);
-}
-
-
-/* --- 卡片: hair 边框 + 硬阴影 --- */
-.filter-card, .task-list-card {
-  background: var(--dg-card) !important;
-  border: 1px solid var(--dg-hair) !important;
-  border-radius: 10px !important;
-  box-shadow: 3px 3px 0 var(--dg-shadow) !important;
-}
-.filter-card :deep(.el-button--primary) {
-  background: var(--dg-card); color: var(--dg-ink);
-  border: 1.5px solid var(--dg-ink); border-radius: 8px;
-  box-shadow: 2px 2px 0 var(--dg-shadow);
-  font-weight: 600; transition: transform 120ms ease;
-}
-.filter-card :deep(.el-button--primary:hover) {
-  transform: translate(-1px, -1px);
-  box-shadow: 3px 3px 0 var(--dg-shadow);
-  color: var(--dg-teal); border-color: var(--dg-teal); background: var(--dg-card);
-}
-
-/* --- 配对表头 mono 化 --- */
-.section-title { font-size: 14px; font-weight: 600; color: var(--dg-ink); }
-.section-title em {
-  font-style: normal; font-family: var(--dg-mono); font-size: 9.5px;
-  letter-spacing: 0.18em; color: var(--dg-fog); margin-left: 6px;
-}
-.head-cnt {
-  font-family: var(--dg-mono); font-size: 15px; font-weight: 700;
-  color: var(--dg-teal); background: var(--dg-teal-soft);
-  border-radius: 6px; padding: 1px 9px;
-}
-.head-cnt.ok { color: var(--dg-green); background: rgba(61, 122, 61, 0.12); }
-.paired-header { border-bottom: 1px dashed var(--dg-hair); }
-
-/* --- 负责人档案袋 --- */
-.group-header { gap: 10px; }
-.group-header :deep(.el-avatar) { border-radius: 8px !important; border: 1px solid var(--dg-hair); }
-.group-name { color: var(--dg-ink); font-weight: 600; }
-.group-cnt {
-  font-family: var(--dg-mono); font-size: 9.5px; letter-spacing: 0.14em;
-  color: var(--dg-fog); border: 1px solid var(--dg-hair);
-  border-radius: 4px; padding: 2px 7px;
-}
-.paired-row { border-bottom: 1px solid var(--dg-hair); }
-.paired-content { border-top: 1px dashed var(--dg-hair); padding-top: 6px; }
-.paired-col-left { border-right: 1px dashed var(--dg-hair); }
-.empty-col, .empty-section {
-  font-family: var(--dg-mono); font-size: 11px; letter-spacing: 0.1em;
-  color: var(--dg-fog);
-}
-
-/* --- 任务行 --- */
-.task-row { padding: 10px 6px; }
-.task-row:hover { background: var(--dg-paper); }
-.task-row.overdue { background: rgba(239, 114, 86, 0.06); }
-.task-title { color: var(--dg-ink); font-weight: 500; }
-.task-due { font-family: var(--dg-mono); font-size: 11.5px; color: var(--dg-steel); }
-.task-due.overdue { color: var(--dg-coral); font-weight: 700; }
-
-/* --- mono 印章 chip (替 el-tag) --- */
-.chip {
-  font-family: var(--dg-mono); font-size: 10px; letter-spacing: 0.08em;
-  border: 1px solid currentColor; border-radius: 4px; padding: 1px 7px;
-  color: var(--dg-fog); white-space: nowrap;
-}
-.chip.hi { color: var(--dg-coral); font-weight: 700; }
-.chip.md { color: var(--dg-amber); }
-.chip.st { color: var(--dg-teal); }
-.chip.bl { color: var(--dg-coral); background: rgba(239, 114, 86, 0.08); }
-.chip.dn { color: var(--dg-green); }
-
-/* --- 完成/操作按钮: teal 描边圆 --- */
-.complete-btn--outline {
-  border: 1px solid var(--dg-teal) !important; color: var(--dg-teal) !important;
+  border: 1.5px solid var(--tv-primary) !important;
   background: transparent !important;
+  color: var(--tv-primary) !important;
 }
-.complete-btn--outline:hover { background: var(--dg-teal-soft) !important; }
+.complete-btn--outline :deep(.el-icon) {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.complete-btn--outline:hover {
+  background: var(--tv-primary-bg) !important;
+}
+.complete-btn--outline:hover :deep(.el-icon),
+.complete-btn--outline:focus :deep(.el-icon) {
+  opacity: 1;
+}
+
+/* 状态按钮：已完成 = 墨绿实心圆 + 白勾 */
 .complete-btn--done {
-  background: var(--dg-teal) !important; border-color: var(--dg-teal) !important;
-  color: var(--raw-fff) !important;
-}
-.task-action-btn { color: var(--dg-fog) !important; }
-.task-action-btn:hover { color: var(--dg-teal) !important; background: var(--dg-teal-soft) !important; }
-.task-action-btn--delete:hover { color: var(--dg-coral) !important; background: rgba(239, 114, 86, 0.08) !important; }
-
-/* --- 逾期批注印章 (paired-header 右侧, 有逾期任务时) --- */
-.overdue-seal {
-  font-family: var(--dg-mono); font-size: 10px; font-weight: 700; letter-spacing: 0.1em;
-  color: var(--dg-coral); border: 1.5px solid var(--dg-coral);
-  border-radius: 4px; padding: 2px 8px; transform: rotate(3deg);
-  margin-left: 4px;
+  border: 1.5px solid var(--tv-primary) !important;
+  background: var(--tv-primary) !important;
+  color: var(--tv-on-primary) !important;
 }
 
+/* 行操作图标按钮 */
+.task-action-btn {
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--tv-ink-secondary) !important;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.task-action-btn--edit:hover {
+  border-color: var(--tv-primary-border) !important;
+  background: var(--tv-primary-bg) !important;
+  color: var(--tv-primary-dark) !important;
+}
+.task-action-btn--delete:hover {
+  border-color: var(--tv-danger-border) !important;
+  background: var(--tv-danger-bg) !important;
+  color: var(--tv-danger) !important;
+}
+
+.row-checkbox {
+  margin-right: 0;
+  height: 16px;
+}
+.row-checkbox :deep(.el-checkbox__inner) {
+  border-radius: var(--tv-radius);
+}
+
+/* ---- 空态 ---- */
+.empty-section,
+.empty-col {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 4px 16px;
+  color: var(--tv-ink-secondary);
+  font-size: 13px;
+}
+.empty-section { min-height: 96px; }
+.empty-col { border-bottom: 1px solid var(--tv-line-soft); }
+
+/* ===== 响应式：窄屏两栏改上下堆叠 ===== */
+@media (max-width: 900px) {
+  .paired-content { grid-template-columns: minmax(0, 1fr); }
+  .paired-col-left { border-right: none; }
+  .paired-col .task-row {
+    grid-template-columns: 28px minmax(0, 1fr) 64px 88px;
+  }
+  .paired-col .task-row.has-checkbox {
+    grid-template-columns: 16px 28px minmax(0, 1fr) 64px 88px;
+  }
+  .task-priority { display: none; }
+}
+@media (max-width: 600px) {
+  .task-view { padding: 0; border-radius: 0; }
+  .paired-col .task-row {
+    grid-template-columns: 28px minmax(0, 1fr) 88px;
+  }
+  .paired-col .task-row.has-checkbox {
+    grid-template-columns: 16px 28px minmax(0, 1fr) 88px;
+  }
+  .task-due-inline { display: none; }
+  .task-actions { opacity: 1; }
+}
 </style>
 
 <style>
-/* v69 P1b: dark mode 覆盖（v60-v67 教训：必须非 scoped） */
-[data-theme="dark"] .filter-card {
-  background: var(--color-bg-card);
-  border-color: var(--color-border);
+/* v69 P1b: dark mode 覆盖（v60-v67 教训：必须非 scoped）
+   —— 只保留新令牌的暗色版本，旧「档案皮肤」规则全部删除。 */
+[data-theme="dark"] .task-view {
+  --tv-paper: #12191d;
+  --tv-card: #172126;
+  --tv-line: #263740;
+  --tv-line-soft: #1f2c33;
+  --tv-ink: #e2ecea;
+  --tv-ink-regular: #c3d0cd;
+  --tv-ink-secondary: #93a5a3;
+  --tv-primary: #35c2a4;
+  --tv-primary-dark: #58d6bb;
+  --tv-primary-bg: rgba(53, 194, 164, 0.12);
+  --tv-primary-border: rgba(53, 194, 164, 0.35);
+  --tv-danger: #ff8a6b;
+  --tv-danger-bg: rgba(255, 138, 107, 0.12);
+  --tv-danger-border: rgba(255, 138, 107, 0.35);
+  --tv-amber: #e3b06a;
+  --tv-amber-bg: rgba(227, 176, 106, 0.14);
+  --tv-neutral: #9fb0ae;
+  --tv-neutral-bg: #22323a;
+  --tv-on-primary: var(--raw-0c1215);
+  --color-primary: var(--tv-primary);
+  --color-primary-dark: var(--tv-primary-dark);
+  --color-primary-strong: var(--tv-primary);
+  --color-primary-bg: var(--tv-primary-bg);
+  --color-primary-border: var(--tv-primary-border);
+  --color-bg-page: var(--tv-paper);
+  --color-bg-card: var(--tv-card);
+  --color-border: var(--tv-line);
+  --color-border-light: var(--tv-line-soft);
+  --color-text-primary: var(--tv-ink);
+  --color-text-secondary: var(--tv-ink-secondary);
+  --color-text-placeholder: var(--tv-ink-secondary);
+  --color-danger: var(--tv-danger);
+  --el-color-primary: var(--tv-primary);
+  --el-color-danger: var(--tv-danger);
+  --el-border-color: var(--tv-line);
+  --el-border-color-light: var(--tv-line-soft);
 }
-[data-theme="dark"] .task-list-card {
-  background: var(--color-bg-card);
-  border-color: var(--color-border);
-}
-[data-theme="dark"] .paired-header {
-  border-bottom-color: var(--color-border);
-}
-[data-theme="dark"] .paired-row {
-  border-bottom-color: var(--color-border);
-}
-[data-theme="dark"] .paired-col-left {
-  border-right-color: var(--color-border);
-}
-[data-theme="dark"] .selection-info {
-  background: rgba(144, 147, 153, 0.12);
-  color: var(--color-text-secondary);
-}
-[data-theme="dark"] .selection-info.is-active {
-  background: var(--color-primary-bg);
-  color: var(--color-primary);
-}
-[data-theme="dark"] .task-group {
-  background: var(--color-bg-card);
-  border-color: var(--color-border);
-}
-[data-theme="dark"] .group-header {
-  background: var(--color-bg-card);
-}
-[data-theme="dark"] .group-header:hover {
-  background: var(--color-bg-hover);
-}
-[data-theme="dark"] .task-row {
-  border-bottom-color: var(--color-border);
-}
-[data-theme="dark"] .task-row.overdue {
-  background: rgba(255, 77, 77, 0.08);
-}
-[data-theme="dark"] .task-row.done-row.is-selected {
-  background: var(--color-primary-bg);
-  border-left-color: var(--color-primary);
-}
-[data-theme="dark"] .complete-btn--outline {
-  border-color: var(--color-border);
-}
-[data-theme="dark"] .complete-btn--outline:hover {
-  background: rgba(82, 196, 26, 0.12);
-}
-[data-theme="dark"] .complete-btn--done {
-  color: var(--color-bg-card);
-}
-[data-theme="dark"] .task-action-btn {
-  border-color: var(--color-border);
-  color: var(--color-text-secondary);
-}
-[data-theme="dark"] .task-action-btn--edit:hover {
-  background: rgba(var(--color-primary-rgb), 0.18);
-}
-[data-theme="dark"] .task-action-btn--delete:hover {
-  background: rgba(var(--color-danger-rgb), 0.18);
-}
-
-  /* === G 稿档案皮肤 dark (2026-09-04, 对齐 shot-G 夜览态) === */
-  [data-theme="dark"] .task-view {
-    --dg-card: #18232a; --dg-ink: #dfe9e6; --dg-steel: #9ab0ae; --dg-fog: #6b8286;
-    --dg-hair: #27363e; --dg-teal: #35c2a4; --dg-teal-soft: #12312b;
-    --dg-coral: #ef7256; --dg-green: #6fbf6f; --dg-amber: #d9a257;
-    --dg-paper: #10171b; --dg-shadow: rgba(0, 0, 0, 0.5);
-    background: var(--raw-0c1215);
-  }
-  [data-theme="dark"] .task-view .filter-card .el-button--primary {
-    background: var(--dg-card); color: var(--dg-ink);
-  }
-  [data-theme="dark"] .task-view .head-cnt { color: var(--dg-teal); }
-  [data-theme="dark"] .task-view .complete-btn--done { color: var(--raw-0c1215) !important; }
 </style>

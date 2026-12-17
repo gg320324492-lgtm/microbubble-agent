@@ -71,10 +71,8 @@
 
       <!-- ═══ 任务区（沿用任务组件本身的数据与筛选） ═══ -->
       <section class="dash-section">
-        <div class="dash-section-head">
-          <h2>任务</h2>
-          <span class="dash-section-meta">共 {{ summary?.total_tasks ?? inProgressTasks.length }} 条</span>
-        </div>
+        <!-- 2026-12-18: 任务区自带一行准确统计（进行中/已完成/总计/逾期），
+             这里不再重复一层「任务」标题，避免同屏两行同义表头。 -->
         <div class="dash-task-embed">
           <TaskView ref="taskViewRef" embedded @filter-change="onTaskFilterChange" />
         </div>
