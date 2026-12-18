@@ -76,9 +76,9 @@
           <span class="fold" role="button" tabindex="0" :title="isCollapse ? '展开导航' : '折叠导航'" @click="toggleSidebar">
             <el-icon><Fold v-if="!isCollapse" /><Expand v-else /></el-icon>
           </span>
-          <!-- 2026-12-18: 移除「首页 / 仪表盘」面包屑 —— 侧边栏已是唯一导航，
-               页眉只保留折叠把手、时刻牌与右上角功能，避免与侧边栏重复。 -->
-          <span class="tchip">{{ clockChip }}</span>
+          <!-- 2026-12-18: 页眉保持空白 —— 已移除「首页 / 标题」面包屑与
+               「NOW · HH:MM · WED」时刻牌：后者与页面内的问候时间重复。
+               左侧只留折叠把手，右侧保留通知 / 主题 / 用户菜单。 -->
         </div>
 
         <div class="header-right">
@@ -154,7 +154,6 @@ import { useRecordingState } from '@/composables/useRecordingState'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import { useIsMobile } from '@/composables/useIsMobile'
 // 墙钟单一入口 (时刻牌 / 跨页统一取时), 20s tick, 卸载自动清 timer
-import { useNow } from '@/composables/useNow'
 import MobileTabBar from '@/components/mobile/TabBar.vue'
 // G 稿「控制台档案」16px 图标精灵 (MainLayout 挂载一次, 桌面侧栏 <use> 引用)
 import LayoutIconSprite from '@/components/LayoutIconSprite.vue'
@@ -254,13 +253,6 @@ const username = computed(() => userStore.username)
 const userRole = computed(() => userStore.userRole)
 const userAvatar = computed(() => userStore.userInfo?.avatar || '')
 
-// 2026-09-04 G 稿顶栏: mono 时刻牌 (NOW · HH:MM · WED, 20s tick) + 标本牌身份角标
-const { now } = useNow(20000)
-const _WD = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
-const clockChip = computed(() => {
-  const d = now.value
-  return 'NOW · ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ' · ' + _WD[d.getDay()]
-})
 // 2026-09-05 角色扁平化: 顶栏角标 = 年级身份称谓 (原 admin/leader 等级已废除)
 const roleChip = computed(() => (
   { 导师: 'ADVISOR', 博士后: 'POSTDOC', 博士: 'PHD', 硕士: 'MASTER', 本科生: 'UGRAD', 校友: 'ALUMNI', 成员: 'MEMBER' }[userRole.value]
@@ -614,16 +606,6 @@ nav.menu {
 .fold:focus { outline: none; }
 .fold:focus-visible { outline: 2px solid var(--dg-teal); outline-offset: 1px; }
 
-
-.tchip {
-  font-family: var(--dg-mono);
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  color: var(--dg-steel);
-  border: 1px solid var(--dg-hair);
-  border-radius: 5px;
-  padding: 4px 8px;
-}
 
 .header-right {
   display: flex;
