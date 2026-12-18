@@ -4,17 +4,12 @@
          同一屏再出现一次「仪表盘」标题属于层级重复。问候与操作按钮并入概览区。 -->
 
     <div class="dash-body">
-      <!-- 一行轻量信息条：问候 + 时间 + 页面主动作。
-           2026-12-18: 删除「会议管理」「课题组网盘」两个按钮 —— 它们与侧边栏导航完全重复；
-           只保留「开始对话」这一个主动作（非导航，不能从侧边栏代替）。 -->
+      <!-- 一行轻量信息条：问候 + 时间。
+           2026-12-18: 删除「会议管理」「课题组网盘」「开始对话」三个按钮 ——
+           前两者与侧边栏导航完全重复，后者同为跳转且侧边栏亦可到达；
+           本页不再提供任何页内导航入口。 -->
       <div class="dash-intro">
         <p class="dash-intro-text">{{ greeting }}，{{ username }}<span class="dash-intro-meta">{{ currentDate }} · {{ currentTime }}</span></p>
-        <div class="dash-intro-actions">
-          <button class="dash-btn dash-btn--cta" type="button" @click="$router.push('/chat')">
-            <el-icon><ChatDotRound /></el-icon>
-            开始对话
-          </button>
-        </div>
       </div>
 
       <!-- ═══ 今日概览：与网盘统计条同构 ═══ -->
@@ -74,7 +69,6 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { ChatDotRound } from '@element-plus/icons-vue'
 import axios from 'axios'
 import dayjs from 'dayjs'
 import { parseDbDate } from '@/utils/format'
@@ -286,10 +280,7 @@ onMounted(() => {
   --dash-primary-dark: #0b5d56;
   --dash-primary-bg: rgba(14, 118, 110, 0.09);
   --dash-primary-border: rgba(14, 118, 110, 0.35);
-  --dash-cta: linear-gradient(135deg, #0e766e 0%, #12897c 100%);
-  --dash-shadow-cta: 0 4px 20px rgba(14, 118, 110, 0.24);
   --dash-danger: #c0562f;
-  --dash-on-primary: var(--el-color-white, #fff);
   --dash-radius: 3px;
   --dash-gap: 16px;
   --dash-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
@@ -337,34 +328,6 @@ onMounted(() => {
   font-weight: 400;
   color: var(--dash-ink-secondary);
 }
-.dash-intro-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-
-/* ── 页面主动作按钮：墨绿渐变（次级导航按钮已随侧边栏重复一并移除） ── */
-.dash-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: var(--dash-radius);
-  font-size: 13px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-.dash-btn--cta {
-  border: 1px solid transparent;
-  background: var(--dash-cta);
-  color: var(--dash-on-primary);
-  box-shadow: var(--dash-shadow-cta);
-}
-.dash-btn--cta:hover {
-  background: var(--dash-cta);
-  border-color: transparent;
-  color: var(--dash-on-primary);
-  filter: brightness(1.05);
-}
-
 /* ── 主体容器 ── */
 .dash-body { padding: 20px 24px 0; display: flex; flex-direction: column; gap: 20px; }
 
@@ -497,8 +460,6 @@ onMounted(() => {
   --dash-primary-dark: #4ad0b4;
   --dash-primary-bg: rgba(53, 194, 164, 0.1);
   --dash-primary-border: rgba(53, 194, 164, 0.35);
-  --dash-cta: linear-gradient(135deg, #198e83 0%, #23a795 100%);
-  --dash-shadow-cta: 0 4px 20px rgba(0, 0, 0, 0.4);
   --dash-danger: #ff8a6b;
 }
 </style>
