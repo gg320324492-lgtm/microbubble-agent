@@ -4,12 +4,12 @@
          同一屏再出现一次「仪表盘」标题属于层级重复。问候与操作按钮并入概览区。 -->
 
     <div class="dash-body">
-      <!-- 一行轻量信息条：问候 + 时间 + 快捷入口（取代原页眉，不再重复页面标题） -->
+      <!-- 一行轻量信息条：问候 + 时间 + 页面主动作。
+           2026-12-18: 删除「会议管理」「课题组网盘」两个按钮 —— 它们与侧边栏导航完全重复；
+           只保留「开始对话」这一个主动作（非导航，不能从侧边栏代替）。 -->
       <div class="dash-intro">
         <p class="dash-intro-text">{{ greeting }}，{{ username }}<span class="dash-intro-meta">{{ currentDate }} · {{ currentTime }}</span></p>
         <div class="dash-intro-actions">
-          <button class="dash-btn" type="button" @click="$router.push('/meetings')">会议管理</button>
-          <button class="dash-btn" type="button" @click="$router.push('/drive')">课题组网盘</button>
           <button class="dash-btn dash-btn--cta" type="button" @click="$router.push('/chat')">
             <el-icon><ChatDotRound /></el-icon>
             开始对话
@@ -339,29 +339,21 @@ onMounted(() => {
 }
 .dash-intro-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-/* ── 按钮：次级为纸卡描边，主操作为墨绿渐变 ── */
+/* ── 页面主动作按钮：墨绿渐变（次级导航按钮已随侧边栏重复一并移除） ── */
 .dash-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 34px;
   padding: 0 14px;
-  border: 1px solid var(--dash-line);
   border-radius: var(--dash-radius);
-  background: var(--dash-card);
-  color: var(--dash-ink-regular);
   font-size: 13px;
   font-family: inherit;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.dash-btn:hover {
-  background: var(--dash-primary-bg);
-  border-color: var(--dash-primary-border);
-  color: var(--dash-primary);
-}
 .dash-btn--cta {
-  border-color: transparent;
+  border: 1px solid transparent;
   background: var(--dash-cta);
   color: var(--dash-on-primary);
   box-shadow: var(--dash-shadow-cta);
