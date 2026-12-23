@@ -363,7 +363,10 @@ onMounted(() => {
   --set-primary-dark: #0b5d56;
   --set-primary-bg: rgba(14, 118, 110, 0.09);
   --set-primary-border: rgba(14, 118, 110, 0.35);
-  --set-danger: #c0562f;
+  /* 危险色用于 11–14px 正文文本（role-advisor / 退出登录），
+     #c0562f 在纸面底上实测对比度 3.85 < 4.5（axe color-contrast 失败），
+     故此处用更深的 #a8461f（实测 5.0+），不影响桌面端 --set-danger 的用法。 */
+  --set-danger: #a8461f;
   --set-radius: 3px;
 
   /* ---- 作用域重映射：让 PageHeader 与内嵌组件同肤 ---- */

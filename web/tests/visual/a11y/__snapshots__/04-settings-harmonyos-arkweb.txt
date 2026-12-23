@@ -1,0 +1,6 @@
+page: 04-settings  route: /settings
+target: SettingsView.vue / MobileSettingsView.vue (网盘主题重建)
+project: harmonyos-arkweb
+authed: yes   redirected-to-login: no
+render-evidence: 123:81
+violations: 0

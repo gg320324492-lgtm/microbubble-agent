@@ -25,14 +25,19 @@ export const WCAG_21_AA_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
  *   ChatViewSSE.vue          → /chat                      (router:41-44 resolveMobileComponent)
  *   drive-view.css 引用页    → /drive                     (router:122-125, css 被 12 个 drive 组件引用)
  *   MobileChatView.vue       → /chat + mobile project     (同一路由, resolveMobile 按 UA/viewport 切组件)
- *   MobileTaskTrash.vue      → /tasks/trash               (router:55-57 resolveMobileOnly)
+ *   SettingsView.vue         → /settings                  (router:200, 移动端由 resolveMobile 切 MobileSettingsView)
  *   DesktopCommentThread.vue → /drive/file/:id/comments   (被 DesktopFileCommentsView 引用)
+ *
+ * ⚠️ 2026-12-23: 04 号页面原为 `/tasks/trash`（MobileTaskTrash.vue）。任务软删除与
+ * 垃圾桶已彻底移除（`tasks.deleted_at` 列随迁移 165 删除，TaskTrash.vue /
+ * MobileTaskTrash.vue 已删、`/tasks` 路由改为重定向 /dashboard）⇒ 该路径已不存在，
+ * `render-evidence` 守卫必然失败。改为 `/settings`（本轮按网盘主题重建，且是核心页面）。
  */
 export const A11Y_PAGES = [
   { name: '01-chat', path: '/chat', target: 'ChatViewSSE.vue' },
   { name: '02-drive', path: '/drive', target: 'drive-view.css 引用页 (DesktopDriveView/MobileDriveView)' },
   { name: '03-mobile-chat', path: '/chat', target: 'MobileChatView.vue (mobile project 下解析)' },
-  { name: '04-task-trash', path: '/tasks/trash', target: 'MobileTaskTrash.vue (8 裸 button)' },
+  { name: '04-settings', path: '/settings', target: 'SettingsView.vue / MobileSettingsView.vue (网盘主题重建)' },
   { name: '05-file-comments', path: '/drive/file/1/comments', target: 'DesktopCommentThread.vue (22 aria 对照)' },
 ]
 

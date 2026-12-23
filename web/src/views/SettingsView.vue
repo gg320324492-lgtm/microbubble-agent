@@ -48,6 +48,7 @@
               <div class="field"><label>电话</label><el-input v-model="form.phone" name="form-phone" placeholder="请输入手机号"></el-input></div>
               <div class="field"><label>研究方向</label>
                 <el-select v-model="form.research_area" name="form-research-area"
+                           aria-label="研究方向"
                            placeholder="选择项目或输入自定义方向"
                            filterable allow-create default-first-option clearable>
                   <el-option v-for="p in projectOptions" :key="p" :label="p" :value="p"></el-option>
