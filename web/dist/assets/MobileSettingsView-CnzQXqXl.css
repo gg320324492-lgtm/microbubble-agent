@@ -1,0 +1,300 @@
+
+/* ==========================================================================
+ * 移动端个人设置 v2（2026-12-23）—— 原生对齐「课题组网盘」工作台语言
+ *
+ * 旧皮肤是「液态毛玻璃」：紫色 --mg-* 令牌 + backdrop-filter + 渐变描边头像圈
+ * + 药丸按钮 + 圆形图标块。本版全部移除，改为网盘结构：
+ *   底 #f4f2ea / 卡 #fbf9f3 / 1px 描边 #e5e1d8 / 3px 圆角 / 无阴影 / 无模糊
+ * 顶栏仍用 PageHeader（它是全站移动端唯一权威实现），此处只覆盖其玻璃配方。
+ * ========================================================================== */
+.mobile-settings-view[data-v-493548b6] {
+  --set-paper: #f4f2ea;
+  --set-card: #fbf9f3;
+  --set-line: #e5e1d8;
+  --set-line-soft: #ece9e0;
+  --set-ink: #151e28;
+  --set-ink-regular: #333d49;
+  --set-ink-secondary: #4a5563;
+  --set-primary: #0e766e;
+  --set-primary-dark: #0b5d56;
+  --set-primary-bg: rgba(14, 118, 110, 0.09);
+  --set-primary-border: rgba(14, 118, 110, 0.35);
+  /* 危险色用于 11–14px 正文文本（role-advisor / 退出登录），
+     #c0562f 在纸面底上实测对比度 3.85 < 4.5（axe color-contrast 失败），
+     故此处用更深的 #a8461f（实测 5.0+），不影响桌面端 --set-danger 的用法。 */
+  --set-danger: #a8461f;
+  --set-radius: 3px;
+
+  /* ---- 作用域重映射：让 PageHeader 与内嵌组件同肤 ---- */
+  --color-primary: var(--set-primary);
+  --color-primary-dark: var(--set-primary-dark);
+  --color-primary-bg: var(--set-primary-bg);
+  --color-primary-border: var(--set-primary-border);
+  --color-bg-page: var(--set-paper);
+  --color-bg-card: var(--set-card);
+  --color-border: var(--set-line);
+  --color-border-light: var(--set-line-soft);
+  --color-text-primary: var(--set-ink);
+  --color-text-regular: var(--set-ink-regular);
+  --color-text-secondary: var(--set-ink-secondary);
+  --radius-sm: var(--set-radius);
+  --radius-md: var(--set-radius);
+  --radius-lg: var(--set-radius);
+
+  min-height: 100vh;
+  background: var(--set-paper);
+  color: var(--set-ink);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+}
+[data-theme="dark"] .mobile-settings-view[data-v-493548b6] {
+  --set-paper: #12191d;
+  --set-card: #172126;
+  --set-line: #263740;
+  --set-line-soft: #1f2c33;
+  --set-ink: #e2ecea;
+  --set-ink-regular: #c3d1cf;
+  --set-ink-secondary: #93a5a3;
+  --set-primary: #35c2a4;
+  --set-primary-dark: #4ad0b4;
+  --set-primary-bg: rgba(53, 194, 164, 0.12);
+  --set-primary-border: rgba(53, 194, 164, 0.4);
+  --set-danger: #ff8a6b;
+}
+
+/* 顶栏：去掉玻璃与紫色，改纸张实底 + 发丝线 */
+.mobile-settings-view[data-v-493548b6] .mobile-page-header {
+  background: var(--set-card);
+  border-bottom: 1px solid var(--set-line);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.mobile-settings-view[data-v-493548b6] .header-title {
+  color: var(--set-ink);
+  font-weight: 600;
+}
+.settings-main[data-v-493548b6] {
+  padding: 12px 16px;
+}
+
+/* ── 账号卡 ────────────────────────────────── */
+.identity-card[data-v-493548b6] {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 16px;
+  margin-bottom: 12px;
+  background: var(--set-card);
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+}
+.avatar-wrap[data-v-493548b6] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.avatar-wrap[data-v-493548b6] .el-avatar {
+  padding: 0;
+  border-radius: var(--set-radius);
+  background: var(--set-primary-bg);
+  color: var(--set-primary);
+  box-shadow: none;
+  font-weight: 600;
+}
+.avatar-wrap[data-v-493548b6] .el-avatar > img {
+  border-radius: var(--set-radius);
+}
+.avatar-upload-btn[data-v-493548b6] {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  background: transparent;
+  color: var(--set-ink-regular);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.avatar-upload-btn[data-v-493548b6]:active {
+  border-color: var(--set-primary-border);
+  background: var(--set-primary-bg);
+  color: var(--set-primary);
+}
+.user-info[data-v-493548b6] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.user-name[data-v-493548b6] {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--set-ink);
+  line-height: 1.4;
+  margin-bottom: 6px;
+  word-break: break-all;
+}
+.user-role[data-v-493548b6] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.role-tag[data-v-493548b6] {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--set-primary-border);
+  border-radius: var(--set-radius);
+  background: var(--set-primary-bg);
+  color: var(--set-primary);
+  font-size: 11px;
+}
+
+/* 身份称谓配色（2026-09-05 角色扁平化）：导师=危险 / 博字辈=警示 / 本科=主色 */
+.role-advisor[data-v-493548b6] {
+  border-color: rgba(192, 86, 47, 0.4);
+  background: rgba(192, 86, 47, 0.09);
+  color: var(--set-danger);
+}
+.role-postdoc[data-v-493548b6],
+.role-phd[data-v-493548b6] {
+  border-color: var(--set-line);
+  background: transparent;
+  color: var(--set-ink-secondary);
+}
+.role-undergrad[data-v-493548b6] {
+  border-color: var(--set-primary-border);
+  background: var(--set-primary-bg);
+  color: var(--set-primary);
+}
+.user-email[data-v-493548b6] {
+  font-size: 12px;
+  color: var(--set-ink-secondary);
+  word-break: break-all;
+}
+
+/* ── 设置项分组 ────────────────────────────── */
+.settings-section[data-v-493548b6] {
+  margin-bottom: 12px;
+  background: var(--set-card);
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  overflow: hidden;
+}
+.settings-item[data-v-493548b6] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 14px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--set-line-soft);
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 150ms ease;
+}
+.settings-item[data-v-493548b6]:last-child {
+  border-bottom: none;
+}
+.settings-item[data-v-493548b6]:active {
+  background: var(--set-primary-bg);
+}
+.item-info[data-v-493548b6] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.item-title[data-v-493548b6] {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--set-ink);
+  line-height: 1.5;
+}
+.item-desc[data-v-493548b6] {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--set-ink-secondary);
+  line-height: 1.5;
+}
+.item-arrow[data-v-493548b6] {
+  flex: 0 0 auto;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--set-ink-secondary);
+}
+
+/* ── 只读信息 ──────────────────────────────── */
+.readonly-section[data-v-493548b6] {
+  margin-bottom: 12px;
+  background: var(--set-card);
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  padding: 14px 16px 6px;
+}
+.section-head[data-v-493548b6] {
+  padding-bottom: 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--set-line-soft);
+}
+.section-head h3[data-v-493548b6] {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--set-ink);
+}
+.readonly-list[data-v-493548b6] {
+  display: flex;
+  flex-direction: column;
+}
+.readonly-item[data-v-493548b6] {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--set-line-soft);
+  font-size: 13px;
+}
+.readonly-item[data-v-493548b6]:last-child {
+  border-bottom: none;
+}
+.readonly-label[data-v-493548b6] {
+  flex: 0 0 auto;
+  color: var(--set-ink-secondary);
+}
+.readonly-value[data-v-493548b6] {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+  color: var(--set-ink-regular);
+  word-break: break-all;
+}
+
+/* ── 退出登录 ──────────────────────────────── */
+.logout-btn[data-v-493548b6] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0 16px;
+  background: transparent;
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  color: var(--set-danger);
+  font-family: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.logout-btn[data-v-493548b6]:active {
+  border-color: var(--set-danger);
+  background: rgba(192, 86, 47, 0.08);
+}
