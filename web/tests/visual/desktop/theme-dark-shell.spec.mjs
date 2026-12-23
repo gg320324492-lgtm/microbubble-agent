@@ -7,10 +7,18 @@
 import { test, expect } from '@playwright/test'
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1'
-const USERNAME = 'xiaoqi_testbot'
-const PASSWORD = 'testbot_pass_2026'
+const TEST_TOKEN = process.env.TEST_TOKEN || ''
+const USERNAME = process.env.TEST_USERNAME || 'xiaoqi_testbot'
+const PASSWORD = process.env.TEST_PASSWORD || 'testbot_pass_2026'
 
+// 登录态：优先用 TEST_TOKEN 注入（测试账号停用后不能再走账号密码）。
 async function login(page) {
+  if (TEST_TOKEN) {
+    await page.addInitScript((data) => {
+      localStorage.setItem('access_token', data.token)
+    }, { token: TEST_TOKEN })
+    return
+  }
   await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' })
   await page.waitForURL(/\/(login|dashboard|chat)/, { timeout: 15_000 }).catch(() => null)
   if (page.url().includes('/login')) {
@@ -31,7 +39,7 @@ const ROUTES = [
   ['/dashboard', '.dashboard, .dash-page, .mobile-dashboard-root'],
   ['/knowledge', '.knowledge-view, .mobile-knowledge-root'],
   ['/meetings/room', '.desktop-meeting-room'],
-  ['/settings', '.settings-dossier, .mobile-settings-view'],
+  ['/settings', '.settings-workbench, .mobile-settings-view'],
 ]
 
 test('暗色主题：外壳与内容一起变暗（不再亮壳暗内容）', async ({ page }) => {
@@ -48,7 +56,7 @@ test('暗色主题：外壳与内容一起变暗（不再亮壳暗内容）', as
         theme: document.documentElement.getAttribute('data-theme'),
         aside: get(document.querySelector('.aside')),
         header: get(document.querySelector('.header')),
-        content: get(document.querySelector('.desktop-meeting-room, .dashboard, .dash-page, .knowledge-view, .settings-dossier')),
+        content: get(document.querySelector('.desktop-meeting-room, .dashboard, .dash-page, .knowledge-view, .settings-workbench')),
       }
     })
     console.log('THEME_STYLES', route, JSON.stringify(styles))

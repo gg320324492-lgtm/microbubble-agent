@@ -1,13 +1,13 @@
 <template>
-  <div class="mobile-settings-view mg-page">
+  <div class="mobile-settings-view">
     <PageHeader title="个人设置" />
 
     <main
       class="settings-main"
       :style="{ paddingBottom: 'calc(var(--tabbar-height, 56px) + var(--sab, 0px))' }"
     >
-      <!-- 头像卡片 -->
-      <section class="avatar-card mg-glass mg-rise">
+      <!-- 账号卡 -->
+      <section class="identity-card">
         <div class="avatar-wrap">
           <MemberAvatar
             :member-id="userInfo?.id"
@@ -20,12 +20,12 @@
             aria-label="更换头像"
             title="更换头像"
             @click="showAvatarSheet = true"
-          >📷 更换</button>
+          >更换头像</button>
         </div>
         <div class="user-info">
           <div class="user-name">{{ userInfo?.name || '未登录' }}</div>
           <div class="user-role">
-            <span class="role-tag mg-chip" :class="`role-${roleTagClass}`">
+            <span class="role-tag" :class="`role-${roleTagClass}`">
               {{ roleLabel }}
             </span>
             <span v-if="userInfo?.email" class="user-email">{{ userInfo.email }}</span>
@@ -34,13 +34,12 @@
       </section>
 
       <!-- 设置项列表 -->
-      <section class="settings-section mg-glass mg-rise mg-stagger-1">
+      <section class="settings-section">
         <button
           type="button"
           class="settings-item"
           @click="showProfileSheet = true"
         >
-          <div class="item-icon" style="background: var(--color-primary-bg)">👤</div>
           <div class="item-info">
             <div class="item-title">编辑个人资料</div>
             <div class="item-desc">姓名、邮箱、电话、简介</div>
@@ -53,7 +52,6 @@
           class="settings-item"
           @click="showPasswordSheet = true"
         >
-          <div class="item-icon" style="background: var(--color-warning-bg)">🔒</div>
           <div class="item-info">
             <div class="item-title">修改密码</div>
             <div class="item-desc">定期更换密码更安全</div>
@@ -68,7 +66,6 @@
           class="settings-item"
           @click="toggleTheme"
         >
-          <div class="item-icon" style="background: var(--color-success-bg)">🌓</div>
           <div class="item-info">
             <div class="item-title">外观主题</div>
             <div class="item-desc">当前：{{ isDark ? '深色' : '浅色' }}</div>
@@ -80,8 +77,10 @@
       </section>
 
       <!-- 只读信息 -->
-      <section class="readonly-section mg-glass mg-rise mg-stagger-2">
-        <h3 class="section-title">账号信息</h3>
+      <section class="readonly-section">
+        <header class="section-head">
+          <h3>账号信息</h3>
+        </header>
         <div class="readonly-list">
           <div class="readonly-item">
             <span class="readonly-label">研究方向</span>
@@ -99,7 +98,6 @@
       </section>
 
       <!-- 退出登录 -->
-      <!-- 注: 不加 mg-rise (animation fill:both 会永久盖掉 :active 的 scale/opacity 反馈) -->
       <button
         type="button"
         class="logout-btn"
@@ -344,234 +342,331 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* ============================================================
-   液态毛玻璃 (Liquid Glass) 升级 — 2026-08-31
-   分组 section = mg-glass 卡 (template 挂类, scoped 定尺寸);
-   行分隔 1px rgba(124,107,216,.12); 头像圈渐变描边;
-   危险操作 (退出登录) 走 --mg-danger; 颜色一律 --mg-* token
-   ============================================================ */
+/* ==========================================================================
+ * 移动端个人设置 v2（2026-12-23）—— 原生对齐「课题组网盘」工作台语言
+ *
+ * 旧皮肤是「液态毛玻璃」：紫色 --mg-* 令牌 + backdrop-filter + 渐变描边头像圈
+ * + 药丸按钮 + 圆形图标块。本版全部移除，改为网盘结构：
+ *   底 #f4f2ea / 卡 #fbf9f3 / 1px 描边 #e5e1d8 / 3px 圆角 / 无阴影 / 无模糊
+ * 顶栏仍用 PageHeader（它是全站移动端唯一权威实现），此处只覆盖其玻璃配方。
+ * ========================================================================== */
+
 .mobile-settings-view {
+  --set-paper: #f4f2ea;
+  --set-card: #fbf9f3;
+  --set-line: #e5e1d8;
+  --set-line-soft: #ece9e0;
+  --set-ink: #151e28;
+  --set-ink-regular: #333d49;
+  --set-ink-secondary: #4a5563;
+  --set-primary: #0e766e;
+  --set-primary-dark: #0b5d56;
+  --set-primary-bg: rgba(14, 118, 110, 0.09);
+  --set-primary-border: rgba(14, 118, 110, 0.35);
+  --set-danger: #c0562f;
+  --set-radius: 3px;
+
+  /* ---- 作用域重映射：让 PageHeader 与内嵌组件同肤 ---- */
+  --color-primary: var(--set-primary);
+  --color-primary-dark: var(--set-primary-dark);
+  --color-primary-bg: var(--set-primary-bg);
+  --color-primary-border: var(--set-primary-border);
+  --color-bg-page: var(--set-paper);
+  --color-bg-card: var(--set-card);
+  --color-border: var(--set-line);
+  --color-border-light: var(--set-line-soft);
+  --color-text-primary: var(--set-ink);
+  --color-text-regular: var(--set-ink-regular);
+  --color-text-secondary: var(--set-ink-secondary);
+  --radius-sm: var(--set-radius);
+  --radius-md: var(--set-radius);
+  --radius-lg: var(--set-radius);
+
   min-height: 100vh;
-  /* background 交给全局 .mg-page (本视图无同名全局竞争类, 单类即可命中) */
+  background: var(--set-paper);
+  color: var(--set-ink);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+}
+
+[data-theme="dark"] .mobile-settings-view {
+  --set-paper: #12191d;
+  --set-card: #172126;
+  --set-line: #263740;
+  --set-line-soft: #1f2c33;
+  --set-ink: #e2ecea;
+  --set-ink-regular: #c3d1cf;
+  --set-ink-secondary: #93a5a3;
+  --set-primary: #35c2a4;
+  --set-primary-dark: #4ad0b4;
+  --set-primary-bg: rgba(53, 194, 164, 0.12);
+  --set-primary-border: rgba(53, 194, 164, 0.4);
+  --set-danger: #ff8a6b;
+}
+
+/* 顶栏：去掉玻璃与紫色，改纸张实底 + 发丝线 */
+.mobile-settings-view :deep(.mobile-page-header) {
+  background: var(--set-card);
+  border-bottom: 1px solid var(--set-line);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.mobile-settings-view :deep(.header-title) {
+  color: var(--set-ink);
+  font-weight: 600;
 }
 
 .settings-main {
-  padding: var(--mobile-padding-y, 12px) var(--mobile-padding-x, 16px);
+  padding: 12px 16px;
 }
 
-/* 头像卡片 (mg-glass surface) */
-.avatar-card {
+/* ── 账号卡 ────────────────────────────────── */
+.identity-card {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   padding: 18px 16px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
+  background: var(--set-card);
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
 }
+
 .avatar-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
+  flex: 0 0 auto;
 }
-/* 头像圈渐变描边: gradient 作 padding 露出 3px 圆环 */
+
 .avatar-wrap :deep(.el-avatar) {
-  padding: 3px;
-  border-radius: 50%;
-  background: var(--mg-gradient-btn);
-  color: var(--mg-on-primary);
-  font-weight: 800;
-  box-shadow: var(--mg-shadow-sm);
+  padding: 0;
+  border-radius: var(--set-radius);
+  background: var(--set-primary-bg);
+  color: var(--set-primary);
+  box-shadow: none;
+  font-weight: 600;
 }
+
 .avatar-wrap :deep(.el-avatar > img) {
-  border-radius: 50%;
+  border-radius: var(--set-radius);
 }
-.avatar-circle {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  background: var(--mg-gradient-btn);
-  /* stylelint-disable-next-line color-named */
-  color: white;
-  font-size: 28px;
-  font-weight: var(--font-weight-semibold, 600);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
+
 .avatar-upload-btn {
-  background: var(--mg-glass-bg-strong);
-  border: 1px solid var(--mg-glass-border);
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--mg-primary);
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  background: transparent;
+  color: var(--set-ink-regular);
+  font-family: inherit;
+  font-size: 12px;
   cursor: pointer;
-  padding: 8px 14px;
-  min-height: 44px;
-  border-radius: var(--mg-radius-pill);
-  transition: transform 150ms ease;
+  -webkit-tap-highlight-color: transparent;
 }
-.avatar-upload-btn:active { transform: scale(0.95); }
+
+.avatar-upload-btn:active {
+  border-color: var(--set-primary-border);
+  background: var(--set-primary-bg);
+  color: var(--set-primary);
+}
 
 .user-info {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
 }
+
 .user-name {
-  font-size: 18px;
-  font-weight: 800;
-  color: var(--mg-text-strong);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--set-ink);
+  line-height: 1.4;
   margin-bottom: 6px;
+  word-break: break-all;
 }
+
 .user-role {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-/* role-tag: 底色/文字由 mg-chip 全局类提供 (紫 tint), 此处只留尺寸与语义变体 */
+
 .role-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--set-primary-border);
+  border-radius: var(--set-radius);
+  background: var(--set-primary-bg);
+  color: var(--set-primary);
   font-size: 11px;
 }
-/* 身份称谓配色 (2026-09-05 角色扁平化): 导师=暖红 / 博字辈=金 / 硕士=主色 / 本科生=绿 */
-.role-advisor { background: var(--mg-danger-soft); color: var(--mg-danger); }
-.role-postdoc, .role-phd { background: var(--mg-warning-soft); color: var(--mg-warning); }
-.role-undergrad { background: var(--mg-success-soft, var(--mg-primary-soft)); color: var(--mg-success, var(--mg-primary)); }
-.user-email {
-  font-size: 12px;
-  color: var(--mg-text-soft);
+
+/* 身份称谓配色（2026-09-05 角色扁平化）：导师=危险 / 博字辈=警示 / 本科=主色 */
+.role-advisor {
+  border-color: rgba(192, 86, 47, 0.4);
+  background: rgba(192, 86, 47, 0.09);
+  color: var(--set-danger);
 }
 
-/* 设置项分组卡 (mg-glass surface) */
+.role-postdoc,
+.role-phd {
+  border-color: var(--set-line);
+  background: transparent;
+  color: var(--set-ink-secondary);
+}
+
+.role-undergrad {
+  border-color: var(--set-primary-border);
+  background: var(--set-primary-bg);
+  color: var(--set-primary);
+}
+
+.user-email {
+  font-size: 12px;
+  color: var(--set-ink-secondary);
+  word-break: break-all;
+}
+
+/* ── 设置项分组 ────────────────────────────── */
 .settings-section {
-  margin-bottom: 14px;
+  margin-bottom: 12px;
+  background: var(--set-card);
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
   overflow: hidden;
 }
-/* 嵌套的 "思考模式" 分组不重复起卡, 融入外层玻璃卡 */
-.settings-section .settings-section {
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  margin-bottom: 0;
-  padding: 4px 0 10px;
-}
+
 .settings-item {
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 48px;
+  min-height: 52px;
   padding: 12px 14px;
   background: transparent;
   border: none;
-  border-bottom: 1px solid rgba(124, 107, 216, 0.12);
+  border-bottom: 1px solid var(--set-line-soft);
   text-align: left;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: background 150ms ease;
-}
-.settings-item:last-child { border-bottom: none; }
-.settings-item:active {
-  background: rgba(124, 107, 216, 0.08);
-}
-/* 行尾嵌套分组前的最后一行按钮去掉分隔线 */
-.settings-item + .settings-section { border-top: 1px solid rgba(124, 107, 216, 0.12); }
-/* 图标块: 柔渐变底 (对齐样稿 d-task .em: 34px 圆角 12px;
-   inline style 的旧 --color-* tint 用 !important 覆盖) */
-.item-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 12px;
-  background: var(--mg-gradient-soft) !important;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-  flex-shrink: 0;
-}
-.item-info { flex: 1; min-width: 0; }
-.item-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--mg-text-strong);
-  margin-bottom: 2px;
-}
-.item-desc {
-  font-size: 11px;
-  color: var(--mg-text-soft);
-}
-.item-arrow {
-  font-size: 20px;
-  color: var(--mg-text-faint);
+  transition: background-color 150ms ease;
 }
 
-/* 只读信息 (mg-glass surface) */
+.settings-item:last-child {
+  border-bottom: none;
+}
+
+.settings-item:active {
+  background: var(--set-primary-bg);
+}
+
+.item-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.item-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--set-ink);
+  line-height: 1.5;
+}
+
+.item-desc {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--set-ink-secondary);
+  line-height: 1.5;
+}
+
+.item-arrow {
+  flex: 0 0 auto;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--set-ink-secondary);
+}
+
+/* ── 只读信息 ──────────────────────────────── */
 .readonly-section {
-  padding: 16px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
+  background: var(--set-card);
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  padding: 14px 16px 6px;
 }
-.section-title {
-  font-size: 15px;
-  font-weight: 800;
-  color: var(--mg-text-strong);
-  margin: 6px 2px 12px;
+
+.section-head {
+  padding-bottom: 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--set-line-soft);
 }
+
+.section-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--set-ink);
+}
+
 .readonly-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
 }
+
 .readonly-item {
   display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--set-line-soft);
   font-size: 13px;
 }
+
+.readonly-item:last-child {
+  border-bottom: none;
+}
+
 .readonly-label {
-  flex: 0 0 70px;
-  color: var(--mg-text-soft);
+  flex: 0 0 auto;
+  color: var(--set-ink-secondary);
 }
+
 .readonly-value {
-  flex: 1;
-  color: var(--mg-text-strong);
-  font-weight: 600;
-  overflow-wrap: anywhere;
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+  color: var(--set-ink-regular);
+  word-break: break-all;
 }
 
-/* 退出登录 — 危险操作用 --mg-danger */
+/* ── 退出登录 ──────────────────────────────── */
 .logout-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
-  padding: 14px;
+  min-height: 44px;
   margin-top: 4px;
-  background: var(--mg-danger-soft);
-  color: var(--mg-danger);
-  border: 1.5px solid var(--mg-danger);
-  border-radius: var(--mg-radius-md);
+  padding: 0 16px;
+  background: transparent;
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  color: var(--set-danger);
+  font-family: inherit;
   font-size: 14px;
-  font-weight: 800;
   cursor: pointer;
-  transition: transform 150ms ease, opacity 150ms ease;
   -webkit-tap-highlight-color: transparent;
+  transition: background-color 150ms ease, border-color 150ms ease;
 }
-.logout-btn:active { transform: scale(0.97); opacity: 0.8; }
-/* 2026-08-31: snoozed-badge / push-status-* 样式随「通知偏好 / 推送通知」两项移除 */
-</style>
 
-<!-- v77 P2.6-B: dark mode 适配（v60-v67 教训：必须非 scoped）
-     2026-08-31 液态毛玻璃: --mg-* token 在 [data-theme="dark"] 下自动翻转,
-     本块保留 --color-* 兜底 + vant/third-party 组件玻璃化覆盖 (视图根 class 锁范围) -->
-<style>
-[data-theme="dark"] .mobile-settings-view .settings-group {
-  background: var(--color-bg-card);
-  border: 1px solid var(--color-border-light);
+.logout-btn:active {
+  border-color: var(--set-danger);
+  background: rgba(192, 86, 47, 0.08);
 }
-[data-theme="dark"] .mobile-settings-view .settings-item .item-label {
-  color: var(--color-text-primary);
-}
-[data-theme="dark"] .mobile-settings-view .theme-swatch {
-  border: 2px solid var(--color-border-light);
-}
-[data-theme="dark"] .mobile-settings-view .theme-swatch.active {
-  border-color: var(--color-primary);
-}
-/* 2026-08-31: 思考模式 mode-* 样式迁至 MobileChatView (选择器移入对话输入区) */
 </style>

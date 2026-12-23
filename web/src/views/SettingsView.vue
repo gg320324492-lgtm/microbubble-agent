@@ -1,35 +1,27 @@
 <template>
-  <div class="settings-dossier">
+  <div class="settings-workbench">
     <div class="sheet">
-      <header class="dossier-head">
-        <b>微纳米气泡课题组 · 科研工作台</b>
-        <span>MEMBER FILE N°07 · OPENED 2026-09</span>
-      </header>
-      <h1 class="dossier-title">个人设置</h1>
-      <p class="dossier-sub">PERSONAL RECORD — 3 SECTIONS · KEEP THIS FILE UP TO DATE</p>
-
       <div class="cols">
-        <!-- 左: 标本标签式档案卡 -->
-        <aside class="specimen">
-          <div class="specimen-card">
+        <!-- 左：账号卡 -->
+        <aside class="identity">
+          <div class="identity-card">
             <div class="avatar-wrap">
-              <span class="avatar-ring" aria-hidden="true"></span>
               <div class="avatar">
                 <img v-if="previewAvatarUrl" :src="previewAvatarUrl" alt="头像" class="avatar-img">
-                <span v-else>{{ (form.name || '杜').charAt(0) }}</span>
+                <span v-else>{{ (form.name || '未').charAt(0) }}</span>
               </div>
             </div>
-            <div class="specimen-name">{{ form.name || '未设置姓名' }}</div>
-            <div class="specimen-tags">
-              <span :class="{ admin: roleLabel === '导师' }">{{ roleLabel }}</span>
-              <span v-if="form.grade">{{ form.grade }}</span>
+            <div class="identity-name">{{ form.name || '未设置姓名' }}</div>
+            <div class="identity-tags">
+              <span class="tag tag-role">{{ roleLabel }}</span>
+              <span v-if="form.grade" class="tag">{{ form.grade }}</span>
             </div>
             <dl class="meta-list">
               <div><dt>研究方向</dt><dd>{{ form.research_area || '未填写' }}</dd></div>
-              <div><dt>EMAIL</dt><dd>{{ form.email || '未填写' }}</dd></div>
+              <div><dt>邮箱</dt><dd>{{ form.email || '未填写' }}</dd></div>
               <div><dt>电话</dt><dd>{{ form.phone || '未填写' }}</dd></div>
             </dl>
-            <label class="avatar-btn" for="settings-avatar-upload">⇪ 更换头像 (JPG/PNG ≤ 50MB)</label>
+            <label class="btn btn-subtle avatar-btn" for="settings-avatar-upload">更换头像</label>
             <input
               id="settings-avatar-upload"
               name="settings-avatar-upload"
@@ -40,67 +32,66 @@
               hidden
               @change="handleAvatarUpload"
             >
+            <p class="avatar-hint">JPG / PNG，不超过 50MB</p>
           </div>
         </aside>
 
-        <!-- 右: 三个章节 -->
-        <main>
-          <!-- §1 个人资料 -->
-          <section class="section">
-            <div class="sec-head">
-              <span class="sec-no">§1</span><h2>个人资料</h2><span class="en">PROFILE</span>
-            </div>
+        <!-- 右：设置区 -->
+        <main class="panels">
+          <section class="panel">
+            <header class="panel-head">
+              <h2>个人资料</h2>
+            </header>
             <div class="field-grid">
-              <div class="field"><label>姓名 <i>NAME</i></label><el-input v-model="form.name" name="form-name" placeholder="请输入姓名"></el-input></div>
-              <div class="field"><label>邮箱 <i>EMAIL</i></label><el-input v-model="form.email" name="form-email" placeholder="请输入邮箱"></el-input></div>
-              <div class="field"><label>电话 <i>PHONE</i></label><el-input v-model="form.phone" name="form-phone" placeholder="请输入手机号"></el-input></div>
-              <div class="field"><label>研究方向 <i>FIELD</i></label>
+              <div class="field"><label>姓名</label><el-input v-model="form.name" name="form-name" placeholder="请输入姓名"></el-input></div>
+              <div class="field"><label>邮箱</label><el-input v-model="form.email" name="form-email" placeholder="请输入邮箱"></el-input></div>
+              <div class="field"><label>电话</label><el-input v-model="form.phone" name="form-phone" placeholder="请输入手机号"></el-input></div>
+              <div class="field"><label>研究方向</label>
                 <el-select v-model="form.research_area" name="form-research-area"
-                           placeholder="请选择课题组项目或输入自定义方向"
+                           placeholder="选择项目或输入自定义方向"
                            filterable allow-create default-first-option clearable>
                   <el-option v-for="p in projectOptions" :key="p" :label="p" :value="p"></el-option>
                 </el-select>
               </div>
-              <div class="field full"><label>个人简介 <i>BIO</i></label><el-input v-model="form.bio" name="form-bio" type="textarea" :rows="3" placeholder="介绍一下自己"></el-input></div>
+              <div class="field full"><label>个人简介</label><el-input v-model="form.bio" name="form-bio" type="textarea" :rows="3" placeholder="介绍一下自己"></el-input></div>
             </div>
             <div class="btn-row">
-              <button type="button" class="btn btn-ink" :disabled="savingProfile" @click="saveProfile">
+              <button type="button" class="btn btn-primary" :disabled="savingProfile" @click="saveProfile">
                 {{ savingProfile ? '保存中…' : '保存资料' }}
               </button>
-              <button type="button" class="btn btn-ghost" @click="resetProfile">重置</button>
+              <button type="button" class="btn btn-subtle" @click="resetProfile">重置</button>
             </div>
           </section>
 
-          <!-- §2 账号安全 -->
-          <section class="section" style="margin-bottom: 0;">
-            <div class="sec-head">
-              <span class="sec-no">§2</span><h2>账号安全</h2><span class="en">SECURITY</span>
-            </div>
+          <section class="panel">
+            <header class="panel-head">
+              <h2>账号安全</h2>
+            </header>
             <el-form
               ref="passwordFormRef"
               :model="passwordForm"
               :rules="passwordRules"
               label-position="top"
-              class="dossier-form"
+              class="settings-form"
               @keyup.enter="changePassword"
             >
               <div class="field-grid">
                 <el-form-item prop="old_password">
-                  <template #label><span class="f-label">旧密码 <i>OLD</i></span></template>
+                  <template #label><span class="f-label">旧密码</span></template>
                   <el-input v-model="passwordForm.old_password" name="passwordForm-old_password" type="password" show-password placeholder="请输入旧密码"></el-input>
                 </el-form-item>
                 <el-form-item prop="new_password">
-                  <template #label><span class="f-label">新密码 <i>NEW</i></span></template>
+                  <template #label><span class="f-label">新密码</span></template>
                   <el-input v-model="passwordForm.new_password" name="passwordForm-new_password" type="password" show-password placeholder="至少 6 位"></el-input>
                 </el-form-item>
                 <el-form-item prop="confirm_password">
-                  <template #label><span class="f-label">确认新密码 <i>CONFIRM</i></span></template>
+                  <template #label><span class="f-label">确认新密码</span></template>
                   <el-input v-model="passwordForm.confirm_password" name="passwordForm-confirm_password" type="password" show-password placeholder="再次输入新密码"></el-input>
                 </el-form-item>
               </div>
             </el-form>
             <div class="btn-row">
-              <button type="button" class="btn btn-ink" :disabled="savingPassword" @click="changePassword">
+              <button type="button" class="btn btn-primary" :disabled="savingPassword" @click="changePassword">
                 {{ savingPassword ? '修改中…' : '修改密码' }}
               </button>
             </div>
@@ -115,10 +106,10 @@
                 </h3>
                 <p>
                   忘记密码时，在登录页输入「用户名 + 恢复码 + 新密码」即可自助重置，全程无需人工介入。
-                  恢复码只在生成时显示一次，请立即保存到个人微信收藏；重置成功后即失效，需重新生成。
+                  恢复码只在生成时显示一次，请立即保存；重置成功后即失效，需重新生成。
                 </p>
               </div>
-              <button type="button" class="btn btn-ghost recover-btn" :disabled="generatingCode" @click="onGenerateRecoveryCode">
+              <button type="button" class="btn btn-subtle" :disabled="generatingCode" @click="onGenerateRecoveryCode">
                 {{ generatingCode ? '生成中…' : (recoveryHasCode ? '重新生成' : '生成恢复码') }}
               </button>
             </div>
@@ -480,427 +471,676 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* ═══ A · 研究档案 DOSSIER — 与登录页 D「剖面海报」同产品家族 (2026-09) ═══ */
-.settings-dossier {
-  --paper: #f4f6f4;
-  --card: #fdfefc;
-  --ink: #16232a;
-  --teal: #0e766e;
-  --teal-soft: #198e83;
-  --coral: #ef7256;
-  --line: #cdd8d4;
-  --line-dash: #b9c9c5;
-  --muted: #5f6f6b;
-  --shadow-ink: rgba(22, 35, 42, 0.12);
-  --font-serif: 'Noto Serif SC', 'Songti SC', 'SimSun', serif;
-  --font-mono: Consolas, 'SFMono-Regular', 'Courier New', monospace;
+/* ==========================================================================
+ * 个人设置 v2（2026-12-23）—— 原生对齐「课题组网盘」工作台语言
+ *
+ * 旧皮肤是「研究档案 DOSSIER」：纸面底 + 硬投影 + 衬线标题 + § 编号 +
+ * 全大写英文副标签 + 虚线标本圈 + 药丸按钮。本版全部删除，改为网盘结构：
+ *   白卡 + 1px 描边 + 3px 圆角 + 无阴影；一个页面只有一层标题（由全局页眉承担，
+ *   页内只留「个人资料 / 账号安全」两张面板）；字体统一无衬线；数字等宽。
+ * 令牌取值直接对齐 DesktopDriveView 的 .drive-workbench：
+ *   底 #f4f2ea / 卡 #fbf9f3 / 线 #e5e1d8 / 墨 #151e28 / 主色 #0e766e
+ * ========================================================================== */
+
+.settings-workbench {
+  /* ---- 工作台令牌（原生定义，不依赖任何外部覆盖层） ---- */
+  --set-paper: #f4f2ea;
+  --set-card: #fbf9f3;
+  --set-line: #e5e1d8;
+  --set-line-soft: #ece9e0;
+  --set-ink: #151e28;
+  --set-ink-regular: #333d49;
+  --set-ink-secondary: #4a5563;
+  --set-primary: #0e766e;
+  --set-primary-dark: #0b5d56;
+  --set-primary-bg: rgba(14, 118, 110, 0.09);
+  --set-primary-border: rgba(14, 118, 110, 0.35);
+  --set-danger: #c0562f;
+  --set-radius: 3px;
+  --set-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
+
+  /* ---- 作用域重映射：让 Element Plus 与本页一次同肤 ---- */
+  --color-primary: var(--set-primary);
+  --color-primary-dark: var(--set-primary-dark);
+  --color-primary-bg: var(--set-primary-bg);
+  --color-primary-border: var(--set-primary-border);
+  --el-color-primary: var(--set-primary);
+  --color-bg-page: var(--set-paper);
+  --color-bg-card: var(--set-card);
+  --color-border: var(--set-line);
+  --color-border-light: var(--set-line-soft);
+  --color-border-base: var(--set-line);
+  --color-text-primary: var(--set-ink);
+  --color-text-regular: var(--set-ink-regular);
+  --color-text-secondary: var(--set-ink-secondary);
+  --color-primary-alpha-30: rgba(14, 118, 110, 0.3);
+  --radius-sm: var(--set-radius);
+  --radius-md: var(--set-radius);
+  --radius-lg: var(--set-radius);
 
   min-height: 100%;
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--set-paper);
+  color: var(--set-ink);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
   font-size: 14px;
   line-height: 1.6;
 }
 
-/* 深色主题: 同一设计语言换墨盘 (对应 D-deck 配色) */
-[data-theme="dark"] .settings-dossier {
-  --paper: #12191d;
-  --card: #172126;
-  --ink: #e2ecea;
-  --teal: #35c2a4;
-  --teal-soft: #4ad0b4;
-  --coral: #ff8a6b;
-  --line: #263740;
-  --line-dash: #31454f;
-  --muted: #8ba4a0;
-  --shadow-ink: rgba(0, 0, 0, 0.45);
+/* 深色：同一套结构换墨盘 */
+[data-theme="dark"] .settings-workbench {
+  --set-paper: #12191d;
+  --set-card: #172126;
+  --set-line: #263740;
+  --set-line-soft: #1f2c33;
+  --set-ink: #e2ecea;
+  --set-ink-regular: #c3d1cf;
+  --set-ink-secondary: #93a5a3;
+  --set-primary: #35c2a4;
+  --set-primary-dark: #4ad0b4;
+  --set-primary-bg: rgba(53, 194, 164, 0.12);
+  --set-primary-border: rgba(53, 194, 164, 0.4);
+  --set-danger: #ff8a6b;
+  --color-primary-alpha-30: rgba(53, 194, 164, 0.35);
 }
 
-.sheet { max-width: 1120px; margin: 0 auto; padding: 40px clamp(20px, 4vw, 56px) 96px; }
+.sheet {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 28px clamp(16px, 3.2vw, 40px) 72px;
+}
 
-/* ── 卷宗头 ─────────────────────────────── */
-.dossier-head {
-  display: flex; justify-content: space-between; align-items: baseline; gap: 16px;
-  font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.18em; color: var(--muted);
-  border-bottom: 1.5px solid var(--ink); padding-bottom: 14px;
+.cols {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
 }
-.dossier-head b { font-family: var(--font-serif); font-size: 15px; letter-spacing: 0.06em; color: var(--ink); }
-.dossier-title {
-  font-family: var(--font-serif);
-  font-size: clamp(30px, 3.2vw, 40px); font-weight: 900;
-  letter-spacing: 0.02em; margin: 28px 0 6px;
-}
-.dossier-sub { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.14em; color: var(--teal); }
 
-/* ── 主体双栏 ────────────────────────────── */
-.cols { display: grid; grid-template-columns: 300px 1fr; gap: clamp(28px, 4vw, 56px); margin-top: 36px; }
+/* ── 左：账号卡 ────────────────────────────── */
+.identity {
+  position: sticky;
+  top: 20px;
+}
 
-/* 左: 标本标签式档案卡 */
-.specimen { position: sticky; top: 24px; align-self: start; }
-.specimen-card {
-  background: var(--card);
-  border: 1px solid var(--ink);
-  box-shadow: 4px 4px 0 var(--shadow-ink);
-  padding: 26px 24px 22px;
-  position: relative;
+.identity-card {
+  background: var(--set-card);
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  padding: 24px 20px 18px;
+  text-align: center;
 }
-.specimen-card::before {
-  content: 'MEMBER SPECIMEN';
-  position: absolute; top: -9px; left: 20px;
-  background: var(--paper); padding: 0 8px;
-  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.28em; color: var(--muted);
+
+.avatar-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 14px;
 }
-.avatar-wrap { display: grid; place-items: center; margin-bottom: 16px; position: relative; }
+
 .avatar {
-  width: 108px; height: 108px; border-radius: 50%;
-  background: radial-gradient(circle at 32% 28%, var(--card), #dbe8e4 60%, #b9d3cc);
-  border: 1.5px solid rgba(14, 118, 110, 0.45);
-  display: grid; place-items: center;
-  font-size: 34px; color: var(--teal); font-family: var(--font-serif);
+  width: 84px;
+  height: 84px;
+  border-radius: var(--set-radius);
+  background: var(--set-primary-bg);
+  border: 1px solid var(--set-primary-border);
+  color: var(--set-primary);
+  font-size: 30px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
   overflow: hidden;
 }
-[data-theme="dark"] .avatar { background: radial-gradient(circle at 32% 28%, #1c2a31, #1f3038 60%, #274049); }
-.avatar-img { width: 100%; height: 100%; object-fit: cover; }
-.avatar-ring {
-  position: absolute; width: 128px; height: 128px; border-radius: 50%;
-  border: 1px dashed var(--line-dash);
-}
-.specimen-name { font-family: var(--font-serif); font-size: 24px; font-weight: 900; text-align: center; }
-.specimen-tags {
-  display: flex; justify-content: center; gap: 8px; margin-top: 8px; flex-wrap: wrap;
-  font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.12em;
-}
-.specimen-tags span { border: 1px solid var(--teal); color: var(--teal); padding: 2px 8px; border-radius: 999px; }
-.specimen-tags span.admin { border-color: var(--coral); color: var(--coral); }
 
-.meta-list { margin-top: 18px; border-top: 1px dashed var(--line-dash); padding-top: 6px; }
-.meta-list div {
-  display: flex; justify-content: space-between; gap: 12px;
-  padding: 7px 0; border-bottom: 1px dashed var(--line-dash);
-  font-size: 12.5px;
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
-.meta-list dt { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.1em; color: var(--muted); }
-.meta-list dd { color: var(--ink); text-align: right; word-break: break-all; }
+
+.identity-name {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--set-ink);
+  line-height: 1.4;
+  word-break: break-all;
+}
+
+.identity-tags {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  font-size: 12px;
+  color: var(--set-ink-secondary);
+  background: transparent;
+}
+
+.tag-role {
+  border-color: var(--set-primary-border);
+  background: var(--set-primary-bg);
+  color: var(--set-primary);
+}
+
+.meta-list {
+  margin: 18px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--set-line-soft);
+  text-align: left;
+  font-size: 13px;
+}
+
+.meta-list > div {
+  display: flex;
+  gap: 10px;
+  padding: 5px 0;
+}
+
+.meta-list dt {
+  flex: 0 0 56px;
+  color: var(--set-ink-secondary);
+}
+
+.meta-list dd {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--set-ink-regular);
+  word-break: break-all;
+}
 
 .avatar-btn {
-  display: block; width: 100%; margin-top: 16px;
-  border: 1px dashed var(--line-dash); border-radius: 8px;
-  padding: 8px; font: inherit; font-size: 12px; color: var(--muted);
-  cursor: pointer; text-align: center;
-  transition: border-color 150ms ease, color 150ms ease;
+  margin-top: 16px;
+  width: 100%;
+  justify-content: center;
 }
-.avatar-btn:hover { border-color: var(--teal); color: var(--teal); }
 
-/* ── 章节 ───────────────────────────────── */
-.section { margin-bottom: 48px; }
-.sec-head {
-  display: flex; align-items: baseline; gap: 14px;
-  border-bottom: 1px solid var(--line); padding-bottom: 10px;
+.avatar-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--set-ink-secondary);
 }
-.sec-no { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.2em; color: var(--coral); }
-.sec-head h2 { font-family: var(--font-serif); font-size: 21px; font-weight: 900; letter-spacing: 0.03em; margin: 0; }
-.sec-head .en { margin-left: auto; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.22em; color: var(--muted); }
 
-/* 表单区: 双列下划线字段 */
-.field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 28px; margin-top: 20px; }
-.field { display: flex; flex-direction: column; }
-.field.full { grid-column: 1 / -1; }
+/* ── 右：设置面板 ──────────────────────────── */
+.panels {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.panel {
+  background: var(--set-card);
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  padding: 22px 24px 24px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--set-line-soft);
+}
+
+.panel-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--set-ink);
+  letter-spacing: 0.01em;
+}
+
+/* ── 表单 ──────────────────────────────────── */
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+}
+
+.field {
+  min-width: 0;
+}
+
+.field.full {
+  grid-column: 1 / -1;
+}
+
 .field > label {
-  display: flex; justify-content: space-between; align-items: baseline;
-  font-size: 12px; font-weight: 700; letter-spacing: 0.06em; margin-bottom: 2px;
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--set-ink-secondary);
 }
-.field > label i {
-  font-style: normal; font-family: var(--font-mono);
-  font-weight: 400; font-size: 9.5px; letter-spacing: 0.16em; color: var(--muted);
+
+/* el-form-item 的标签：必填星号与文字同一行，避免星号独占一行 */
+.f-label {
+  display: inline;
+  font-size: 13px;
+  color: var(--set-ink-secondary);
 }
-/* el-input 重塑为下划线输入框 (与登录页同款) */
-.section :deep(.el-input__wrapper),
-.field :deep(.el-input__wrapper) {
-  background: transparent;
-  box-shadow: none;
-  border-radius: 0;
-  border-bottom: 1.5px solid var(--ink);
-  padding: 0 2px;
-  transition: border-color 150ms ease;
+
+.settings-form :deep(.el-form-item) {
+  margin-bottom: 14px;
 }
-.section :deep(.el-input__wrapper:hover),
-.field :deep(.el-input__wrapper:hover) { box-shadow: none; }
-.section :deep(.el-input__wrapper.is-focus),
-.field :deep(.el-input__wrapper.is-focus) { box-shadow: none; border-bottom-color: var(--teal-soft); }
-.section :deep(.el-input__inner),
-.field :deep(.el-input__inner) {
-  height: 42px; line-height: 42px;
-  font-size: 14.5px; color: var(--ink);
-  caret-color: var(--teal);
+
+.settings-form :deep(.el-form-item__label) {
+  padding: 0 0 6px;
+  line-height: 1.4;
 }
-.section :deep(.el-textarea__inner),
+
+.settings-form :deep(.el-form-item__error) {
+  padding-top: 3px;
+  font-size: 12px;
+  color: var(--set-danger);
+}
+
+.settings-form :deep(.el-input__wrapper),
+.settings-form :deep(.el-select__wrapper) {
+  border-radius: var(--set-radius);
+  box-shadow: 0 0 0 1px var(--set-line) inset;
+  background: var(--set-card);
+}
+
+.settings-form :deep(.el-input__wrapper.is-focus),
+.settings-form :deep(.el-select__wrapper.is-focused) {
+  box-shadow: 0 0 0 1px var(--set-primary) inset;
+}
+
+/* 非 el-form 包裹的输入（个人资料区） */
+.field :deep(.el-input__wrapper),
+.field :deep(.el-select__wrapper) {
+  border-radius: var(--set-radius);
+  box-shadow: 0 0 0 1px var(--set-line) inset;
+  background: var(--set-card);
+}
+
+.field :deep(.el-input__wrapper.is-focus),
+.field :deep(.el-select__wrapper.is-focused) {
+  box-shadow: 0 0 0 1px var(--set-primary) inset;
+}
+
 .field :deep(.el-textarea__inner) {
-  background: transparent;
-  border: 0; border-bottom: 1.5px solid var(--ink); border-radius: 0;
-  box-shadow: none;
-  font-size: 14.5px; color: var(--ink); line-height: 1.7;
-  padding: 8px 2px;
-  transition: border-color 150ms ease;
-}
-.section :deep(.el-textarea__inner:focus),
-.field :deep(.el-textarea__inner:focus) { border-bottom-color: var(--teal-soft); }
-/* 研究方向 el-select: 撑满栅格 + 复用下划线皮肤 (el-select 内部即 el-input__wrapper) */
-.field :deep(.el-select) { width: 100%; }
-.field :deep(.el-select .el-select__caret) { color: var(--muted); }
-.field :deep(.el-input__inner::placeholder),
-.field :deep(.el-textarea__inner::placeholder),
-.section :deep(.el-input__inner::placeholder) { color: var(--raw-9fb0ab); }
-[data-theme="dark"] .section :deep(.el-input__inner::placeholder),
-[data-theme="dark"] .field :deep(.el-input__inner::placeholder),
-[data-theme="dark"] .field :deep(.el-textarea__inner::placeholder) { color: var(--raw-52706b); }
-.section :deep(.el-input__suffix) { color: var(--muted); }
-.section :deep(.el-form-item.is-error .el-input__wrapper),
-.field :deep(.el-form-item.is-error .el-input__wrapper) {
-  border-bottom-color: #c45656;
-  box-shadow: none;
-}
-.section :deep(.el-form-item__error) { padding-top: 4px; font-size: 11.5px; }
-.section :deep(.el-form-item) { margin-bottom: 0; }
-.dossier-form .field-grid { margin-top: 20px; }
-.dossier-form .f-label {
-  display: flex; justify-content: space-between; align-items: baseline; width: 100%;
-  font-size: 12px; font-weight: 700; letter-spacing: 0.06em; color: var(--ink);
-}
-.dossier-form .f-label i {
-  font-style: normal; font-family: var(--font-mono);
-  font-weight: 400; font-size: 9.5px; letter-spacing: 0.16em; color: var(--muted);
-}
-/* Chrome 自动填充白底修正 */
-.dossier-form :deep(.el-input__inner:-webkit-autofill),
-.field :deep(.el-input__inner:-webkit-autofill) {
-  -webkit-box-shadow: 0 0 0 1000px var(--card) inset;
-  -webkit-text-fill-color: var(--ink);
-  transition: background-color 99999s ease-in-out 0s;
+  border-radius: var(--set-radius);
+  box-shadow: 0 0 0 1px var(--set-line) inset;
+  background: var(--set-card);
+  font-family: inherit;
 }
 
-/* 按钮: 墨色药丸 / 虚线幽灵 */
-.btn-row { display: flex; gap: 12px; margin-top: 24px; }
+.field :deep(.el-textarea__inner:focus) {
+  box-shadow: 0 0 0 1px var(--set-primary) inset;
+}
+
+/* ── 按钮 ──────────────────────────────────── */
+.btn-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+}
+
 .btn {
-  height: 46px; padding: 0 30px; border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: 14px; font-weight: 700; letter-spacing: 0.08em;
-  transition: transform 140ms ease, background 140ms ease, box-shadow 140ms ease, color 140ms ease, border-color 140ms ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: var(--set-radius);
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
-.btn:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
-.btn:disabled { opacity: 0.6; cursor: default; transform: none !important; box-shadow: none !important; }
-.btn-ink { background: var(--ink); color: var(--paper); border: 1.5px solid var(--ink); }
-.btn-ink:hover:not(:disabled) {
-  background: var(--teal); border-color: var(--teal); color: var(--raw-fbfcfb);
-  transform: translateY(-1px);
-  box-shadow: 0 10px 22px rgba(14, 118, 110, 0.26);
-}
-.btn-ghost { background: transparent; color: var(--muted); border: 1px solid var(--line-dash); }
-.btn-ghost:hover:not(:disabled) { color: var(--ink); border-color: var(--ink); }
 
-/* 恢复码 */
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.btn-primary {
+  background: var(--set-primary);
+  border-color: var(--set-primary);
+  color: var(--set-card);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--set-primary-dark);
+  border-color: var(--set-primary-dark);
+}
+
+.btn-subtle {
+  background: transparent;
+  border-color: var(--set-line);
+  color: var(--set-ink-regular);
+}
+
+.btn-subtle:hover:not(:disabled) {
+  border-color: var(--set-primary-border);
+  background: var(--set-primary-bg);
+  color: var(--set-primary);
+}
+
+/* ── 恢复码区 ──────────────────────────────── */
 .recover {
-  margin-top: 26px; border: 1px dashed var(--line-dash); border-radius: 12px;
-  padding: 18px 20px; display: flex; gap: 20px; align-items: center; justify-content: space-between;
-}
-.recover-info h3 { font-size: 13.5px; font-weight: 700; display: flex; align-items: center; gap: 10px; margin: 0; }
-.recover-info .st {
-  font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.14em;
-  color: var(--coral); border: 1px solid var(--coral); border-radius: 999px; padding: 1px 8px;
-}
-.recover-info .st.is-ok { color: var(--teal); border-color: var(--teal); }
-.recover-info p { font-size: 12px; color: var(--muted); margin: 6px 0 0; max-width: 480px; line-height: 1.8; }
-.recover-btn { flex: none; height: 42px; padding: 0 22px; font-size: 12.5px; }
-
-/* ── 恢复码对话框 — 档案语言同款 (标本标签 + 墨线 + 硬阴影) ── */
-.settings-dossier :deep(.el-dialog.recovery-dialog) {
-  background: var(--card);
-  border: 1px solid var(--ink);
-  border-radius: 6px;
-  box-shadow: 6px 6px 0 var(--shadow-ink);
-  position: relative;
-}
-/* 顶部标本标签 (遮住边框线, 同 .specimen-card::before 手法) */
-.settings-dossier :deep(.el-dialog.recovery-dialog)::before {
-  content: 'MEMBER FILE · RECOVERY CODE';
-  position: absolute; top: -9px; left: 22px;
-  background: var(--card); padding: 0 8px;
-  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.28em; color: var(--teal);
-}
-.settings-dossier :deep(.el-dialog.recovery-dialog .el-dialog__header) {
-  padding: 24px 28px 14px;
-  margin-right: 0;
-}
-.settings-dossier :deep(.el-dialog.recovery-dialog .el-dialog__title) {
-  font-family: var(--font-serif);
-  font-size: 19px; font-weight: 900; letter-spacing: 0.02em; color: var(--ink);
-}
-.settings-dossier :deep(.el-dialog.recovery-dialog .el-dialog__headerbtn) {
-  top: 22px; right: 22px; width: auto; height: auto;
-}
-.settings-dossier :deep(.el-dialog.recovery-dialog .el-dialog__close) {
-  color: var(--muted); font-size: 17px;
-  transition: color 150ms ease;
-}
-.settings-dossier :deep(.el-dialog.recovery-dialog .el-dialog__headerbtn:hover .el-dialog__close) {
-  color: var(--ink);
-}
-.settings-dossier :deep(.el-dialog.recovery-dialog .el-dialog__body) {
-  padding: 0 28px 6px;
-  color: var(--ink);
-}
-/* 警示改为珊瑚虚线「印章」框 */
-.settings-dossier :deep(.el-dialog.recovery-dialog .recovery-warn) {
-  color: var(--coral);
-  border: 1px dashed var(--coral);
-  border-radius: 6px;
-  padding: 10px 14px;
-  font-size: 12.5px; line-height: 1.75;
-  margin: 0 0 16px;
-  opacity: 0.92;
-}
-/* 恢复码展示条: 墨线 + 硬阴影 */
-.settings-dossier :deep(.el-dialog.recovery-dialog .recovery-code-row) {
-  display: flex; align-items: center; gap: 12px;
-  background: var(--paper);
-  border: 1px solid var(--ink);
-  border-radius: 6px;
-  box-shadow: 3px 3px 0 var(--shadow-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 22px;
   padding: 16px 18px;
+  background: var(--set-paper);
+  border: 1px solid var(--set-line-soft);
+  border-radius: var(--set-radius);
 }
-.settings-dossier :deep(.el-dialog.recovery-dialog .recovery-code) {
-  flex: 1; font-family: var(--font-mono);
-  font-size: 22px; font-weight: 700; letter-spacing: 0.12em; color: var(--ink);
+
+.recover-info {
+  min-width: 0;
+}
+
+.recover-info h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--set-ink);
+}
+
+.recover-info p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--set-ink-secondary);
+}
+
+.st {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--set-ink-secondary);
+}
+
+.st.is-ok {
+  border-color: var(--set-primary-border);
+  background: var(--set-primary-bg);
+  color: var(--set-primary);
+}
+
+/* ── 恢复码弹窗内容（弹窗根节点由 Element Plus 创建，样式见全局块） ── */
+.recovery-dialog-body {
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--set-ink-regular);
+}
+
+.recovery-warn {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  background: var(--set-primary-bg);
+  border-left: 2px solid var(--set-primary);
+  border-radius: var(--set-radius);
+  color: var(--set-ink-regular);
+}
+
+.recovery-code-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.recovery-code {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--set-paper);
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  font-family: var(--set-mono);
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  color: var(--set-ink);
+  word-break: break-all;
   user-select: all;
 }
-.settings-dossier :deep(.el-dialog.recovery-dialog .recovery-hint) {
-  margin: 16px 0 0; font-size: 12.5px; line-height: 1.8; color: var(--muted);
-}
-/* 弹窗内按钮 (复制 / 我已保存好): 墨线药丸, hover 转 teal
-   特异性 0,5,0 压过全局 :root .el-button--primary:not(...) (0,4,0) 的橙色 */
-.settings-dossier :deep(.el-dialog.recovery-dialog .el-button--primary) {
-  background: transparent;
-  border: 1.5px solid var(--ink);
-  border-radius: 999px;
-  color: var(--ink);
-  font-weight: 700;
-}
-.settings-dossier :deep(.el-dialog.recovery-dialog .el-button--primary:hover:not(.is-disabled)) {
-  background: var(--teal);
-  border-color: var(--teal);
-  color: var(--raw-fbfcfb);
-}
-.settings-dossier :deep(.el-dialog.recovery-dialog .el-dialog__footer) {
-  padding: 14px 28px 24px;
+
+.recovery-hint {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: var(--set-ink-secondary);
 }
 
-
-/* ── 响应式 ─────────────────────────────── */
+/* ── 响应式 ────────────────────────────────── */
 @media (max-width: 900px) {
-  .cols { grid-template-columns: 1fr; }
-  .specimen { position: static; }
-  .field-grid { grid-template-columns: 1fr; }
-  .dossier-head { flex-direction: column; gap: 4px; }
-  .recover { flex-direction: column; align-items: stretch; }
-  .recover-btn { width: 100%; }
+  .cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .identity {
+    position: static;
+  }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .btn, .avatar-btn { transition: none !important; }
+@media (max-width: 620px) {
+  .field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .recover {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .panel {
+    padding: 18px 16px 20px;
+  }
 }
 </style>
 
-<!-- ElMessageBox 全局确认框 (teleport 到 body, scoped 够不到) — 档案语言同款 -->
+<!-- 恢复码弹窗与确认框（teleport 到 body，scoped 够不到）—— 网盘工作台语言 -->
 <style>
-/* 变量自带深色覆盖 — MessageBox 在 body 下, 复用 data-theme 属性选择器 */
+/* 工作台令牌：弹窗挂在 body 下，无法继承页面根节点，故在此原生重定义 */
+.el-dialog.recovery-dialog,
 .el-message-box.dossier-messagebox {
-  --dp-paper: #f4f6f4; --dp-card: #fdfefc; --dp-ink: #16232a;
-  --dp-teal: #0e766e; --dp-coral: #ef7256; --dp-mut: #5f6f6b;
-  --dp-line: #cdd8d4; --dp-shadow: rgba(22, 35, 42, 0.12);
+  --rw-paper: #f4f2ea;
+  --rw-card: #fbf9f3;
+  --rw-line: #e5e1d8;
+  --rw-line-soft: #ece9e0;
+  --rw-ink: #151e28;
+  --rw-ink-regular: #333d49;
+  --rw-ink-secondary: #4a5563;
+  --rw-primary: #0e766e;
+  --rw-primary-dark: #0b5d56;
+  --rw-primary-bg: rgba(14, 118, 110, 0.09);
+  --rw-primary-border: rgba(14, 118, 110, 0.35);
+  --rw-danger: #c0562f;
+  --rw-radius: 3px;
+  --rw-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
+  --el-color-primary: var(--rw-primary);
+  --radius-sm: var(--rw-radius);
+  --radius-md: var(--rw-radius);
+  --radius-lg: var(--rw-radius);
+
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
 }
+
+[data-theme="dark"] .el-dialog.recovery-dialog,
 [data-theme="dark"] .el-message-box.dossier-messagebox {
-  --dp-paper: #12191d; --dp-card: #172126; --dp-ink: #e2ecea;
-  --dp-teal: #35c2a4; --dp-coral: #ff8a6b; --dp-mut: #8ba4a0;
-  --dp-line: #31454f; --dp-shadow: rgba(0, 0, 0, 0.45);
+  --rw-paper: #12191d;
+  --rw-card: #172126;
+  --rw-line: #263740;
+  --rw-line-soft: #1f2c33;
+  --rw-ink: #e2ecea;
+  --rw-ink-regular: #c3d1cf;
+  --rw-ink-secondary: #93a5a3;
+  --rw-primary: #35c2a4;
+  --rw-primary-dark: #4ad0b4;
+  --rw-primary-bg: rgba(53, 194, 164, 0.12);
+  --rw-primary-border: rgba(53, 194, 164, 0.4);
+  --rw-danger: #ff8a6b;
 }
+
+/* ── 恢复码弹窗 ─────────────────────────────── */
+.el-dialog.recovery-dialog {
+  background: var(--rw-card);
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius) !important;
+  box-shadow: none;
+  padding: 0;
+}
+
+.el-dialog.recovery-dialog .el-dialog__header {
+  padding: 18px 20px 12px;
+  margin: 0;
+  border-bottom: 1px solid var(--rw-line-soft);
+}
+
+.el-dialog.recovery-dialog .el-dialog__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--rw-ink);
+}
+
+.el-dialog.recovery-dialog .el-dialog__headerbtn {
+  top: 14px;
+  right: 14px;
+}
+
+.el-dialog.recovery-dialog .el-dialog__headerbtn .el-dialog__close {
+  color: var(--rw-ink-secondary);
+}
+
+.el-dialog.recovery-dialog .el-dialog__headerbtn:hover .el-dialog__close {
+  color: var(--rw-ink);
+}
+
+.el-dialog.recovery-dialog .el-dialog__body {
+  padding: 16px 20px;
+  color: var(--rw-ink-regular);
+}
+
+.el-dialog.recovery-dialog .el-dialog__footer {
+  padding: 0 20px 18px;
+}
+
+.el-dialog.recovery-dialog .el-button {
+  border-radius: var(--rw-radius);
+  font-weight: 500;
+}
+
+.el-dialog.recovery-dialog .el-button--primary {
+  background: var(--rw-primary);
+  border-color: var(--rw-primary);
+}
+
+.el-dialog.recovery-dialog .el-button--primary:hover,
+.el-dialog.recovery-dialog .el-button--primary:focus {
+  background: var(--rw-primary-dark);
+  border-color: var(--rw-primary-dark);
+}
+
+/* ── 重新生成确认框（customClass 由脚本给出，名称保持不变） ── */
 .el-message-box.dossier-messagebox {
-  background: var(--dp-card);
-  border: 1px solid var(--dp-ink);
-  border-radius: 6px;
-  box-shadow: 6px 6px 0 var(--dp-shadow);
-  position: relative;
+  background: var(--rw-card);
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius) !important;
+  box-shadow: none;
   padding: 0;
   width: 440px;
   max-width: calc(100vw - 32px);
 }
-/* 顶部标本标签压边框线 (同恢复码弹窗手法) */
-.el-message-box.dossier-messagebox::before {
-  content: 'MEMBER FILE · CONFIRM';
-  position: absolute; top: -9px; left: 22px;
-  background: var(--dp-card); padding: 0 8px;
-  font-family: Consolas, 'SFMono-Regular', monospace;
-  font-size: 9.5px; letter-spacing: 0.28em; color: var(--dp-teal);
-}
+
 .el-message-box.dossier-messagebox .el-message-box__header {
-  padding: 22px 26px 6px;
+  padding: 18px 20px 10px;
 }
+
 .el-message-box.dossier-messagebox .el-message-box__title {
-  font-family: 'Noto Serif SC', 'Songti SC', 'SimSun', serif;
-  font-size: 18px; font-weight: 900; letter-spacing: 0.02em; color: var(--dp-ink);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--rw-ink);
 }
+
 .el-message-box.dossier-messagebox .el-message-box__headerbtn {
-  top: 20px; right: 20px;
+  top: 14px;
+  right: 14px;
 }
+
 .el-message-box.dossier-messagebox .el-message-box__headerbtn .el-message-box__close {
-  color: var(--dp-mut); font-size: 17px;
-  transition: color 150ms ease;
+  color: var(--rw-ink-secondary);
 }
-.el-message-box.dossier-messagebox .el-message-box__headerbtn:hover .el-message-box__close,
-.el-message-box.dossier-messagebox .el-message-box__headerbtn:focus .el-message-box__close {
-  color: var(--dp-ink);
+
+.el-message-box.dossier-messagebox .el-message-box__headerbtn:hover .el-message-box__close {
+  color: var(--rw-ink);
 }
+
 .el-message-box.dossier-messagebox .el-message-box__content {
-  color: var(--dp-ink);
-  font-size: 13.5px; line-height: 1.8;
-  padding: 10px 26px 8px;
+  padding: 0 20px 12px;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--rw-ink-regular);
 }
-/* 警示图标染珊瑚色 */
+
 .el-message-box.dossier-messagebox .el-message-box__status svg {
-  color: var(--dp-coral);
+  color: var(--rw-danger);
 }
+
 .el-message-box.dossier-messagebox .el-message-box__btns {
-  padding: 10px 26px 20px;
+  padding: 4px 20px 18px;
 }
-/* 按钮: 取消=墨线幽灵 / 确认=墨线药丸 hover 转 teal
-   特异性 0,5,0 压过全局 :root .el-button--primary:not(...) (0,4,0) 的 #B84523 橙 */
+
+.el-message-box.dossier-messagebox .el-message-box__btns .el-button {
+  border-radius: var(--rw-radius);
+  font-weight: 500;
+}
+
 .el-overlay .el-message-box.dossier-messagebox .el-message-box__btns .el-button--primary {
-  background: transparent;
-  border: 1.5px solid var(--dp-ink);
-  border-radius: 999px;
-  color: var(--dp-ink);
-  font-weight: 700;
-  padding: 9px 22px;
+  background: var(--rw-primary);
+  border-color: var(--rw-primary);
+  color: var(--rw-card);
 }
+
 .el-overlay .el-message-box.dossier-messagebox .el-message-box__btns .el-button--primary:hover,
 .el-overlay .el-message-box.dossier-messagebox .el-message-box__btns .el-button--primary:focus {
-  background: var(--dp-teal);
-  border-color: var(--dp-teal);
-  color: var(--raw-fbfcfb);
+  background: var(--rw-primary-dark);
+  border-color: var(--rw-primary-dark);
+  color: var(--rw-card);
 }
+
 .el-overlay .el-message-box.dossier-messagebox .el-message-box__btns .el-button:not(.el-button--primary) {
   background: transparent;
-  border: 1px solid var(--dp-line);
-  border-radius: 999px;
-  color: var(--dp-mut);
-  padding: 9px 22px;
-  transition: color 150ms ease, border-color 150ms ease;
+  border: 1px solid var(--rw-line);
+  color: var(--rw-ink-regular);
 }
+
 .el-overlay .el-message-box.dossier-messagebox .el-message-box__btns .el-button:not(.el-button--primary):hover {
-  color: var(--dp-ink);
-  border-color: var(--dp-ink);
-  background: transparent;
+  border-color: var(--rw-primary-border);
+  background: var(--rw-primary-bg);
+  color: var(--rw-primary);
 }
+
 @media (max-width: 480px) {
-  .el-message-box.dossier-messagebox .el-message-box__btns .el-button {
-    padding: 9px 16px;
+  .el-dialog.recovery-dialog {
+    width: calc(100vw - 32px) !important;
   }
 }
 </style>

@@ -10,10 +10,20 @@
 import { test, expect } from '@playwright/test'
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1'
-const USERNAME = 'xiaoqi_testbot'
-const PASSWORD = 'testbot_pass_2026'
+const TEST_TOKEN = process.env.TEST_TOKEN || ''
+const USERNAME = process.env.TEST_USERNAME || 'xiaoqi_testbot'
+const PASSWORD = process.env.TEST_PASSWORD || 'testbot_pass_2026'
 
+// 登录态：优先用 TEST_TOKEN（短期 JWT）注入 localStorage ——
+// 测试账号可能被停用（is_active=false 时登录接口直接拒绝），token 注入不依赖它。
+// 未提供 TEST_TOKEN 时回退到账号密码登录。
 async function login(page) {
+  if (TEST_TOKEN) {
+    await page.addInitScript((data) => {
+      localStorage.setItem('access_token', data.token)
+    }, { token: TEST_TOKEN })
+    return
+  }
   await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' })
   await page.waitForURL(/\/(login|dashboard|chat)/, { timeout: 15_000 }).catch(() => null)
   if (page.url().includes('/login')) {
@@ -34,7 +44,7 @@ test.describe('settings/admin paper batch6', () => {
     await login(page)
     await page.goto(BASE_URL + '/settings', { waitUntil: 'domcontentloaded' })
     await page.setViewportSize({ width: 1440, height: 900 })
-    await page.waitForSelector('.settings-dossier', { timeout: 20_000 })
+    await page.waitForSelector('.settings-workbench', { timeout: 20_000 })
     await page.waitForTimeout(1200)
 
     const styles = await page.evaluate(() => {
@@ -45,24 +55,27 @@ test.describe('settings/admin paper batch6', () => {
         return Object.fromEntries(props.map((p) => [p, s[p]]))
       }
       return {
-        root: cs('.settings-dossier', ['backgroundColor', 'color']),
-        card: cs('.settings-dossier .specimen-card', ['boxShadow', 'borderTopWidth', 'borderTopColor']),
-        avatar: cs('.settings-dossier .avatar', ['borderRadius', 'backgroundImage', 'backgroundColor']),
-        avatarRing: cs('.settings-dossier .avatar-ring', ['borderRadius', 'borderTopStyle']),
-        tag: cs('.settings-dossier .specimen-tags span', ['borderRadius']),
-        btn: cs('.settings-dossier .btn', ['borderRadius']),
+        root: cs('.settings-workbench', ['backgroundColor', 'color']),
+        card: cs('.settings-workbench .identity-card', ['boxShadow', 'borderTopWidth', 'borderTopColor', 'borderTopLeftRadius']),
+        avatar: cs('.settings-workbench .avatar', ['borderRadius', 'backgroundImage', 'backgroundColor']),
+        tag: cs('.settings-workbench .identity-tags .tag', ['borderRadius']),
+        btn: cs('.settings-workbench .btn', ['borderRadius']),
+        legacy: document.querySelectorAll('.settings-dossier, .specimen-card, .dossier-head, .sec-no').length,
       }
     })
     console.log('SETTINGS ' + JSON.stringify(styles))
-    await page.screenshot({ path: 'tests/visual/desktop/screenshots/settings-paper-desktop.png', fullPage: false })
+    await page.screenshot({ path: 'tests/visual/desktop/screenshots/settings-workbench-desktop.png', fullPage: false })
 
     expect(styles.root, '设置页根节点必须存在').not.toBeNull()
     expect(rgb(styles.root.backgroundColor)).toBe('rgb(244,242,234)')
     expect(styles.card.boxShadow).toBe('none')
-    expect(styles.avatar.borderRadius).toBe('2px')
+    expect(styles.card.borderTopWidth).toBe('1px')
+    expect(styles.card.borderTopLeftRadius).toBe('3px')
+    expect(styles.avatar.borderRadius).toBe('3px')
     expect(styles.avatar.backgroundImage).toBe('none')
-    if (styles.tag) expect(styles.tag.borderRadius).toBe('2px')
-    if (styles.btn) expect(styles.btn.borderRadius).toBe('2px')
+    expect(styles.legacy, '旧档案皮肤必须已移除').toBe(0)
+    if (styles.tag) expect(styles.tag.borderRadius).toBe('3px')
+    if (styles.btn) expect(styles.btn.borderRadius).toBe('3px')
     expect(errors.filter((e) => !/favicon|ResizeObserver|Download the Vue/.test(e)), '无前端异常').toEqual([])
   })
 
@@ -86,17 +99,20 @@ test.describe('settings/admin paper batch6', () => {
       }
       return {
         item: cs('.mobile-settings-view .settings-item', ['borderBottomColor', 'borderBottomWidth']),
+        card: cs('.mobile-settings-view .identity-card', ['borderTopLeftRadius', 'boxShadow', 'backgroundColor']),
         avatar: cs('.mobile-settings-view .avatar-wrap .el-avatar, .mobile-settings-view .avatar-circle', ['borderRadius']),
-        icon: cs('.mobile-settings-view .item-icon', ['borderRadius']),
+        glass: document.querySelectorAll('.mobile-settings-view .mg-glass, .mobile-settings-view .item-icon').length,
       }
     })
     console.log('MOBILE_SETTINGS ' + JSON.stringify(styles))
-    await page.screenshot({ path: 'tests/visual/desktop/screenshots/settings-paper-mobile.png', fullPage: false })
+    await page.screenshot({ path: 'tests/visual/desktop/screenshots/settings-workbench-mobile.png', fullPage: false })
     await ctx.close()
 
-    expect(rgb(styles.item.borderBottomColor)).toBe('rgba(21,30,40,0.1)')
-    if (styles.avatar) expect(styles.avatar.borderRadius).toBe('2px')
-    if (styles.icon) expect(styles.icon.borderRadius).toBe('2px')
+    expect(rgb(styles.item.borderBottomColor)).toBe('rgb(236,233,224)')
+    expect(styles.card.borderTopLeftRadius).toBe('3px')
+    expect(styles.card.boxShadow).toBe('none')
+    expect(styles.glass, '玻璃卡与圆形图标块必须已移除').toBe(0)
+    if (styles.avatar) expect(styles.avatar.borderRadius).toBe('3px')
   })
 
   test('后台：Agent Traces 与检索日志可渲染、卡片收直', async ({ page }) => {
