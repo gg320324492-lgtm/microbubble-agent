@@ -2,5 +2,5 @@ page: 03-mobile-chat  route: /chat
 target: MobileChatView.vue (mobile project 下解析)
 project: desktop-chrome
 authed: yes   redirected-to-login: no
-render-evidence: 442:216
+render-evidence: 414:212
 violations: 0

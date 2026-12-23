@@ -26,6 +26,10 @@
   --color-primary-alpha-30: rgba(23, 74, 158, 0.3);
   --color-primary-rgb: 23, 74, 158;
   --color-primary-light-rgb: 94, 143, 214;
+  /* 主色**文字**变体：走纸主色是亚甲蓝，沿用珊瑚主题的 #B84523 压 --color-primary-bg
+     (#dde7f6) 只有 4.30 < AA 4.5（CI axe color-contrast 实测）⇒ 跟主色走取深一档
+     #123a80（on #dde7f6 = 8.67 / on #fbf9f3 = 10.27）。 */
+  --color-primary-text: #123a80;
 
   /* ---- 纸（底色）与墨（文字）---- */
   --color-bg-page: #f4f2ea;
@@ -289,6 +293,9 @@ body {
   --mg-shadow-sm: none;
   --mg-shadow-lg: none;
   --mg-text-faint: #5f6875;
+  /* 走纸把移动端底翻成纸面 #f4f2ea，原紫灰 #8A7BA8 只剩 3.42 < 4.5
+     （CI axe 实测 .welcome-hero > p / .drive-tab-label）⇒ 用走纸二级文字色。 */
+  --mg-text-soft: #5f6875;
   --mg-success: #2f6b4f;
   --mg-success-soft: #e7efe9;
   --mg-warning: #8a5a1f;

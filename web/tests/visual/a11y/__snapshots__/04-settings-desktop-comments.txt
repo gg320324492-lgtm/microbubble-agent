@@ -2,5 +2,5 @@ page: 04-settings  route: /settings
 target: SettingsView.vue / MobileSettingsView.vue (网盘主题重建)
 project: desktop-comments
 authed: yes   redirected-to-login: no
-render-evidence: 353:170
+render-evidence: 348:169
 violations: 0

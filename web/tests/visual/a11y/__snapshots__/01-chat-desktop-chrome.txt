@@ -2,5 +2,5 @@ page: 01-chat  route: /chat
 target: ChatViewSSE.vue
 project: desktop-chrome
 authed: yes   redirected-to-login: no
-render-evidence: 442:216
+render-evidence: 414:212
 violations: 0
