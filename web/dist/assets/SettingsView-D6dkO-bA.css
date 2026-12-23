@@ -1,0 +1,595 @@
+
+/* ==========================================================================
+ * 个人设置 v2（2026-12-23）—— 原生对齐「课题组网盘」工作台语言
+ *
+ * 旧皮肤是「研究档案 DOSSIER」：纸面底 + 硬投影 + 衬线标题 + § 编号 +
+ * 全大写英文副标签 + 虚线标本圈 + 药丸按钮。本版全部删除，改为网盘结构：
+ *   白卡 + 1px 描边 + 3px 圆角 + 无阴影；一个页面只有一层标题（由全局页眉承担，
+ *   页内只留「个人资料 / 账号安全」两张面板）；字体统一无衬线；数字等宽。
+ * 令牌取值直接对齐 DesktopDriveView 的 .drive-workbench：
+ *   底 #f4f2ea / 卡 #fbf9f3 / 线 #e5e1d8 / 墨 #151e28 / 主色 #0e766e
+ * ========================================================================== */
+.settings-workbench[data-v-d3aecd71] {
+  /* ---- 工作台令牌（原生定义，不依赖任何外部覆盖层） ---- */
+  --set-paper: #f4f2ea;
+  --set-card: #fbf9f3;
+  --set-line: #e5e1d8;
+  --set-line-soft: #ece9e0;
+  --set-ink: #151e28;
+  --set-ink-regular: #333d49;
+  --set-ink-secondary: #4a5563;
+  --set-primary: #0e766e;
+  --set-primary-dark: #0b5d56;
+  --set-primary-bg: rgba(14, 118, 110, 0.09);
+  --set-primary-border: rgba(14, 118, 110, 0.35);
+  --set-danger: #c0562f;
+  --set-radius: 3px;
+  --set-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
+
+  /* ---- 作用域重映射：让 Element Plus 与本页一次同肤 ---- */
+  --color-primary: var(--set-primary);
+  --color-primary-dark: var(--set-primary-dark);
+  --color-primary-bg: var(--set-primary-bg);
+  --color-primary-border: var(--set-primary-border);
+  --el-color-primary: var(--set-primary);
+  --color-bg-page: var(--set-paper);
+  --color-bg-card: var(--set-card);
+  --color-border: var(--set-line);
+  --color-border-light: var(--set-line-soft);
+  --color-border-base: var(--set-line);
+  --color-text-primary: var(--set-ink);
+  --color-text-regular: var(--set-ink-regular);
+  --color-text-secondary: var(--set-ink-secondary);
+  --color-primary-alpha-30: rgba(14, 118, 110, 0.3);
+  --radius-sm: var(--set-radius);
+  --radius-md: var(--set-radius);
+  --radius-lg: var(--set-radius);
+
+  min-height: 100%;
+  background: var(--set-paper);
+  color: var(--set-ink);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* 深色：同一套结构换墨盘 */
+[data-theme="dark"] .settings-workbench[data-v-d3aecd71] {
+  --set-paper: #12191d;
+  --set-card: #172126;
+  --set-line: #263740;
+  --set-line-soft: #1f2c33;
+  --set-ink: #e2ecea;
+  --set-ink-regular: #c3d1cf;
+  --set-ink-secondary: #93a5a3;
+  --set-primary: #35c2a4;
+  --set-primary-dark: #4ad0b4;
+  --set-primary-bg: rgba(53, 194, 164, 0.12);
+  --set-primary-border: rgba(53, 194, 164, 0.4);
+  --set-danger: #ff8a6b;
+  --color-primary-alpha-30: rgba(53, 194, 164, 0.35);
+}
+.sheet[data-v-d3aecd71] {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 28px clamp(16px, 3.2vw, 40px) 72px;
+}
+.cols[data-v-d3aecd71] {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+/* ── 左：账号卡 ────────────────────────────── */
+.identity[data-v-d3aecd71] {
+  position: sticky;
+  top: 20px;
+}
+.identity-card[data-v-d3aecd71] {
+  background: var(--set-card);
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  padding: 24px 20px 18px;
+  text-align: center;
+}
+.avatar-wrap[data-v-d3aecd71] {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+.avatar[data-v-d3aecd71] {
+  width: 84px;
+  height: 84px;
+  border-radius: var(--set-radius);
+  background: var(--set-primary-bg);
+  border: 1px solid var(--set-primary-border);
+  color: var(--set-primary);
+  font-size: 30px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.avatar-img[data-v-d3aecd71] {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.identity-name[data-v-d3aecd71] {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--set-ink);
+  line-height: 1.4;
+  word-break: break-all;
+}
+.identity-tags[data-v-d3aecd71] {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.tag[data-v-d3aecd71] {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  font-size: 12px;
+  color: var(--set-ink-secondary);
+  background: transparent;
+}
+.tag-role[data-v-d3aecd71] {
+  border-color: var(--set-primary-border);
+  background: var(--set-primary-bg);
+  color: var(--set-primary);
+}
+.meta-list[data-v-d3aecd71] {
+  margin: 18px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--set-line-soft);
+  text-align: left;
+  font-size: 13px;
+}
+.meta-list > div[data-v-d3aecd71] {
+  display: flex;
+  gap: 10px;
+  padding: 5px 0;
+}
+.meta-list dt[data-v-d3aecd71] {
+  flex: 0 0 56px;
+  color: var(--set-ink-secondary);
+}
+.meta-list dd[data-v-d3aecd71] {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--set-ink-regular);
+  word-break: break-all;
+}
+.avatar-btn[data-v-d3aecd71] {
+  margin-top: 16px;
+  width: 100%;
+  justify-content: center;
+}
+.avatar-hint[data-v-d3aecd71] {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--set-ink-secondary);
+}
+
+/* ── 右：设置面板 ──────────────────────────── */
+.panels[data-v-d3aecd71] {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.panel[data-v-d3aecd71] {
+  background: var(--set-card);
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  padding: 22px 24px 24px;
+}
+.panel-head[data-v-d3aecd71] {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--set-line-soft);
+}
+.panel-head h2[data-v-d3aecd71] {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--set-ink);
+  letter-spacing: 0.01em;
+}
+
+/* ── 表单 ──────────────────────────────────── */
+.field-grid[data-v-d3aecd71] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+}
+.field[data-v-d3aecd71] {
+  min-width: 0;
+}
+.field.full[data-v-d3aecd71] {
+  grid-column: 1 / -1;
+}
+.field > label[data-v-d3aecd71] {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--set-ink-secondary);
+}
+
+/* el-form-item 的标签：必填星号与文字同一行，避免星号独占一行 */
+.f-label[data-v-d3aecd71] {
+  display: inline;
+  font-size: 13px;
+  color: var(--set-ink-secondary);
+}
+.settings-form[data-v-d3aecd71] .el-form-item {
+  margin-bottom: 14px;
+}
+.settings-form[data-v-d3aecd71] .el-form-item__label {
+  padding: 0 0 6px;
+  line-height: 1.4;
+}
+.settings-form[data-v-d3aecd71] .el-form-item__error {
+  padding-top: 3px;
+  font-size: 12px;
+  color: var(--set-danger);
+}
+.settings-form[data-v-d3aecd71] .el-input__wrapper,
+.settings-form[data-v-d3aecd71] .el-select__wrapper {
+  border-radius: var(--set-radius);
+  box-shadow: 0 0 0 1px var(--set-line) inset;
+  background: var(--set-card);
+}
+.settings-form[data-v-d3aecd71] .el-input__wrapper.is-focus,
+.settings-form[data-v-d3aecd71] .el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--set-primary) inset;
+}
+
+/* 非 el-form 包裹的输入（个人资料区） */
+.field[data-v-d3aecd71] .el-input__wrapper,
+.field[data-v-d3aecd71] .el-select__wrapper {
+  border-radius: var(--set-radius);
+  box-shadow: 0 0 0 1px var(--set-line) inset;
+  background: var(--set-card);
+}
+.field[data-v-d3aecd71] .el-input__wrapper.is-focus,
+.field[data-v-d3aecd71] .el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--set-primary) inset;
+}
+.field[data-v-d3aecd71] .el-textarea__inner {
+  border-radius: var(--set-radius);
+  box-shadow: 0 0 0 1px var(--set-line) inset;
+  background: var(--set-card);
+  font-family: inherit;
+}
+.field[data-v-d3aecd71] .el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px var(--set-primary) inset;
+}
+
+/* ── 按钮 ──────────────────────────────────── */
+.btn-row[data-v-d3aecd71] {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+}
+.btn[data-v-d3aecd71] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: var(--set-radius);
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.btn[data-v-d3aecd71]:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.btn-primary[data-v-d3aecd71] {
+  background: var(--set-primary);
+  border-color: var(--set-primary);
+  color: var(--set-card);
+}
+.btn-primary[data-v-d3aecd71]:hover:not(:disabled) {
+  background: var(--set-primary-dark);
+  border-color: var(--set-primary-dark);
+}
+.btn-subtle[data-v-d3aecd71] {
+  background: transparent;
+  border-color: var(--set-line);
+  color: var(--set-ink-regular);
+}
+.btn-subtle[data-v-d3aecd71]:hover:not(:disabled) {
+  border-color: var(--set-primary-border);
+  background: var(--set-primary-bg);
+  color: var(--set-primary);
+}
+
+/* ── 恢复码区 ──────────────────────────────── */
+.recover[data-v-d3aecd71] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 22px;
+  padding: 16px 18px;
+  background: var(--set-paper);
+  border: 1px solid var(--set-line-soft);
+  border-radius: var(--set-radius);
+}
+.recover-info[data-v-d3aecd71] {
+  min-width: 0;
+}
+.recover-info h3[data-v-d3aecd71] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--set-ink);
+}
+.recover-info p[data-v-d3aecd71] {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--set-ink-secondary);
+}
+.st[data-v-d3aecd71] {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--set-ink-secondary);
+}
+.st.is-ok[data-v-d3aecd71] {
+  border-color: var(--set-primary-border);
+  background: var(--set-primary-bg);
+  color: var(--set-primary);
+}
+
+/* ── 恢复码弹窗内容（弹窗根节点由 Element Plus 创建，样式见全局块） ── */
+.recovery-dialog-body[data-v-d3aecd71] {
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--set-ink-regular);
+}
+.recovery-warn[data-v-d3aecd71] {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  background: var(--set-primary-bg);
+  border-left: 2px solid var(--set-primary);
+  border-radius: var(--set-radius);
+  color: var(--set-ink-regular);
+}
+.recovery-code-row[data-v-d3aecd71] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.recovery-code[data-v-d3aecd71] {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--set-paper);
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  font-family: var(--set-mono);
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  color: var(--set-ink);
+  word-break: break-all;
+  user-select: all;
+}
+.recovery-hint[data-v-d3aecd71] {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: var(--set-ink-secondary);
+}
+
+/* ── 响应式 ────────────────────────────────── */
+@media (max-width: 900px) {
+.cols[data-v-d3aecd71] {
+    grid-template-columns: minmax(0, 1fr);
+}
+.identity[data-v-d3aecd71] {
+    position: static;
+}
+}
+@media (max-width: 620px) {
+.field-grid[data-v-d3aecd71] {
+    grid-template-columns: minmax(0, 1fr);
+}
+.recover[data-v-d3aecd71] {
+    flex-direction: column;
+    align-items: stretch;
+}
+.panel[data-v-d3aecd71] {
+    padding: 18px 16px 20px;
+}
+}
+
+/* 工作台令牌：弹窗挂在 body 下，无法继承页面根节点，故在此原生重定义 */
+.el-dialog.recovery-dialog,
+.el-message-box.dossier-messagebox {
+  --rw-paper: #f4f2ea;
+  --rw-card: #fbf9f3;
+  --rw-line: #e5e1d8;
+  --rw-line-soft: #ece9e0;
+  --rw-ink: #151e28;
+  --rw-ink-regular: #333d49;
+  --rw-ink-secondary: #4a5563;
+  --rw-primary: #0e766e;
+  --rw-primary-dark: #0b5d56;
+  --rw-primary-bg: rgba(14, 118, 110, 0.09);
+  --rw-primary-border: rgba(14, 118, 110, 0.35);
+  --rw-danger: #c0562f;
+  --rw-radius: 3px;
+  --rw-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
+  --el-color-primary: var(--rw-primary);
+  --radius-sm: var(--rw-radius);
+  --radius-md: var(--rw-radius);
+  --radius-lg: var(--rw-radius);
+
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+}
+[data-theme="dark"] .el-dialog.recovery-dialog,
+[data-theme="dark"] .el-message-box.dossier-messagebox {
+  --rw-paper: #12191d;
+  --rw-card: #172126;
+  --rw-line: #263740;
+  --rw-line-soft: #1f2c33;
+  --rw-ink: #e2ecea;
+  --rw-ink-regular: #c3d1cf;
+  --rw-ink-secondary: #93a5a3;
+  --rw-primary: #35c2a4;
+  --rw-primary-dark: #4ad0b4;
+  --rw-primary-bg: rgba(53, 194, 164, 0.12);
+  --rw-primary-border: rgba(53, 194, 164, 0.4);
+  --rw-danger: #ff8a6b;
+}
+
+/* ── 恢复码弹窗 ─────────────────────────────── */
+.el-dialog.recovery-dialog {
+  background: var(--rw-card);
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius) !important;
+  box-shadow: none;
+  padding: 0;
+}
+.el-dialog.recovery-dialog .el-dialog__header {
+  padding: 18px 20px 12px;
+  margin: 0;
+  border-bottom: 1px solid var(--rw-line-soft);
+}
+.el-dialog.recovery-dialog .el-dialog__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--rw-ink);
+}
+.el-dialog.recovery-dialog .el-dialog__headerbtn {
+  top: 14px;
+  right: 14px;
+}
+.el-dialog.recovery-dialog .el-dialog__headerbtn .el-dialog__close {
+  color: var(--rw-ink-secondary);
+}
+.el-dialog.recovery-dialog .el-dialog__headerbtn:hover .el-dialog__close {
+  color: var(--rw-ink);
+}
+.el-dialog.recovery-dialog .el-dialog__body {
+  padding: 16px 20px;
+  color: var(--rw-ink-regular);
+}
+.el-dialog.recovery-dialog .el-dialog__footer {
+  padding: 0 20px 18px;
+}
+.el-dialog.recovery-dialog .el-button {
+  border-radius: var(--rw-radius);
+  font-weight: 500;
+}
+.el-dialog.recovery-dialog .el-button--primary {
+  background: var(--rw-primary);
+  border-color: var(--rw-primary);
+}
+.el-dialog.recovery-dialog .el-button--primary:hover,
+.el-dialog.recovery-dialog .el-button--primary:focus {
+  background: var(--rw-primary-dark);
+  border-color: var(--rw-primary-dark);
+}
+
+/* ── 重新生成确认框（customClass 由脚本给出，名称保持不变） ── */
+.el-message-box.dossier-messagebox {
+  background: var(--rw-card);
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius) !important;
+  box-shadow: none;
+  padding: 0;
+  width: 440px;
+  max-width: calc(100vw - 32px);
+}
+.el-message-box.dossier-messagebox .el-message-box__header {
+  padding: 18px 20px 10px;
+}
+.el-message-box.dossier-messagebox .el-message-box__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--rw-ink);
+}
+.el-message-box.dossier-messagebox .el-message-box__headerbtn {
+  top: 14px;
+  right: 14px;
+}
+.el-message-box.dossier-messagebox .el-message-box__headerbtn .el-message-box__close {
+  color: var(--rw-ink-secondary);
+}
+.el-message-box.dossier-messagebox .el-message-box__headerbtn:hover .el-message-box__close {
+  color: var(--rw-ink);
+}
+.el-message-box.dossier-messagebox .el-message-box__content {
+  padding: 0 20px 12px;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--rw-ink-regular);
+}
+.el-message-box.dossier-messagebox .el-message-box__status svg {
+  color: var(--rw-danger);
+}
+.el-message-box.dossier-messagebox .el-message-box__btns {
+  padding: 4px 20px 18px;
+}
+.el-message-box.dossier-messagebox .el-message-box__btns .el-button {
+  border-radius: var(--rw-radius);
+  font-weight: 500;
+}
+.el-overlay .el-message-box.dossier-messagebox .el-message-box__btns .el-button--primary {
+  background: var(--rw-primary);
+  border-color: var(--rw-primary);
+  color: var(--rw-card);
+}
+.el-overlay .el-message-box.dossier-messagebox .el-message-box__btns .el-button--primary:hover,
+.el-overlay .el-message-box.dossier-messagebox .el-message-box__btns .el-button--primary:focus {
+  background: var(--rw-primary-dark);
+  border-color: var(--rw-primary-dark);
+  color: var(--rw-card);
+}
+.el-overlay .el-message-box.dossier-messagebox .el-message-box__btns .el-button:not(.el-button--primary) {
+  background: transparent;
+  border: 1px solid var(--rw-line);
+  color: var(--rw-ink-regular);
+}
+.el-overlay .el-message-box.dossier-messagebox .el-message-box__btns .el-button:not(.el-button--primary):hover {
+  border-color: var(--rw-primary-border);
+  background: var(--rw-primary-bg);
+  color: var(--rw-primary);
+}
+@media (max-width: 480px) {
+.el-dialog.recovery-dialog {
+    width: calc(100vw - 32px) !important;
+}
+}
