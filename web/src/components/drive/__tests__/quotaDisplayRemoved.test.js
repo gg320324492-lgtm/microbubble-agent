@@ -15,7 +15,11 @@ describe('网盘配额显示下线', () => {
     const src = read('../../../views/Dashboard.vue')
     expect(src).not.toContain('driveQuotaGB')
     expect(src).not.toContain('/ {{ driveQuotaGB }}')
-    expect(src).toContain('GB 已用')
+    // 2026-12-23: 仪表盘按网盘工作台主题重建后, 标签由「GB 已用」改为
+    // 「网盘已用」+ {{ driveUsedGB }}<em>GB</em>。原意图是「只显示真实已用、
+    // 不渲染上限」, 与措辞无关 ⇒ 断言改判语义而不是抓字面串（类 20.225）。
+    expect(src).toContain('已用')
+    expect(src).toContain('driveUsedGB')
   })
 
   it('DesktopDriveView 不再渲染配额徽章 / 不再请求 storage-quota', () => {
