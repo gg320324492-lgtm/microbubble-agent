@@ -502,7 +502,11 @@ class TestDispatchDedup:
         r.delete.assert_awaited_once()
 
     def test_dispatch_is_async_and_awaited_at_every_call_site(self):
-        """三个上传派发点都在 async 请求链路里 ⇒ 必须 `await dispatch_thumbnail(...)`。"""
+        """所有现役上传派发点都在 async 请求链路里 ⇒ 必须 `await dispatch_thumbnail(...)`。
+
+        2026-12-17 0453ad375 删除了已无调用方的旧分片上传会话端点，
+        drive_service.py 里的那一处调用随之退役，故不再把它列为必需派发点。
+        """
         import inspect
 
         t = _tasks()
@@ -510,7 +514,6 @@ class TestDispatchDedup:
         for rel in (
             "app/api/v1/drive_files.py",
             "app/services/drive_chunked_upload_service.py",
-            "app/services/drive_service.py",
         ):
             src = (REPO_ROOT / rel).read_text(encoding="utf-8")
             calls = [
@@ -825,6 +828,7 @@ class TestAlembic162:
         assert self._load().down_revision == "161_knowledge_thumbnail_checks"
 
     def test_is_the_single_head(self):
+        """不变量：恰为 1 个 head（类 20.220 ③，禁止写死会漂移的 head 编号）。"""
         pytest.importorskip("alembic")
         from alembic.config import Config
         from alembic.script import ScriptDirectory
@@ -832,7 +836,7 @@ class TestAlembic162:
         cfg = Config()
         cfg.set_main_option("script_location", str(REPO_ROOT / "alembic"))
         heads = ScriptDirectory.from_config(cfg).get_heads()
-        assert heads == ["162_thumb_pending_drive_only"], f"alembic 必须单 head，实际 {heads}"
+        assert len(heads) == 1, f"alembic 必须单 head，实际 {heads}"
 
     def test_uses_trigger_not_check_constraint(self):
         """CHECK 会拒绝写入 ⇒ 旧 dump 的 data-only 恢复会整次失败；触发器是归一。"""

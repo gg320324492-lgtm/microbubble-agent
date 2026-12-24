@@ -66,7 +66,7 @@ async def test_push_to_browser_failure_logs_error(caplog):
             new=AsyncMock(side_effect=RuntimeError("push boom")),
         ):
             await ns._push_to_browser(
-                1, {"type": "mention", "title": "t", "body": "b"}, db=MagicMock()
+                1, {"type": "mention", "title": "t", "body": "b"}
             )
 
     error_records = [

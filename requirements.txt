@@ -361,6 +361,8 @@ jaraco.context>=6.1.0
 # 测试
 pytest>=8.2,<9
 pytest-asyncio>=0.25,<1.0
+pytest-timeout>=2.3,<3
+aiosqlite>=0.20,<1  # tests/test_drive_v2_pr10_collab_e2e.py 的内存 sqlite fixture
 
 # ========================================================================
 # Hybrid RAG Stack — 框架融合层 (2026-07-31, On by default 全量安装)

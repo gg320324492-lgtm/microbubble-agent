@@ -128,6 +128,8 @@ async def upload_audio(
             file_data=file_data,
             content_type=file.content_type,
             caller="upload-audio",
+            file_service_dep=file_service,
+            apply_audio_ready_dep=apply_audio_ready,
         )
     except AudioUploadRejected as rejected:
         raise HTTPException(status_code=rejected.status_code, detail=rejected.detail)
@@ -168,6 +170,7 @@ async def import_audio(
             file_data=file_data,
             content_type=file.content_type,
             caller="import-audio",
+            file_service_dep=file_service,
         )
     except AudioUploadRejected as rejected:
         raise HTTPException(status_code=rejected.status_code, detail=rejected.detail)

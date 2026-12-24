@@ -420,7 +420,7 @@ async def test_push_with_priority_invokes_browser_push():
     # 才能拦截到这里 (dependency injection 边界)
     _, browser_coro = asyncio.ensure_future, None  # noqa: F841
     # 直接 patch _push_to_browser 自身的实现来捕获入参
-    async def fake_browser_push_impl(user_id, payload, db):
+    async def fake_browser_push_impl(user_id, payload):
         captured["user_id"] = user_id
         captured["title"] = payload.get("title")
         captured["body"] = payload.get("body")

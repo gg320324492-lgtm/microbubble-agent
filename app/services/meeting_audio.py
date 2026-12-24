@@ -301,6 +301,8 @@ async def store_oneshot_upload(
     file_data: bytes,
     content_type: Optional[str],
     caller: str,
+    file_service_dep=None,
+    apply_audio_ready_dep=None,
 ) -> dict:
     """一次性上传的**唯一实现** —— ``upload-audio`` 与 ``import-audio`` 共用。
 
@@ -325,10 +327,14 @@ async def store_oneshot_upload(
             "请改用分片上传（前端会自动切换），或缩短单次录音时长。",
         )
 
+    # 依赖注入：端点把自身模块级 file_service 传入，测试 patch 端点接缝才真正生效
+    # （2026-12-24：此前直接用本模块绑定，导致端点 patch 形同虚设、测试打真 MinIO）
+    storage = file_service_dep if file_service_dep is not None else file_service
+    apply_ready = apply_audio_ready_dep if apply_audio_ready_dep is not None else apply_audio_ready
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     container_ext, container_mime = chunked_upload_service.sniff_audio_container(file_data)
     filename = f"recording_{meeting.id}_{timestamp}.{container_ext}"
-    upload_result = await file_service.upload_file(
+    upload_result = await storage.upload_file(
         file_data=file_data,
         filename=filename,
         content_type=content_type or container_mime,
@@ -336,7 +342,7 @@ async def store_oneshot_upload(
     )
 
     mark_oneshot_uploaded(meeting)
-    media_dur = await apply_audio_ready(
+    media_dur = await apply_ready(
         db, meeting, upload_result.get("object_name"),
         fallback_bytes=file_data, caller=caller,
     )
@@ -344,7 +350,7 @@ async def store_oneshot_upload(
         # 拒绝时必须删掉刚写进 MinIO 的对象，否则成了没人认领的孤儿。
         orphan = upload_result.get("object_name")
         try:
-            removed = await file_service.delete_objects_async([orphan])
+            removed = await storage.delete_objects_async([orphan])
         except Exception as cleanup_err:  # noqa: BLE001 — 清理失败不改变对用户的答复
             removed = 0
             logger.warning(f"一次性上传被拒后清理对象异常 (会议 {meeting.id}): {cleanup_err}")
