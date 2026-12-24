@@ -198,16 +198,15 @@ accelerate>=0.34
 #   `_load_pipeline` 恒失败 → 所有发言人退化成 unknown。这正是类 20.220
 #   (守门必须验副作用真发生, 不能信状态字段) 的形态。
 #
-# 5.0.1 = 生产容器实测值, 唯一被真机跑通过的组合:
-#   datasets 5.0.1 + pyarrow 25.0.1 + numpy 1.26.2 + huggingface_hub 1.31.0
-#   四者共存 import 通过; embedding_service 与 voiceprint_service 均正常导入。
-# 5.0.1 的依赖下界对现役钉版全部相容: numpy>=1.17 / pyarrow>=21.0.0 /
-# huggingface-hub<2.0,>=0.25.0 (实测 datasets 的 requires 闭包无一未满足)。
-# ⚠️ 不用最新 5.1.0: 它把 pyarrow 下界抬到>=24.0.0 且 huggingface-hub 抬到
-#   >=1.31.0, 会挤掉 accelerate/transformers 的可选区间; 生产没跑过就没理由升。
-# ⚠️ 本行**需 CI 验证**: 本机容器是已装好的环境, 不会因改 requirements.txt 而变;
-#   真实验证点是 CI 的 `pip install -r requirements.txt` + 全量测试。
-datasets==5.0.1
+# 2026-12-25 三包同升（CVE-2026-145808，transformers 5.19.0 修复版 5.25.0）:
+#   dry-run 实测（pip 24.0，Python 3.11 容器内完整 requirements）:
+#     - transformers==5.25.0 单独替换 ⇒ ResolutionImpossible（要求 huggingface-hub>=2.4）
+#     - 仅抬 hub 到 >=2.4,<3        ⇒ 仍被 datasets 5.0.1 的 huggingface-hub<2.0 卡住
+#     - transformers 5.25.0 + hub>=2.4,<3 + datasets 5.2.0 ⇒ 全量解析通过
+#   联动解析结果: transformers 5.19.0→5.25.0 / huggingface_hub 1.33.0→2.8.0 /
+#   datasets 5.0.1→5.2.0（另带入 kernels 0.19.3 / tomlkit 0.15.3）。
+#   ⚠️ 升级会牵动声纹/嵌入/ASR 链，已按「升级前指纹 → 升级 → 升级后指纹」实测。
+datasets==5.2.0
 sortedcontainers       # modelscope base 依赖 (实测: 非 extra)
 simplejson             # modelscope base 依赖
 soundfile              # 3D-Speaker ERes2Net pipeline 读取 wav 需要
@@ -418,10 +417,12 @@ fakeredis>=2.20.0
 #   - torch/transformers/sentence-transformers/modelscope/funasr/faster-whisper/
 #     ctranslate2 是声纹+ASR+嵌入链的已验证栈 (Phase 0-1m 全部实验在现版本跑出),
 #     升级会让嵌入数值漂移 => 声纹链路静默失效, 必须钉死;
-#   - anthropic/openai/huggingface-hub/langfuse 的下一个大版本都是
+#   - anthropic/openai/langfuse 的下一个大版本都是
 #     breaking major, 本 pass 不吃, 先帽住;
 #   （llama-index 曾在本清单里，2026-12-11 已整体移除，不在冻结名单中）
-#   - celery/asyncpg/redis/datasets 维持现钉 (队列/驱动主干, 不与本次同车)。
+#   - celery/asyncpg/redis 维持现钉 (队列/驱动主干, 不与本次同车)。
+#   - 2026-12-25: huggingface-hub 已随 transformers 5.25.0 升到 2.x
+#     (CVE-2026-145808 三包同升, 见上方 datasets 段说明)。
 #
 # 2026-12-10 去重: 下列 18 个包此前在正文与本段各声明一次(pip 实际取两处约束的
 # 交集), 现合并为**正文单处声明**, 约束取交集 ⇒ 解析结果逐字不变。它们仍受本
@@ -430,7 +431,8 @@ fakeredis>=2.20.0
 #   anthropic / openai / langfuse / sqlalchemy / fastapi /
 #   uvicorn / httpx / pydantic / pydantic-settings / alembic / edge-tts / pgvector
 # 本段只保留正文未声明的冻结项:
-transformers==5.19.0
+# transformers 5.25.0: CVE-2026-145808 修复版（2026-12-25 三包同升，见 datasets 段）
+transformers==5.25.0
 ctranslate2==4.8.2
-huggingface-hub>=1.19,<2
+huggingface-hub>=2.4,<3
 anyio>=4,<5
