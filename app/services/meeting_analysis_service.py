@@ -8,6 +8,7 @@ anthropic 客户端. 老代码里的 `get_anthropic_client()` 在 `LLM_BACKEND=o
 本类改为按需 lazy 注入 LLMClient, 调用方仍可替换 (e.g. test 注入 mock)。
 """
 
+import asyncio
 import json
 import logging
 import re
@@ -380,6 +381,9 @@ class MeetingAnalysisService:
     # === 结构化分析 ===
 
     MAX_CHUNK_CHARS = 8000  # 单次分析最多 8000 字
+    # 2026-12-25: 分块分析并发上限。原实现逐块串行（会议 324 的 4 块用 859s），
+    # 改为并发后总耗时 ≈ 最慢块。上限防止把 MiniMax 打 429（与 OCR 并发 4 同档）。
+    MAX_CHUNK_CONCURRENCY = 4
     # 2026-09-15 P0（会议 250 重跑事故）: 发言者映射前缀的字符上限。
     # 事故现场：会议 250 的 speaker_mapping 有上千条逐段条目
     # （SenseVoice 路径下 speaker_label 是 `speaker_{i}`，逐段唯一），
@@ -570,13 +574,24 @@ class MeetingAnalysisService:
 
         logger.info(f"长会议分块分析: {len(chunks)} 块（总长 {len(transcript_text)} 字）")
 
-        # 分析每一块；任一失败不静默 drop，要保留错误码
+        # 并发分析各块（受 MAX_CHUNK_CONCURRENCY 约束）；gather 保序 ⇒ 结果与
+        # 错误仍按 chunk_index 顺序归位，输出与串行版本完全一致。
+        # 任一失败不静默 drop，要保留错误码。
+        sem = asyncio.Semaphore(max(1, int(self.MAX_CHUNK_CONCURRENCY)))
+
+        async def _analyze_one(idx: int, chunk: str):
+            async with sem:
+                return await self._analyze_chunk_safe(
+                    chunk, chunk_index=idx, total_chunks=len(chunks), roster=roster
+                )
+
+        gathered = await asyncio.gather(
+            *(_analyze_one(i, c) for i, c in enumerate(chunks))
+        )
+
         chunk_results: List[Dict[str, Any]] = []
         chunk_errors: List[Dict[str, Any]] = []
-        for i, chunk in enumerate(chunks):
-            result, err = await self._analyze_chunk_safe(
-                chunk, chunk_index=i, total_chunks=len(chunks), roster=roster
-            )
+        for i, (result, err) in enumerate(gathered):
             if err is not None:
                 logger.error(f"分块 {i+1}/{len(chunks)} 分析失败: {err}")
                 chunk_errors.append({"chunk_index": i, **err})
