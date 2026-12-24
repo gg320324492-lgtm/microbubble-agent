@@ -200,11 +200,18 @@ EXPECTED_RENDER_EVIDENCE = {
     #   server-tests-baseline 的 push.paths 只含 app/** tests/** requirements.txt 与
     #   本 workflow 自身，**不含 web/tests/** ⇒ 316b13358 单独提交时本守卫根本没跑
     #   （类 20.227 ③：CI 因为「没跑」而显示绿）。要等下一次改 tests/** 或 app/** 才引爆。
-    "01-chat": "442:216",
-    "02-drive": "442:233",
-    "03-mobile-chat": "442:216",
-    "04-task-trash": "206:96",
-    "05-file-comments": "273:130",
+    # 2026-12-23 同步：走纸主题铺开 + 设置页重建（4e）后按 CI 实测重录基线。
+    #   - 04 号页面由 /tasks/trash 换为 /settings（任务垃圾桶已彻底移除，2026-12-18），
+    #     对应新基线 page: 04-settings。
+    #   - 01-chat/03-mobile-chat 桌面 442:216 → 414:212（页眉面包屑与时刻牌移除）。
+    #   - 02-drive 442:233/442:234 → 413:228/413:229（同上，差 1 的 DPR 差异保留）。
+    #   - 05-file-comments 273:130 → 245:125（走纸主题 + 页眉精简）。
+    #   - 04-settings 348:169（设置页按网盘工作台主题重建后的新页面）。
+    "01-chat": "414:212",
+    "02-drive": "413:228",
+    "03-mobile-chat": "414:212",
+    "04-settings": "348:169",
+    "05-file-comments": "245:125",
     # 窄视口 (mobile-iphone14 390 / mobile-comments 390 / harmonyos-arkweb 720)
     #
     # 2026-12-03 重标定 129:108 → 121:86（commit 1ecc3ed49 同步了基线文件，本表当时漏改）
@@ -220,7 +227,8 @@ EXPECTED_RENDER_EVIDENCE = {
     "01-chat-narrow": "121:86",
     "02-drive-narrow": "88:74",
     "03-mobile-chat-narrow": "121:86",
-    "04-task-trash-narrow": "71:55",
+    # 2026-12-23: 原 04-task-trash-narrow 71:55 → 新页面 04-settings-narrow 120:80
+    "04-settings-narrow": "120:80",
     "05-file-comments-narrow": "68:66",
 }
 
@@ -235,8 +243,9 @@ NARROW_PROJECTS = {"mobile-iphone14", "mobile-comments", "harmonyos-arkweb"}
 # 2026-12-05 同步 316b13358 的重录值（两个 project 同步 −26/−7，差 1 的 DPR/滚动条
 # 差异保持不变 ⇒ 仍是「按 project 分列」而不是抖动）
 PER_PROJECT_EVIDENCE = {
-    ("02-drive", "desktop-chrome"): "442:233",
-    ("02-drive", "desktop-comments"): "442:234",
+    # 2026-12-23: 同步 CI 实测重录值（两 project 同步变化，差 1 的 DPR 差异保留）
+    ("02-drive", "desktop-chrome"): "413:228",
+    ("02-drive", "desktop-comments"): "413:229",
 }
 
 
