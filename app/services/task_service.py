@@ -11,6 +11,7 @@ from app.models.task import Task, TaskStatus
 from app.models.member import Member
 from app.models.reminder import Reminder
 from app.core.member_identity import member_status
+from app.services.task_visibility import with_active_assignee
 
 
 class TaskService:
@@ -142,8 +143,8 @@ class TaskService:
         project_id: Optional[int] = None,
         overdue: bool = False
     ) -> List[Task]:
-        """查询任务列表（删除即物理删除，不存在已删除任务）"""
-        query = select(Task)
+        """查询任务列表（删除即物理删除；停用成员名下的任务不计入）"""
+        query = with_active_assignee(select(Task))
         filters = []
 
         if assignee_id:

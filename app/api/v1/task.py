@@ -18,6 +18,7 @@ from app.schemas.task import (
     TaskCreate, TaskUpdate, TaskResponse, TaskList, TaskStats
 )
 from app.services.task_service import TaskService
+from app.services.task_visibility import active_assignee_clause, overdue_clause, with_active_assignee
 
 router = APIRouter()
 
@@ -120,8 +121,8 @@ async def list_tasks(
     2026-12-18: 停用成员名下的任务不再显示（原由软删除列实现）。
     任务行本身保留，便于追溯；只排除「负责人已停用」的记录。
     """
-    query = select(Task).join(Member, Member.id == Task.assignee_id, isouter=True)
-    filters = [or_(Member.id.is_(None), Member.is_active.is_(True))]
+    query = with_active_assignee(select(Task))
+    filters = []
 
     if assignee_id:
         filters.append(Task.assignee_id == assignee_id)
@@ -130,10 +131,7 @@ async def list_tasks(
     if project_id:
         filters.append(Task.project_id == project_id)
     if overdue:
-        filters.append(and_(
-            Task.due_date < utcnow(),
-            Task.status.notin_(["done", "cancelled"])
-        ))
+        filters.append(overdue_clause())
 
     if filters:
         query = query.where(and_(*filters))
@@ -151,9 +149,7 @@ async def list_tasks(
     # 获取总数
     # 计数必须与列表用同一个 JOIN，否则 members × tasks 会退化成笛卡尔积
     # （2026-12-18 实测：SAWarning cartesian product，总数会被乘成错误值）
-    count_query = select(func.count(Task.id)).join(
-        Member, Member.id == Task.assignee_id, isouter=True
-    )
+    count_query = with_active_assignee(select(func.count(Task.id)))
     if filters:
         count_query = count_query.where(and_(*filters))
     total_result = await db.execute(count_query)
@@ -241,8 +237,6 @@ async def get_task_stats(
 
     query = select(Task)
 
-    # 排除已删除的任务
-
     if project_id:
         query = query.where(Task.project_id == project_id)
 
@@ -274,20 +268,16 @@ async def get_dashboard_stats(
     current_user: Member = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """获取仪表盘统计数据"""
-    now = utcnow()
-
-    # 所有成员可查看全部任务，仅排除已删除
+    """获取仪表盘统计数据（与任务列表同源：排除负责人已停用的任务）"""
+    active_assignee = active_assignee_clause()
 
     # 任务状态统计
-    status_query = select(Task.status, func.count(Task.id))
-    status_query = status_query.where(task_filter)
+    status_query = with_active_assignee(select(Task.status, func.count(Task.id)))
     task_status_result = await db.execute(status_query.group_by(Task.status))
     task_status_stats = {row[0]: row[1] for row in task_status_result.all()}
 
     # 任务优先级统计
-    priority_query = select(Task.priority, func.count(Task.id))
-    priority_query = priority_query.where(task_filter)
+    priority_query = with_active_assignee(select(Task.priority, func.count(Task.id)))
     task_priority_result = await db.execute(priority_query.group_by(Task.priority))
     task_priority_stats = {row[0]: row[1] for row in task_priority_result.all()}
 
@@ -296,8 +286,9 @@ async def get_dashboard_stats(
         Project.name,
         func.count(Task.id).label("total_tasks"),
         func.count(Task.id).filter(Task.status == TaskStatus.DONE.value).label("done_tasks")
-    ).outerjoin(Task, Task.project_id == Project.id)
-    project_query = project_query.where(task_filter)
+    ).outerjoin(Task, Task.project_id == Project.id).outerjoin(
+        Member, Member.id == Task.assignee_id
+    ).where(active_assignee)
     project_stats_result = await db.execute(
         project_query.group_by(Project.id, Project.name)
     )
@@ -319,7 +310,6 @@ async def get_dashboard_stats(
         func.count(Task.id).filter(Task.status == TaskStatus.IN_PROGRESS.value).label("in_progress"),
         func.count(Task.id).filter(Task.status == TaskStatus.DONE.value).label("done")
     ).outerjoin(Task, Task.assignee_id == Member.id).where(Member.is_active == True)
-    member_query = member_query.where(task_filter)
     member_stats_result = await db.execute(
         member_query.group_by(Member.id, Member.name).limit(10)
     )
@@ -328,15 +318,12 @@ async def get_dashboard_stats(
         for row in member_stats_result.all()
     ]
 
-    # 总体统计
-    total_tasks = sum(s["total_tasks"] for s in project_stats)
+    # 总体统计（与任务状态统计同一口径）
+    total_tasks = sum(task_status_stats.values())
 
     # 逾期任务数
-    overdue_query = select(func.count(Task.id)).where(
-        and_(
-            Task.due_date < now,
-            Task.status.notin_([TaskStatus.DONE.value, TaskStatus.CANCELLED.value]),
-        )
+    overdue_query = with_active_assignee(select(func.count(Task.id))).where(
+        overdue_clause()
     )
     overdue_result = await db.execute(overdue_query)
     overdue_count = overdue_result.scalar() or 0

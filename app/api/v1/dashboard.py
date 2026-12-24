@@ -182,32 +182,20 @@ async def get_dashboard_summary(
     _: Member = Depends(get_current_user),
 ):
     """移动端仪表盘汇总（轻量级 3 字段）"""
-    from app.models.member import Member
     from app.models.task import Task, TaskStatus
-    from sqlalchemy import func, or_, select
+    from app.services.task_visibility import overdue_clause, with_active_assignee
+    from sqlalchemy import func, select
 
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
-
-    # 2026-12-18: 口径与任务列表一致 —— 停用成员名下的任务不计入
-    # （原先由 tasks.deleted_at 实现，该列已随软删除一并移除）
-    base = or_(Member.id.is_(None), Member.is_active.is_(True))
+    # 口径与任务列表 / 仪表盘统计同源（app.services.task_visibility）
     def _count(*conds):
-        return (
-            select(func.count(Task.id))
-            .join(Member, Member.id == Task.assignee_id, isouter=True)
-            .where(base, *conds)
-        )
+        return with_active_assignee(select(func.count(Task.id))).where(*conds)
 
     # 进行中 = in_progress 状态
     in_progress_q = _count(Task.status == TaskStatus.IN_PROGRESS.value)
     # 已完成 = done 状态
     done_q = _count(Task.status == TaskStatus.DONE.value)
-    # 已逾期 = 未完成 + due_date < now
-    overdue_q = _count(
-        Task.status != TaskStatus.DONE.value,
-        Task.due_date.isnot(None),
-        Task.due_date < now,
-    )
+    # 已逾期 = 未完成且已取消且 due_date < now
+    overdue_q = _count(overdue_clause())
 
     in_progress = (await db.execute(in_progress_q)).scalar() or 0
     done = (await db.execute(done_q)).scalar() or 0
