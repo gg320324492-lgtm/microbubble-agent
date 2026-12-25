@@ -563,6 +563,7 @@ class LLMClient:
         temperature: float = 0.3,
         use_cache: bool = False,
         thinking: Optional[dict] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> Any:
         """同步调用：返回 Anthropic Message 响应对象
 
@@ -612,6 +613,7 @@ class LLMClient:
             _r = await self._complete_openai_compat(
                 messages, model=model, system=system, tools=tools,
                 max_tokens=max_tokens, temperature=temperature,
+                reasoning_effort=reasoning_effort,
             )
             self._report_usage(_r)
             return _r
@@ -745,6 +747,7 @@ class LLMClient:
         tools: Optional[list[dict]] = None,
         max_tokens: int = 4096,
         temperature: float = 0.3,
+        reasoning_effort: Optional[str] = None,
     ) -> Any:
         """OpenAI 兼容路径 (mimo /v1 / Ollama /v1 同样协议).
 
@@ -769,6 +772,17 @@ class LLMClient:
         if oai_tools:
             params["tools"] = oai_tools
 
+        # 2026-12-25: reasoning_effort 通过 extra_body 透传（OpenAI SDK 对未声明的顶层字段会拒绝）。
+        # 显式传入优先，其次读全局配置；空字符串 = 不传。
+        eff = reasoning_effort
+        if eff is None:
+            eff = getattr(settings, "LLM_OPENAI_COMPAT_REASONING_EFFORT", "") or ""
+        eff = eff.strip()
+        if eff:
+            extra = dict(params.get("extra_body") or {})
+            extra["reasoning_effort"] = eff
+            params["extra_body"] = extra
+
         models_to_try = [model] if model else self.models
         last_exc: Optional[Exception] = None
         for m in models_to_try:
@@ -778,9 +792,28 @@ class LLMClient:
                 _span = self._trace_call(m, messages, system, "complete_openai", max_tokens=max_tokens, temperature=temperature)
                 _span.__enter__()
                 try:
-                    resp = await self.openai_client.chat.completions.create(
-                        **apply_ollama_no_think(params)
-                    )
+                    try:
+                        resp = await self.openai_client.chat.completions.create(
+                            **apply_ollama_no_think(params)
+                        )
+                    except Exception as inner_e:
+                        # 2026-12-25: 端点不支持所请求的 reasoning_effort 档位（如 MiniMax 官方
+                        # 拒绝 "none"：400 code 2013 requires adaptive thinking）时，剥掉该参数
+                        # 重试一次，避免参数不兼容直接打死整条流水线。
+                        msg = str(inner_e)
+                        if "reasoning_effort" in (params.get("extra_body") or {}) and (
+                            "reasoning" in msg.lower() or "2013" in msg or "thinking" in msg.lower()
+                        ):
+                            logger.warning(
+                                f"端点不接受 reasoning_effort={params['extra_body']['reasoning_effort']}"
+                                f" (model={m})，回退为不传该参数重试一次"
+                            )
+                            params.pop("extra_body", None)
+                            resp = await self.openai_client.chat.completions.create(
+                                **apply_ollama_no_think(params)
+                            )
+                        else:
+                            raise
                 finally:
                     _span.update(output={"model": m, "status": "ok"})
                     _span.__exit__(None, None, None)

@@ -14,6 +14,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
+from app.config import settings
 from app.core.llm import (
     LLMClient,
     extract_text_from_response,
@@ -120,8 +121,15 @@ class MeetingAnalysisService:
     用于测试, 未注入时按 backend-aware 单例走 `LLMClient()`.
     """
 
-    def __init__(self, llm_client: Optional[LLMClient] = None):
+    def __init__(self, llm_client: Optional[LLMClient] = None, reasoning_effort: Optional[str] = None):
         self._llm: Optional[LLMClient] = llm_client
+        # 2026-12-25: 会议分析分块的推理档位；默认 None 走全局配置（默认空=不传，保持原行为）。
+        # 需显式调用方可传 "" 表示本次强制不带 reasoning_effort（例如 _consolidate_summaries）。
+        self._reasoning_effort = (
+            reasoning_effort
+            if reasoning_effort is not None
+            else (getattr(settings, "MEETING_ANALYSIS_REASONING_EFFORT", "") or None)
+        )
 
     @property
     def llm(self) -> LLMClient:
@@ -616,6 +624,10 @@ class MeetingAnalysisService:
         if roster:
             system_prompt += f"\n\n【讲话人对照】{roster}\n（仅用于判断谁说了什么，不要把它当成会议内容。）"
 
+        extra_kw: Dict[str, Any] = {}
+        if self._reasoning_effort:
+            extra_kw["reasoning_effort"] = self._reasoning_effort
+
         last_err: Optional[Dict[str, Any]] = None
         for attempt in range(2):
             try:
@@ -635,6 +647,7 @@ class MeetingAnalysisService:
                     # 不能按"只算正文"的旧模型估。
                     max_tokens=16384,
                     thinking={"type": "disabled"},
+                    **extra_kw,
                 )
                 text = extract_text_from_response(response)
                 try:

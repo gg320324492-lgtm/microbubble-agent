@@ -56,6 +56,12 @@ class Settings(BaseSettings):
     LLM_OPENAI_COMPAT_BASE_URL: str = ""
     LLM_OPENAI_COMPAT_API_KEY: str = ""
     LLM_OPENAI_COMPAT_MODEL: str = "mimo-v2.5"
+    # 2026-12-25: OpenAI 兼容端点的 reasoning_effort 档位（"minimal"/"low"/"medium"/"high" 或空）。
+    # 默认 "" = 完全不传，保持原有行为。若端点不支持该档位（如 MiniMax 官方拒绝 "none"
+    # 返回 400 code 2013），LLMClient 会自动剥掉该参数重试一次，不会导致请求失败。
+    LLM_OPENAI_COMPAT_REASONING_EFFORT: str = ""
+    # 会议分析分块专用的 reasoning_effort（空 = 沿用全局 LLM_OPENAI_COMPAT_REASONING_EFFORT）
+    MEETING_ANALYSIS_REASONING_EFFORT: str = ""
     # ollama 本地 (deprecated, 留给未来 RTX 5090 sm_120 兼容)
     OLLAMA_BASE_URL: str = "http://localhost:11434/v1"
     OLLAMA_MODEL: str = "qwen3-embedding-0.6b"
